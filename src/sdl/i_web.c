@@ -74,7 +74,8 @@ void I_Web_NetStatus( int kind, const char * text )
 
 // The room panel (brief 05): what the page shows of the game's room: its code, who is in, the game's settings.
 // Module.dlNetRoom(text) gets one line of tab-separated fields, only when it changed:
-//   code, joining (1 on a joiner), the most players, the map ("E1M2", "" before a level), skill 1-5, deathmatch 0-2, then each
+//   code, joining (1 on a joiner), the most players, the map ("E1M2", "" before a level), skill 1-5, deathmatch (0 co-op, else a
+//   deathmatch mode), the host's name, then each
 //   player's name, in the player order.  A name's control characters are spaces; the page shows it as text.
 EM_JS(void, dl_net_room, (const char * text), { if (Module.dlNetRoom) { Module.dlNetRoom(UTF8ToString(text)); } });
 
@@ -108,7 +109,7 @@ void I_Web_NetRoom( const char * code, int joining, int max_players )
             host[i] = '\0';
         }
         n = snprintf( buf, sizeof(buf), "%s\t%d\t%d\t%s\t%d\t%d\t%s", code, joining? 1 : 0, max_players, map,
-                      (int) gameskill + 1, (int) cv_deathmatch.value, host );
+                      (int) gameskill + 1, (int) deathmatch, host );
     }
     for( i=0; i<MAXPLAYERS; i++ )
     {

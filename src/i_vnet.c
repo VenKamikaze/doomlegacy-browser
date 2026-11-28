@@ -694,6 +694,8 @@ static void vn_became_ready(const vnet_status_info * st)
     {
         announce_room = false;
         if( ! joining )
+        {
+            vn_say("vnet: the room code is in a message box on the host's screen");
             M_SimpleMessage(va("Your room code is\n%s\n\nFriends join with this code%s.",
                                room_code,
 #ifdef __EMSCRIPTEN__
@@ -702,6 +704,7 @@ static void vn_became_ready(const vnet_status_info * st)
                                " (connect CODE, with the same relay)"
 #endif
                                ));
+        }
     }
     // Which transport vnet chose (relay-udp natively; relay-wt or relay-ws in the browser): the tests read it.
     vn_say("vnet: transport %s", transport);

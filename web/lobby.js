@@ -320,7 +320,7 @@
     setText('copylink', room.joining ? 'Copy room code' : 'Copy invite link');
     var what = [];
     if (room.map) { what.push('Map ' + room.map); }
-    what.push(room.dm === 0 ? 'Co-op' : room.dm === 2 ? 'Deathmatch (alt)' : 'Deathmatch');
+    what.push(room.dm === 0 ? 'Co-op' : 'Deathmatch');
     if (room.skill >= 1 && room.skill <= 5) { what.push('Skill ' + room.skill + ' (' + SKILLS[room.skill - 1] + ')'); }
     setText('roomgame', what.join(' · '));
     renderHint();

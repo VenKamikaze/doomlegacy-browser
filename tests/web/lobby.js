@@ -260,6 +260,9 @@ async function playAndCompare(label, machines, o) {
   for (const m of machines) { const d = await m.dump(); const skip = (o.skip && o.skip[m.name]) || 0; dumps.push(d ? d.subarray(skip * REC) : d); }
   if (SABOTAGE === 'flip' && dumps.length > 1) { const d = Buffer.from(dumps[dumps.length - 1]); if (d.length > 28 * 40) { d[28 * 30 + 12] ^= 1; } dumps[dumps.length - 1] = d; }
   console.log('  records: ' + machines.map((m, i) => `${m.name} ${records(dumps[i])} (from tic ${firstTic(dumps[i])})`).join(', '));
+  if (!(ok && dumps.every((d) => records(d) >= need))) {
+    for (const m of machines) { console.log(`  --- ${m.name}'s last lines: ` + m.text().split('\n').slice(-14).join(' | ').slice(-1400)); }
+  }
   check(!!ok && dumps.every((d) => records(d) >= need), `${label}: every machine has at least ${PLAY} s of game time (${dumps.map(records).join(', ')} records)`);
   for (let i = 1; i < machines.length; i++) {
     if (!dumps[0] || !dumps[i]) { check(false, `${label}: ${host.name} and ${machines[i].name} have dump files`); continue; }
@@ -357,6 +360,262 @@ SCENARIOS['page-host-link'] = { desc: '?host: the panel shows the code and the i
     check(pb.copyLabel === 'Copy room code', 'the joiner\'s button copies the room code');
   }
   await playAndCompare('page-host-link', [A, B]);
+  await A.quit(); await B.quit();
+  await Promise.all([A.waitEnd(15000), B.waitEnd(15000)]);
+  await w.close();
+} };
+
+// Keyboard only: Tab to the host button and Enter; Tab to the code field, paste a whole invite link, Enter. A bad code is refused with
+// a message and starts nothing; a code in lower case works.
+SCENARIOS['buttons'] = { desc: 'start-screen buttons, keyboard only; an invite link pasted into the code field; a bad code; a lower-case code', run: async () => {
+  const w = await newWorld();
+  const A = await openPage(w, 'A');
+  if (!check(A.pageState === 'ready', 'page A got to "ready"', A.pageState)) { return; }
+  const tabTo = async (m, id, max) => {
+    for (let i = 0; i < (max || 8); i++) {
+      if ((await m.page.evaluate(() => document.activeElement && document.activeElement.id)) === id) { return i; }
+      await m.page.keyboard.press('Tab');
+    }
+    return (await m.page.evaluate(() => document.activeElement && document.activeElement.id)) === id ? max : -1;
+  };
+  const online = await A.page.evaluate(() => ({ host: document.getElementById('hostbtn').getBoundingClientRect().width > 0, code: document.getElementById('codefield').getBoundingClientRect().width > 0, start: document.getElementById('start').textContent }));
+  check(online.host && online.code && online.start === 'Click to start', 'the start screen has "Click to start", the host button and the code field', JSON.stringify(online));
+  const n = await tabTo(A, 'hostbtn');
+  check(n >= 0 && n <= 4, `Tab reaches "Host an online game" (${n} presses from the start button)`);
+  await setName(A, 'Alice');
+  await A.page.focus('#hostbtn');
+  await A.page.keyboard.press('Enter');
+  const p0 = await waitPanel(A, 60000);
+  if (!check(!!p0, 'Enter on the host button hosts: the panel shows a room code', JSON.stringify(await A.panel()))) { return; }
+  const p = await waitPlayers(A, 1, 30000) || p0;
+  // a page that tries a bad code
+  const B = await openPage(w, 'B');
+  const nb = await tabTo(B, 'codefield');
+  check(nb >= 0 && nb <= 8, `Tab reaches the code field (${nb} presses)`);
+  await B.page.keyboard.insertText('ABC');
+  await B.page.keyboard.press('Enter');
+  await sleep(500);
+  const bad = await B.page.evaluate(() => ({ starts: window.dlStarts, state: window.dlState, msg: document.getElementById('onlinemsg').textContent, shown: !document.getElementById('onlinemsg').hidden }));
+  check(bad.starts === 0 && bad.state === 'ready' && bad.shown && /not a room code/.test(bad.msg), `"ABC" is refused with a message and no game starts (${bad.msg})`, JSON.stringify(bad));
+  await B.page.fill('#codefield', 'ABCDEFGH23');
+  await B.page.keyboard.press('Enter');
+  await sleep(300);
+  const bad2 = await B.page.evaluate(() => ({ starts: window.dlStarts, msg: document.getElementById('onlinemsg').textContent }));
+  check(bad2.starts === 0 && /not a room code/.test(bad2.msg), 'a code of ten characters, and one with I, O, 0 or 1, are refused too', JSON.stringify(bad2));
+  await B.page.fill('#codefield', 'A0I1O1');
+  await B.page.keyboard.press('Enter');
+  await sleep(300);
+  check((await B.page.evaluate(() => window.dlStarts)) === 0, 'and so is a code with 0, 1, I and O in it');
+  // the whole invite link, pasted
+  await B.page.fill('#codefield', '');
+  await B.page.focus('#codefield');
+  await setName(B, 'Bob');
+  await B.page.focus('#codefield');
+  await B.page.keyboard.insertText('  ' + p.link + '  ');
+  await B.page.keyboard.press('Enter');
+  const pb = await waitFor(async () => { const q = await B.panel(); return q && q.shown && q.code === p.code ? q : null; }, 60000);
+  check(!!pb, 'a pasted invite link joins that room', JSON.stringify(await B.panel()));
+  // lower case, a bare code
+  const C = await openPage(w, 'C');
+  await setName(C, 'Cy');
+  await C.page.focus('#codefield');
+  await C.page.keyboard.insertText(p.code.toLowerCase());
+  await C.page.keyboard.press('Enter');
+  const pc = await waitFor(async () => { const q = await C.panel(); return q && q.shown && q.code === p.code ? q : null; }, 60000);
+  check(!!pc, 'a code typed in lower case joins that room', JSON.stringify(await C.panel()));
+  const three = await waitPlayers(A, 3, 60000);
+  check(!!three, 'the host\'s panel counts 3 players', JSON.stringify(await A.panel()));
+  await playAndCompare('buttons', [A, B, C]);
+  await A.quit(); await B.quit(); await C.quit();
+  await Promise.all([A.waitEnd(15000), B.waitEnd(15000), C.waitEnd(15000)]);
+  await w.close();
+} };
+
+// Deathmatch, skill 4 and E1M2 chosen on the page reach the game (the panel shows what the game itself reports); a joiner gets the same.
+SCENARIOS['host-options'] = { desc: 'deathmatch, skill 4 and another map chosen on the page reach the game; a joiner gets the same', run: async () => {
+  const w = await newWorld();
+  const A = await openPage(w, 'A');
+  if (!check(A.pageState === 'ready', 'the page got to "ready"', A.pageState)) { return; }
+  const opts = await A.page.evaluate(() => ({ maps: Array.from(document.getElementById('hostmap').options).map((o) => o.value), skills: document.getElementById('hostskill').options.length, mode: document.getElementById('hostmode').value, skill: document.getElementById('hostskill').value, map: document.getElementById('hostmap').value }));
+  check(opts.maps.join(',') === 'E1M1,E1M2,E1M3,E1M4,E1M5,E1M6,E1M7,E1M8,E1M9', `the map list is the IWAD's own (${opts.maps.join(',')})`);
+  check(opts.mode === '0' && opts.skill === '3' && opts.map === 'E1M1', 'the defaults: co-op, skill 3, the first map', JSON.stringify(opts));
+  await A.page.selectOption('#hostmode', '1');
+  await A.page.selectOption('#hostskill', '4');
+  await A.page.selectOption('#hostmap', 'E1M2');
+  await setName(A, 'Alice');
+  await A.page.click('#hostbtn');
+  const pa = await waitFor(async () => { const q = await A.panel(); return q && q.shown && q.room && q.room.map === 'E1M2' ? q : null; }, 60000);
+  if (!check(!!pa, 'the host\'s game is on E1M2', JSON.stringify(await A.panel()))) { return; }
+  check(pa.room.dm !== 0 && pa.room.skill === 4, `the game says deathmatch ${pa.room.dm}, skill ${pa.room.skill}`, JSON.stringify(pa.room));
+  check(/Map E1M2/.test(pa.game) && /Deathmatch/.test(pa.game) && /Skill 4/.test(pa.game), `the panel says so: "${pa.game}"`);
+  const line = A.text().split('\n').find((l) => /E1M2|e1m2/.test(l)) || '';
+  console.log('  (the game printed: ' + line.slice(0, 100) + ')');
+  const B = await openAt(w, 'B', linkWithPlumbing(w, pa.link, 'B'));
+  await setName(B, 'Bob');
+  await clickStart(B);
+  const pb = await waitFor(async () => { const q = await B.panel(); return q && q.shown && q.room && q.room.names.length === 2 && q.room.map === 'E1M2' ? q : null; }, 60000);
+  check(!!pb, 'the joiner\'s game is on E1M2 with 2 players', JSON.stringify(await B.panel()));
+  if (pb) { check(pb.room.dm !== 0 && pb.room.skill === 4, `and says deathmatch, skill 4 (${pb.game})`, JSON.stringify(pb.room)); }
+  await playAndCompare('host-options', [A, B]);
+  await A.quit(); await B.quit();
+  await Promise.all([A.waitEnd(15000), B.waitEnd(15000)]);
+  await w.close();
+} };
+
+// No relay in config.js: no buttons; ?host and ?join say so and start nothing; a link cannot set a relay.
+SCENARIOS['no-relay'] = { desc: 'config.js names no relay: no buttons; ?host and ?join start nothing; a relay in the link is ignored', run: async () => {
+  const w = await newWorld({ relay: false });
+  const sockets = [];
+  const view = async (name, query) => {
+    const m = await openPage(w, name, { query, plumbing: false });
+    m.page.on('websocket', (ws) => sockets.push(ws.url()));
+    await sleep(800);
+    return m;
+  };
+  const read = (m) => m.page.evaluate(() => {
+    const vis = (id) => { const e = document.getElementById(id); return !!e && !e.hidden && e.getBoundingClientRect().width > 0 && getComputedStyle(e).visibility !== 'hidden'; };
+    return { state: window.dlState, starts: window.dlStarts, online: vis('online'), host: vis('hostbtn'), join: vis('joinbtn'), start: vis('start'), startText: document.getElementById('start').textContent,
+      msg: document.getElementById('onlinemsg').textContent, msgShown: vis('onlinemsg'), plain: vis('plainlink') };
+  });
+  const noRelayMsg = /no relay is set up|no relay/i;
+  const m0 = await view('plain', '');
+  const r0 = await read(m0);
+  check(r0.state === 'ready' && r0.start && !r0.online && !r0.host && !r0.join, 'no ?host, no relay: "Click to start" and no host or join buttons', JSON.stringify(r0));
+  for (const [label, q] of [['?host', 'host'], ['?join=ABC234', 'join=ABC234'], ['?join=ABC234&relay=ws://127.0.0.1:1/vnet', 'join=ABC234&relay=ws%3A%2F%2F127.0.0.1%3A1%2Fvnet'], ['?host&relay=ws://127.0.0.1:1/vnet', 'host&relay=ws%3A%2F%2F127.0.0.1%3A1%2Fvnet']]) {
+    const m = await view('p' + label.length, q);
+    const r = await read(m);
+    check(r.state === 'ready' && r.starts === 0 && !r.start && !r.host && !r.join && r.msgShown && noRelayMsg.test(r.msg) && r.plain, `${label}: says no relay is set up, offers no buttons, starts nothing, offers to play on your own (${r.msg.slice(0, 60)}...)`, JSON.stringify(r));
+    await m.kill();
+  }
+  check(sockets.length === 0, 'no page opened a WebSocket (the relay in the link was never tried)', sockets.join(','));
+  // the same links against a page whose config.js has a relay: the link's relay is not used
+  const w2 = await newWorld();
+  const socks2 = [];
+  const m2 = await openPage(w2, 'cfg', { query: 'join=ABC234&relay=ws%3A%2F%2F127.0.0.1%3A1%2Fvnet', plumbing: false });
+  m2.page.on('websocket', (ws) => socks2.push(ws.url()));
+  await sleep(500);
+  await m2.page.click('#start');
+  await waitFor(async () => { const n = await m2.net(); return n && n.kind === 3; }, 30000);
+  check(socks2.length >= 1 && socks2.every((u) => u === w2.relay.ws), `?join=CODE&relay=...: every WebSocket went to config.js's relay (${socks2.join(',')})`, `expected ${w2.relay.ws}`);
+  const n2 = await m2.net();
+  check(n2 && n2.kind === 3 && /no such room/.test(n2.text), `and the join ends with the relay's own answer ("${n2 && n2.text}")`);
+  for (const [label, q] of [['?join=ws://evil.example/vnet', 'join=ws%3A%2F%2Fevil.example%2Fvnet'], ['?join=ABC', 'join=ABC'], ['?join=', 'join='], ['?host&join=ABC234', 'host&join=ABC234']]) {
+    const m = await openPage(w2, 'x' + label.length, { query: q, plumbing: false });
+    const r = await read(m);
+    check(r.state === 'ready' && r.starts === 0 && !r.start && r.msgShown && r.plain, `${label}: refused with a message, nothing started (${r.msg.slice(0, 80)})`, JSON.stringify(r));
+    await m.kill();
+  }
+  await w2.close();
+  await w.close();
+} };
+
+// ---- the game's own menus and console, by key presses ----------------------------------------------------------
+
+const down = async (m, k, ms) => { await m.page.keyboard.down(k); await sleep(ms || 110); await m.page.keyboard.up(k); await sleep(160); };
+async function keys(m, list) { for (const k of list) { await down(m, k); } }
+async function typeText(m, text) { for (const ch of text) { await m.page.keyboard.type(ch); await sleep(80); } }
+// The game's title screen is up and takes keys (the page was started a moment ago)
+async function atTitle(m) {
+  await waitFor(async () => /HU_Init/.test(m.text()), 60000);
+  await sleep(3500);
+}
+// Esc, New Game, Multiplayer: the Multiplayer menu (Setup player two is greyed: Down skips it)
+const TO_MULTI = ['Escape', 'Enter', 'ArrowDown', 'ArrowDown', 'Enter'];
+const CONNECT_SERVER = ['ArrowDown', 'ArrowDown', 'ArrowDown', 'Enter'];     // Setup one, Options, Connect Server
+const CREATE_SERVER = ['ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'Enter'];   // ... Start Server
+
+// Create Server from the Multiplayer menu hosts a room (no page buttons); a native player joins it with -relay and -connect.
+SCENARIOS['menu-host'] = { desc: 'Create Server from the game\'s Multiplayer menu hosts a room; a native player joins it', run: async () => {
+  const w = await newWorld();
+  const A = await openPage(w, 'A');
+  if (!check(A.pageState === 'ready', 'the page got to "ready"', A.pageState)) { return; }
+  await setName(A, 'Alice');
+  await clickStart(A);       // single player: "Click to start"
+  await atTitle(A);
+  check(!/vnet: (creating|room code)/.test(A.text()), 'before the menu: no room (a plain start makes none)');
+  await keys(A, TO_MULTI.concat(CREATE_SERVER));
+  // the Start Server menu: Map, Skill, Coop/Deathmatch, Monsters, Bots, Wait Players, Wait Timeout, Internet Server, Server Name, Start
+  await keys(A, ['ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'Enter']);
+  const p0 = await waitPanel(A, 60000);
+  if (!check(!!p0, 'Start in the menu made a room: the panel shows its code', A.text().split('\n').slice(-6).join(' | '))) { return; }
+  const p = await waitPlayers(A, 1, 30000) || p0;
+  check(/vnet: room code [A-Z2-9]{6} /.test(A.text()), 'the game printed the room code on its console');
+  check(/the room code is in a message box/.test(A.text()), 'and showed it in a message box');
+  check(logCode(A) === p.code, 'the panel and the game say the same code');
+  check(/Players: 1 of 8/.test(p.count), 'the panel counts the host', p.count);
+  const N = startNative(w, 'N', { args: ['-connect', p.code] });
+  const joined = await waitFor(async () => /vnet: joined room/.test(N.text()), 60000);
+  check(!!joined, 'a native player joined the menu-made room with -relay and -connect');
+  const two = await waitPlayers(A, 2, 60000);
+  check(!!two, 'the panel counts 2 players', JSON.stringify(await A.panel()));
+  await playAndCompare('menu-host', [A, N]);
+  await A.quit(); await N.quit();
+  await Promise.all([A.waitEnd(15000), N.waitEnd(15000)]);
+  await w.close();
+} };
+
+// Connect Server, a room code typed into the menu's field, joins a running browser host's game.
+SCENARIOS['menu-join'] = { desc: 'Connect Server: a room code typed into the menu\'s field joins a running game in progress', run: async () => {
+  const w = await newWorld();
+  const A = await openPage(w, 'A', { query: 'host' });
+  await setName(A, 'Alice');
+  await clickStart(A);
+  const p0 = await waitPanel(A, 60000);
+  if (!check(!!p0, 'the host has a room', JSON.stringify(await A.panel()))) { return; }
+  const p = await waitPlayers(A, 1, 30000) || p0;
+  // the game runs a while before the second page comes
+  await waitFor(async () => (await A.dumpTics()) > 10 * TICRATE, 60000);
+  const B = await openPage(w, 'B');
+  await setName(B, 'Bob');
+  await clickStart(B);
+  await atTitle(B);
+  await keys(B, TO_MULTI.concat(CONNECT_SERVER));
+  // the Connect Server menu: the "Room code" field is the first item: type, then Down to "Join the room", Enter
+  await typeText(B, p.code.toLowerCase().slice(0, 3));
+  await typeText(B, p.code.slice(3));
+  await keys(B, ['ArrowDown', 'Enter']);
+  const joined = await waitFor(async () => /vnet: joined room/.test(B.text()), 60000);
+  check(!!joined, 'the page joined the running game through the menu (the log says "joined room")', B.text().split('\n').slice(-5).join(' | '));
+  const skipB = await B.dumpTics();      // B's file starts with its title screen; the game it joined starts here (no tic runs while it connects)
+  const two = await waitPlayers(A, 2, 60000);
+  check(!!two, 'the host\'s panel counts 2 players', JSON.stringify(await A.panel()));
+  const pb = await waitFor(async () => { const q = await B.panel(); return q && q.shown && q.code === p.code ? q : null; }, 30000);
+  check(!!pb, 'the joiner\'s panel shows the room', JSON.stringify(await B.panel()));
+  await playAndCompare('menu-join', [A, B], { skip: { B: skipB } });
+  await A.quit(); await B.quit();
+  await Promise.all([A.waitEnd(15000), B.waitEnd(15000)]);
+  await w.close();
+} };
+
+// "connect CODE" typed into the console joins; a bad code is refused in the console.
+SCENARIOS['console-connect'] = { desc: 'connect CODE typed into the console joins; a bad code and no code are refused there', run: async () => {
+  const w = await newWorld();
+  const A = await openPage(w, 'A', { query: 'host' });
+  await setName(A, 'Alice');
+  await clickStart(A);
+  const p0 = await waitPanel(A, 60000);
+  if (!check(!!p0, 'the host has a room', JSON.stringify(await A.panel()))) { return; }
+  const p = await waitPlayers(A, 1, 30000) || p0;
+  const B = await openPage(w, 'B');
+  await setName(B, 'Bob');
+  await clickStart(B);
+  await atTitle(B);
+  // The console stays open between the two lines (toggling it twice in a row is not reliable)
+  const consoleLine = async (text) => { await typeText(B, text); await down(B, 'Enter'); await sleep(500); };
+  await down(B, 'Backquote');
+  await sleep(700);
+  await consoleLine('connect ABC');
+  check(/is not a room code/.test(B.text()), 'a bad code ("connect ABC") is refused in the console: "is not a room code"');
+  const nb = await B.net();
+  check(nb && nb.kind === 3 && /not a room code/.test(nb.text) && nb.sayShown && /not a room code/.test(nb.say), `and the page says so in plain words ("${nb && nb.say}")`);
+  check(!/vnet: (joining|joined)/.test(B.text()), 'and nothing was joined');
+  await consoleLine('connect ' + p.code.toLowerCase());
+  const joined = await waitFor(async () => /vnet: joined room/.test(B.text()), 60000);
+  check(!!joined, '"connect code" (lower case) typed into the console joined the room', B.text().split('\n').slice(-5).join(' | '));
+  const skipB = await B.dumpTics();
+  const two = await waitPlayers(A, 2, 60000);
+  check(!!two, 'the host\'s panel counts 2 players', JSON.stringify(await A.panel()));
+  await playAndCompare('console-connect', [A, B], { skip: { B: skipB } });
   await A.quit(); await B.quit();
   await Promise.all([A.waitEnd(15000), B.waitEnd(15000)]);
   await w.close();

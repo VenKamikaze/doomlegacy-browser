@@ -3525,6 +3525,10 @@ static void CL_ConnectToServer( void )
    
     network_state = NETS_active;
 
+    // Joined: the title screen's demo sequence must not start a demo over this game (D_DisableDemo does the same for a
+    // server).  A join from the menu clears it with the menu, after which a pending "next demo" would start at once.
+    demo_ctrl = (demo_ctrl & DEMO_seq_playdemo) | DEMO_seq_disabled;
+
     DEBFILE(va("Synchronization Finished\n"));
 
     // [WDJ] consoleplayer no longer has DRONE bit
@@ -3583,6 +3587,7 @@ void Command_connect(void)
         if( ! I_VNet_Join_Room( address, err, sizeof(err) ) )
         {
             CONS_Printf( "\2%s\n", err );
+            printf( "%s\n", err );  fflush( stdout );   // the log too (the console is not in it)
             I_Web_NetStatus( NETSTAT_ENDED, err );
             return;
         }
@@ -3664,6 +3669,7 @@ boolean D_No_Relay_Here( void )
     {
         const char * msg = "This page offers no online games: no relay is set up for it (the \"relay\" entry of config.js).";
         CONS_Printf( "\2%s\n", msg );
+        printf( "%s\n", msg );  fflush( stdout );   // the log too (the console is not in it)
         I_Web_NetStatus( NETSTAT_ENDED, msg );
         return true;
     }
