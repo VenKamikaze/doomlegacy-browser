@@ -897,14 +897,16 @@ async function spinScenario() {
 // and visibilityState, a visibilitychange event, no animation frames, setTimeout and setInterval held to at least a second.
 // WebSocket, WebTransport and MessageChannel are left alone (a hidden tab's network events are not throttled).
 
+// (timers held to at least NETPLAY_HIDE_MS: 1000 is a hidden tab's, Chrome's intensive throttling after five minutes is about 60000)
+const HIDE_MS = +(process.env.NETPLAY_HIDE_MS || 1000);
 const HIDE_SRC = `(function () {
   if (window.__dlHid) { return; }
   var saved = { st: window.setTimeout, si: window.setInterval, raf: window.requestAnimationFrame };
   window.__dlHid = saved;
   Object.defineProperty(document, 'hidden', { configurable: true, get: function () { return true; } });
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: function () { return 'hidden'; } });
-  window.setTimeout = function (f, ms) { var a = Array.prototype.slice.call(arguments, 2); return saved.st.apply(window, [f, Math.max(+ms || 0, 1000)].concat(a)); };
-  window.setInterval = function (f, ms) { var a = Array.prototype.slice.call(arguments, 2); return saved.si.apply(window, [f, Math.max(+ms || 0, 1000)].concat(a)); };
+  window.setTimeout = function (f, ms) { var a = Array.prototype.slice.call(arguments, 2); return saved.st.apply(window, [f, Math.max(+ms || 0, ${HIDE_MS})].concat(a)); };
+  window.setInterval = function (f, ms) { var a = Array.prototype.slice.call(arguments, 2); return saved.si.apply(window, [f, Math.max(+ms || 0, ${HIDE_MS})].concat(a)); };
   window.requestAnimationFrame = function () { return 0; };
   document.dispatchEvent(new Event('visibilitychange'));
 })();`;
@@ -1069,6 +1071,14 @@ async function hiddenGame(name, sc, run) {
       tHide = now();
       hideTic = await hid.dumpTics();
       console.log(`  ${hid.label} hidden at its tic ${hideTic} (host at ${await room.host.dumpTics()})`);
+    }
+    if (hideFrom) {
+      // a page hidden before its first frame must still get into the game: from its start click to its first record
+      const si = samplers[machines.indexOf(hideFrom)];
+      const k = si.v.findIndex((v) => v > 0);
+      const secs = k >= 0 ? (si.t[k] - hideFrom.startedAt) / 1000 : -1;
+      console.log(`  the page hidden from the start got its first record ${secs.toFixed(1)} s after its start click`);
+      check(secs >= 0 && secs <= 60, `... within 60 s (${secs.toFixed(1)} s)`);
     }
     const stat0 = subject ? await hiddenStat(subject) : null;
     // the window: from 100 tics after the hide (or from tic hideAt + 100 when the page was hidden from the start), `secs` seconds
@@ -1317,7 +1327,9 @@ const HIDDEN = {
   'hidden-host': { desc: 'browser host hidden, native joiner', run: hiddenGame, transport: 'wt', secs: 30,
     machines: [H({ hide: true }), N()] },
   'hidden-thin': { desc: 'as hidden-joiner, only every 6th wake-up let through (a quiet peer)', run: hiddenGame, transport: 'wt', secs: 30, thin: 6,
-    machines: [H(), H({ hide: true, wakeEvery: 6 })] },
+    machines: [H(), H({ hide: true, wakeEvery: +(process.env.NETPLAY_THIN || 6) })] },
+  'hidden-host-thin': { desc: 'the hidden host is woken by only every 6th wake-up: it makes the tics that are due, not one a pass', run: hiddenGame, transport: 'wt', secs: 30, thin: 6,
+    machines: [H({ hide: true, wakeEvery: 6 }), N()] },
   'hidden-from-start': { desc: 'a browser joiner hidden before its first frame (it never saw one)', run: hiddenGame, transport: 'wt', secs: 30,
     machines: [H(), H({ hideFromStart: true })] },
   'hidden-level-change': { desc: 'a hidden joiner through a level exit (the host runs exitlevel at tic 450) and into the next level', run: hiddenGame, transport: 'wt', secs: 30,

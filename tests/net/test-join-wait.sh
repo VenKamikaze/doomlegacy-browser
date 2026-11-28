@@ -12,7 +12,7 @@
 # The drop test. A server (Freedoom 1 E1M1, headless, real time, -testdump, -testjoinwait LIMIT) plays 8 s.
 # A joiner with -testnoready downloads the savegame and answers the server but never loads it or says it
 # is ready. The server must refuse and drop it when the limit passes, and the room must go on:
-#   - the joiner's log has the refusal, with the limit in it, no more than LIMIT + 5 s after it started;
+#   - the joiner's log has the refusal, with the limit in it, no sooner than LIMIT - 1 s and no more than LIMIT + 5 s after it started;
 #   - the server's log says it dropped the node; the joiner's process is still running (at the title);
 #   - the join's pause was executed on the server (pause 64 and pause 0, "applied");
 #   - the server made at least 80 tics in the 3 s after the drop, and goes on;
@@ -92,6 +92,7 @@ if [ "$dodrop" = 1 ]; then
     s1="$(tics "$work/drop/s/s.bin")"
     echo "  the refusal came ${got:-never} s after the joiner started; the server made $((s1 - s0)) tics from the start of the join to then"
     grep -h "refuses connection\|waited" "$work/drop/a/out.txt" | head -3 | sed 's/^/    joiner: /'
+    check "the joiner was refused no sooner than the limit (>= $limit - 1 s): the wait is a time, not a count of calls" $([ -n "$got" ] && awk -v g="${got:-0}" -v l="$limit" 'BEGIN { exit !(g >= l - 1) }'; echo $?)
     check "the joiner was refused, within $limit + 5 s" $([ -n "$got" ] && awk -v g="${got:-99}" -v l="$limit" 'BEGIN { exit !(g <= l + 5) }'; echo $?)
     check "the refusal says how long the server waited ($limit s)" $(grep -q "waited $limit s" "$work/drop/a/out.txt" && echo 0 || echo 1)
     check "the server's log says it dropped the node" $(grep -q "did not report ready within $limit s, dropped" "$work/drop/s/out.txt" && echo 0 || echo 1)
