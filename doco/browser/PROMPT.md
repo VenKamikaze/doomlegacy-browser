@@ -43,7 +43,7 @@ You work **one chunk at a time**. For each chunk you write a brief, have it impl
   - test data is Freedoom and `DOOM1.WAD`;
   - the git model is `claudeai`, `browser/NN-*` and `fix/*`.
 - **Not checked yet:** whether upstream SVN has fixed L1, L13, L15, L21 or L22, and whether its maintainer accepts patches. SourceForge can't be read from the cloud container; the user can check (F1's Outcome has the command).
-- **Next:** 04b (hidden and slow tabs, and the lossy join: L70 first, then L64, L63, L29, L59), then 05. 04 is done (28 Nov 2026). F4 is done (28 Nov 2026). Briefs 02 and 03 are done (27 and 28 Nov 2026); their play-test steps are in their Outcomes. 03's default data is the shareware `DOOM1.WAD` (D14).
+- **Next:** 04b (`04b-hidden-slow-tabs.md`: L70 first, then L64, L63, L29, L59 and frozen tabs), started 28 Nov 2026; then 05. 04 is done (28 Nov 2026). F4 is done (28 Nov 2026). Briefs 02 and 03 are done (27 and 28 Nov 2026); their play-test steps are in their Outcomes. 03's default data is the shareware `DOOM1.WAD` (D14).
 
 ## 1. Read first, in this order
 
