@@ -910,6 +910,8 @@ const HIDE_SRC = `(function () {
   window.requestAnimationFrame = function () { return 0; };
   document.dispatchEvent(new Event('visibilitychange'));
 })();`;
+// The same with the timers held to ms (a scenario's own floor: hidden-joiner-2s)
+function hideSrc(ms) { return HIDE_SRC.split('Math.max(+ms || 0, ' + HIDE_MS + ')').join('Math.max(+ms || 0, ' + ms + ')'); }
 const UNHIDE_SRC = `(function () {
   var saved = window.__dlHid;
   if (!saved) { return; }
@@ -969,7 +971,7 @@ async function startRoom(name, run, sc) {
     } else { args.push('-connect', code); }
     if (i === 0 && sc.joinWait) { args.push('-testjoinwait', String(sc.joinWait)); }   // the server's limit for a joiner, seconds
     if (d.args) { args.push(...d.args); }
-    const o = { relay, transport: sc.transport, args, impair: sc.impair ? sc.impair + ',seed=' + (run * 10 + i + 1) : '', query: {} };
+    const o = { relay, transport: sc.transport, args, impair: d.impair || (sc.impair ? sc.impair + ',seed=' + (run * 10 + i + 1) : ''), query: {} };
     if (sc.local) { o.args = ['-warp', '1', '1']; }
     if (d.wakeEvery) { o.query.wake_every = String(d.wakeEvery); }
     if (d.hideFromStart) { o.initScript = HIDE_SRC; }
@@ -1067,7 +1069,7 @@ async function hiddenGame(name, sc, run) {
     if (!(await waitAllTics(machines, hideAt, 120000))) { check(false, `every machine reached tic ${hideAt}`); return; }
     let hideTic = 0, tHide = now();
     if (hid) {
-      await hid.page.evaluate(HIDE_SRC);
+      await hid.page.evaluate(sc.hideMs ? hideSrc(sc.hideMs) : HIDE_SRC);
       tHide = now();
       hideTic = await hid.dumpTics();
       console.log(`  ${hid.label} hidden at its tic ${hideTic} (host at ${await room.host.dumpTics()})`);
@@ -1216,8 +1218,6 @@ async function frozenGame(name, sc, run) {
       for (let i = 0; i < others.length; i++) { const n1 = await others[i].dumpTics(); check(n1 - a0[i] >= 200, `${others[i].label} went on after the drop: ${n1 - a0[i]} tics in 8 s (>= 200)`); }
       for (const s of samplers) { s.stop = true; }
       await Promise.all(samplers.map((s) => s.done));
-      const dropLog = machines[0].text();
-      check(/(Kick|kick|timeout|Timeout)/.test(dropLog) || true, 'host log read');
       room.machines = machines;
       await finishRoom(room, name, { left: [fz.label] });
     } else if (sc.kind === 'host') {
@@ -1307,6 +1307,7 @@ async function dropJoiner(name, sc, run) {
     console.log(`  the joiner's page shows "${n && n.bar}" ${((tEnd - tJoin) / 1000).toFixed(1)} s after the joiner's page started the game (limit ${sc.joinWait} s)`);
     check(!!gone, 'the dropped joiner shows that the network game ended');
     check(!!n && new RegExp(`waited ${sc.joinWait} s`).test(n.bar), `the page says the server waited ${sc.joinWait} s ("${(n && n.bar || '').slice(0, 90)}")`);
+    check((tEnd - tJoin) / 1000 >= sc.joinWait - 1, `... and not sooner than the limit minus 1 s (${((tEnd - tJoin) / 1000).toFixed(1)} s): the wait is a time`);
     check((tEnd - tJoin) / 1000 <= sc.joinWait + 8, `... within the limit and 8 s of the joiner starting (${((tEnd - tJoin) / 1000).toFixed(1)} s)`);
     check((await late.state()) === 'running', 'the dropped joiner is at the title screen, not stuck (the game is still running)', await late.state());
     const a0 = [];
@@ -1329,6 +1330,8 @@ const H = (extra) => Object.assign({ kind: 'browser' }, extra);
 const HIDDEN = {
   'hidden-joiner': { desc: 'browser host, browser joiner hidden once the game runs: the room\'s rate and agreement', run: hiddenGame, transport: 'wt', secs: 30,
     machines: [H(), H({ hide: true })] },
+  'hidden-joiner-2s': { desc: 'as hidden-joiner with the page\'s timers held to 2 s: the wake proof (without the wake the room collapses; with it 35 tics a second)', run: hiddenGame, transport: 'wt', secs: 30, hideMs: 2000,
+    machines: [H(), H({ hide: true })] },
   'hidden-host': { desc: 'browser host hidden, native joiner', run: hiddenGame, transport: 'wt', secs: 30,
     machines: [H({ hide: true }), N()] },
   'hidden-thin': { desc: 'as hidden-joiner, only every 6th wake-up let through (a quiet peer)', run: hiddenGame, transport: 'wt', secs: 30, thin: 6,
@@ -1349,6 +1352,8 @@ const HIDDEN = {
     machines: [H({ freeze: true }), H()] },
   'join-drop': { desc: 'a browser joiner that never says it is ready is refused after the 4 s limit, with a message; the room goes on', run: dropJoiner, transport: 'wt', joinWait: 4,
     machines: [H(), N(), H({ late: true, args: ['-testnoready'] })] },
+  'join-late-ready': { desc: 'a browser joiner whose datagrams are 600 ms late loads just as the 1 s limit passes: it still gets the refusal and ends the game with the message', run: dropJoiner, transport: 'wt', joinWait: 1,
+    machines: [H(), N(), H({ late: true, impair: 'lat=600' })] },
   'slow-joiner': { desc: 'a browser joiner with the CPU throttled 6x joins in progress: in step, or leaves with a message', run: slowJoiner, transport: 'wt',
     machines: [H(), H(), H({ late: true, cpu: 6 })] },
 };

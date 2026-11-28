@@ -2036,14 +2036,21 @@ void Got_NetXCmd_NetWait( xcmd_t * xc )
 }
 
 // Server
+// What a dropped joiner is told.
+static char * SV_Drop_Text( void )
+{
+    return va( "The server waited %i s for your game to load, and the others could not wait longer",
+               (int)(join_wait_tics / TICRATE) );
+}
+
+// Server
 // A joiner that did not say it is ready within the wait's limit: tell it why and let go of it.
 static void  SV_Drop_Slow_Joiner( byte nnode )
 {
     GenPrintf( EMSG_warn, "Join: node %i did not report ready within %i s, dropped\n", nnode, (int)(join_wait_tics / TICRATE) );
     Abort_SendFiles( nnode );  // the savegame
     join_waiting[nnode] = 0;
-    SV_Send_Refuse( nnode, va( "The server waited %i s for your game to load, and the others could not wait longer",
-                               (int)(join_wait_tics / TICRATE) ) );  // closes the connection when it is acknowledged
+    SV_Send_Refuse( nnode, SV_Drop_Text() );  // closes the connection when it is acknowledged
     nnode_state[nnode] = NOS_shutdown;
     update_player_counts();
 }
@@ -4900,10 +4907,14 @@ static void server_info_handler( byte nnode )
 // PT_SERVERREFUSE from Server.
 static void server_refuse_handler( byte nnode )
 {
-    // Also while the savegame comes or is being loaded: the server drops a joiner that is not
-    // ready within its wait's limit (SV_Drop_Slow_Joiner).
+    // Also while the savegame comes, and after it is loaded: the server drops a joiner that is not
+    // ready within its wait's limit (SV_Drop_Slow_Joiner), and a joiner that loads just as the limit
+    // passes is already CLM_connected (it sent PT_CLIENTREADY and left the connect loop in one pass).
+    // A client that is connected only gets a refusal for that reason (the server drops it and answers
+    // its PT_CLIENTREADY and ticcmds with it, see Net_Packet_Handler).
     if( cl_mode == CLM_wait_join_response
-        || cl_mode == CLM_download_savegame || cl_mode == CLM_download_done )
+        || cl_mode == CLM_download_savegame || cl_mode == CLM_download_done
+        || ( cl_mode == CLM_connected && ! server ) )
     {
         if( netfile_download )
             CL_Cancel_download_savegame();
@@ -5536,9 +5547,13 @@ static void servertic_handler( byte nnode )
     // cleared by the first packet of its lap, and by no other (see btic_hash).
     // Do clear separately so out-of-order packets cannot invoke errors.
     // Otherwise, would have to appear in both ticcmds and textcmds code.
+    //
+    // A tic before gametic has been run and its slot belongs to the tic 32 later: a late packet
+    // (a resend that was held back, a duplicate) must not clear it, nor write into it (bugs.md L76).
     for( ti=start_tic; ti<end_tic; ti++ )
     {
         // client only
+        if( ti < gametic )  continue;
         btic = BTIC_INDEX( ti );
         slot_hash = btic_hash( ti );
         if( netcmd_tic_hash[btic] != slot_hash )
@@ -5563,7 +5578,10 @@ static void servertic_handler( byte nnode )
     // If that packet had num_cmds=0, then empty textcmds would never be ready.
     // Recorded in the start tic's slot only, which is the one read below: a bit set in the
     // slot of a later tic would be taken for a section of the packet that starts there.
-    netseq[ BTIC_INDEX(start_tic) ] |= seqbits;  // record receiving this packet section
+    // (Not for a packet that starts before gametic: that slot is the start slot of the tic 32 later. Such
+    // a packet is taken as complete when it is one section.)
+    if( start_tic >= gametic )
+        netseq[ BTIC_INDEX(start_tic) ] |= seqbits;  // record receiving this packet section
 
     // Nettics
     // Some extension packets may have num_cmds = 0
@@ -5604,12 +5622,17 @@ static void servertic_handler( byte nnode )
                 num_cmds --;
                 // Use list of pid generated from cmd_player_mask.
                 byte pn = ticcmd_pid[j];
-                TicCmdCopy( &netcmd_p[pn], /*src*/ (ticcmd_t*) bufpos );
+                if( ti >= gametic )  // (not a tic that has run: L76)
+                    TicCmdCopy( &netcmd_p[pn], /*src*/ (ticcmd_t*) bufpos );
                 bufpos += sizeof(ticcmd_t);
             }
             cmds_offset = 0;
         }
     }
+
+    // The text commands follow the ticcmds of the section. The loop above stops at end_tic (the window), so
+    // ticcmds of tics beyond it were not stepped over (bugs.md L77): go by the count.
+    bufpos = (byte*)netbuffer->u.serverpak.cmds + netbuffer->u.serverpak.num_cmds_present * sizeof(ticcmd_t);
 
     // [WDJ] Ver 1.48, easy to send in multiple packets
     // Some packets have textcmds, most do not.
@@ -5625,18 +5648,24 @@ static void servertic_handler( byte nnode )
         if( buflen > MAX_TEXTCMD_BUFF+1 )  goto textcmd_exceed_buffer;  // prevent dest overrun
 
         ti = ExpandTics( stcp->tic );
-        if( (ti < start_tic) || (ti > end_tic) )  goto corrupt_packet;
+        // The sender puts a text command at a tic of the packet, start_tic to start_tic + numtics - 1.
+        if( (ti < start_tic) || (ti >= start_tic + netbuffer->u.serverpak.numtics) )  goto corrupt_packet;
 
-        btic = BTIC_INDEX( ti );
-        tcbuf = & textcmdbuff[btic];
-        memcpy(&tcbuf->buff, &stcp->textitem, buflen);
-        tcbuf->len = buflen;
+        // Only the tics of the window: a tic that has run (L76) or that is 32 or more ahead of gametic
+        // (its slot is the one of a tic that has not run yet: L77; it comes again in a later packet).
+        if( (ti >= gametic) && (ti < end_tic) )
+        {
+            btic = BTIC_INDEX( ti );
+            tcbuf = & textcmdbuff[btic];
+            memcpy(&tcbuf->buff, &stcp->textitem, buflen);
+            tcbuf->len = buflen;
+        }
         // Cannot add field sizes as the structure might be padded.
         bufpos += sizeof_servertic_textcmd_t( buflen );  // tic, len(2 bytes), buf
     }
 
     // Only advance to the next tic when all packet extensions are received.
-    if( netseq[ BTIC_INDEX(start_tic) ] == 0xFF )
+    if( (start_tic >= gametic)? ( netseq[ BTIC_INDEX(start_tic) ] == 0xFF ) : ( seqbits == 0xFF ) )
         cl_need_tic = end_tic;
 
     return;
@@ -5718,6 +5747,10 @@ static void Net_Packet_Handler(void)
             {
              case PT_SERVERTICS :
                 servertic_handler( nnode );
+                continue;
+             case PT_SERVERREFUSE :  // the server dropped this client (it was too slow to be ready)
+                if( !server )
+                    server_refuse_handler( nnode );
                 continue;
              case PT_FILEFRAGMENT :
                 if( !server )
@@ -5875,6 +5908,16 @@ static void Net_Packet_Handler(void)
             continue;  // ignore
          case PT_REQUESTFILE :
             if( ! server )  goto server_only;
+            continue;
+        }
+
+        // A node the server has dropped (SV_Drop_Slow_Joiner) goes on sending its ready or its ticcmds
+        // when the refusal was lost, or came after the client had loaded: say it again. Such packets from
+        // a node that is not a client are never valid.
+        if( server && (nnode < MAXNETNODES) && (nodestate < NOS_recognized)
+            && ( packettype == PT_CLIENTREADY || packettype == PT_CLIENTCMD || packettype == PT_CLIENTMIS ) )
+        {
+            SV_Send_Refuse( nnode, SV_Drop_Text() );
             continue;
         }
 
@@ -6541,7 +6584,9 @@ int CL_TestServerTics( void )
     // the first section of (101, 30), a late (100, 3) that covers 101, the first section of (101, 30) again:
     // the bits of the first packet must not complete the one that starts at 101 (no second section came)
     cases++; st_reset( 101 ); st_section( 101, 30, 0, 2, 0 ); st_section( 100, 3, 0, 1, 0 ); st_section( 101, 30, 0, 2, 0 );
-    fails += st_check( "bits of another packet in a later start slot", 100, 103, 103 );
+    // (the late (100,3) comes when the client is at tic 101: tic 100 has run and its slot is not looked at,
+    // so the ticcmds are checked from 101; the case is about the bits: cl_need_tic must be 103, not 131)
+    fails += st_check( "bits of another packet in a later start slot", 101, 103, 103 );
 
     // (bugs.md L70) a packet of the same lap that starts in the next block of 16 tics must not clear the
     // slots of the tics another packet delivered: the client has tics 460 to 465, the second section of
@@ -6556,6 +6601,35 @@ int CL_TestServerTics( void )
         int bad_text = ( tb->len != 3 || tb->buff[2] != 0x7E );
         fails += st_check( "a packet of the next block of 16 tics clears nothing of the first", 460, 490, 490 );
         printf( "TEST: servertics text command of the first packet kept: length %d (want 3): %s\n", (int) tb->len, bad_text? "FAIL" : "ok" );
+        fails += bad_text;
+    }
+
+    // (bugs.md L76) a late packet of the lap before: the client is at tic 120; the second section of (120, 30)
+    // has a text command for tic 145; then a late (100, 22), which covers tics that have run, whose slots
+    // are the ones of 132 to 153; then the first section of (120, 30). Tic 113 (a tic of the late packet)
+    // has the slot of tic 145: it cleared it, text command with it, and wrote 100 to 121's ticcmds over
+    // the ticcmds of 132 to 153 that had come. The client must end at tic 150 with the text command and
+    // every ticcmd.
+    cases++; st_reset( 120 ); st_section( 120, 30, 1, 2, 145 ); st_section( 100, 22, 0, 1, 0 ); st_section( 120, 30, 0, 2, 0 );
+    {
+        textcmdbuff_t * tb = & textcmdbuff[ BTIC_INDEX( 145 ) ];
+        int bad_text = ( tb->len != 3 || tb->buff[2] != 0x7E );
+        fails += st_check( "a late packet of the lap before clears and writes nothing of this lap", 120, 150, 150 );
+        printf( "TEST: servertics text command of tic 145 kept: length %d (want 3): %s\n", (int) tb->len, bad_text? "FAIL" : "ok" );
+        fails += bad_text;
+    }
+    // (bugs.md L77) a text command at the tic gametic + 32, which a packet that starts at what the client needs
+    // can have when the client is behind (its tics have not run): its slot is the slot of tic gametic, whose
+    // text command has not run. The client is at tic 90 and has the tics up to 99; the second section of (100, 30)
+    // has a text command for tic 122. The slot of tic 90 must keep its own.
+    cases++; st_reset( 100 ); gametic = 90;
+    {
+        textcmdbuff_t * tb = & textcmdbuff[ BTIC_INDEX( 90 ) ];
+        int bad_text;
+        tb->len = 5; tb->buff[0] = 0x42;
+        st_section( 100, 30, 1, 2, 122 );
+        bad_text = ( tb->len != 5 || tb->buff[0] != 0x42 );
+        printf( "TEST: servertics text command of the tic 32 ahead leaves the slot of tic 90 alone: length %d (want 5): %s\n", (int) tb->len, bad_text? "FAIL" : "ok" );
         fails += bad_text;
     }
 

@@ -1340,7 +1340,7 @@ unsigned int TestDump_JoinWaitTics( void )
 }
 
 // -testnodisplay: this machine never draws (D_DoomLoop does not call D_Display), as a hidden tab does
-// not; tests/net/test-nodisplay.sh checks that the state does not depend on it.
+// not; tests/draw-independence.sh (its network stage) checks that the state does not depend on it.
 int TestDump_NoDisplay( void )
 {
     static int v = -1;

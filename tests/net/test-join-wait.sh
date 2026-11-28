@@ -7,6 +7,7 @@
 #   tests/net/test-join-wait.sh --time N       # only N timed joins (default 5), the median of each time
 #   tests/net/test-join-wait.sh --bin FILE     # another game binary (a build of the commit before: the "before" numbers)
 #   tests/net/test-join-wait.sh --keep DIR     # keep the logs and dumps
+#   tests/net/test-join-wait.sh --late-ready   # only the late ready; --lat MS (default 600) is the joiner's latency
 #   tests/net/test-join-wait.sh --limit N      # the server's limit in seconds for the drop test (default 4; -testjoinwait)
 #
 # The drop test. A server (Freedoom 1 E1M1, headless, real time, -testdump, -testjoinwait LIMIT) plays 8 s.
@@ -21,6 +22,11 @@
 # The numbers it prints: how long the joiner waited for the refusal, how many tics the server made while
 # the room waited (the clients' window allows 31 beyond the savegame's tic, then the server stops making them).
 #
+# The late ready (a joiner that finishes loading just as the limit passes). Through a relay, the server with a limit of 1 s and the
+# joiner with VNET_IMPAIR=lat=LAT (its datagrams, the acks of the download and its PT_CLIENTREADY, 600 ms late): the server drops
+# it, and the joiner, which by then has loaded and left its connect loop, must still get the refusal and end the network game with
+# the message (not sit at its tic for ever); the server must go on. Run with --late-ready (it is part of the default run).
+#
 # The timed join: a joiner joins a game in progress; the time from its start to its first -testdump record
 # (the savegame loaded) and to the end of the join's pause as the joiner executes it ("pause 0 applied").
 # Exit status: 0 pass, 1 fail, 2 bad set-up.
@@ -32,12 +38,16 @@ keep=""
 limit=4
 times=0
 dodrop=1
+late=1
+lat=600
 while [ $# -gt 0 ]; do
     case "$1" in
         --bin) bin="${2:?}"; shift 2 ;;
         --keep) keep="${2:?}"; shift 2 ;;
         --limit) limit="${2:?}"; shift 2 ;;
-        --time) times="${2:-5}"; dodrop=0; shift 2 ;;
+        --time) times="${2:-5}"; dodrop=0; late=0; shift 2 ;;
+        --late-ready) late=1; dodrop=0; shift ;;
+        --lat) lat="${2:?}"; shift 2 ;;
         -h|--help) sed -n '2,/^set -uo/p' "${BASH_SOURCE[0]}" | sed '$d;s/^# \{0,1\}//'; exit 0 ;;
         *) echo "unknown option: $1 (see --help)" >&2; exit 2 ;;
     esac
@@ -130,6 +140,50 @@ if [ "$dodrop" = 1 ]; then
     for p in "$bpid" "$apid" "$spid"; do kill -KILL "$p" 2>/dev/null; done
     wait 2>/dev/null
     times=1
+fi
+
+if [ "$late" = 1 ]; then
+    echo "== the joiner that is ready just as the limit passes (limit 1 s, the joiner's datagrams $lat ms late, through a relay)"
+    relay_bin="$root/build/relay/vnet-relay"
+    [ -x "$relay_bin" ] || "$root/scripts/build-relay.sh" >&2
+    [ -x "$relay_bin" ] || { echo "no relay at $relay_bin" >&2; exit 2; }
+    mkdir -p "$work/late"
+    "$relay_bin" -udp 127.0.0.1:0 -http "" -v > "$work/late/relay.log" 2>&1 &
+    rpid=$!; pids+=("$rpid")
+    rport=""
+    for _ in $(seq 1 50); do
+        rport="$(sed -n 's/^LISTEN udp=[^ ]*:\([0-9][0-9]*\) .*/\1/p' "$work/late/relay.log" | head -1)"
+        [ -n "$rport" ] && break; sleep 0.1
+    done
+    [ -n "$rport" ] || { echo "the relay did not start" >&2; exit 2; }
+    mkdir -p "$work/late/s" "$work/late/c"
+    ( cd "$work/late/s" && exec "$bin" -home "$work/late/s" "${common[@]}" -relay "127.0.0.1:$rport" -server 1 -warp 1 1 -testjoinwait 1 -testdump s.bin > out.txt 2>&1 ) &
+    spid=$!; pids+=("$spid")
+    code=""
+    for _ in $(seq 1 100); do
+        code="$(sed -n 's/.*vnet: room code \([A-Z2-9]\{6\}\) .*/\1/p' "$work/late/s/out.txt" | head -1)"
+        [ -n "$code" ] && break; sleep 0.2
+    done
+    [ -n "$code" ] || { echo "no room code"; exit 2; }
+    wait_tics "$work/late/s/s.bin" 280 60 || { echo "the server did not start"; exit 2; }
+    ( cd "$work/late/c" && exec env VNET_IMPAIR="lat=$lat" "$bin" -home "$work/late/c" "${common[@]}" -relay "127.0.0.1:$rport" -connect "$code" -testdump c.bin > out.txt 2>&1 ) &
+    cpid=$!; pids+=("$cpid")
+    got=""
+    for _ in $(seq 1 600); do
+        grep -q "refuses connection" "$work/late/c/out.txt" 2>/dev/null && { got=1; break; }
+        kill -0 "$cpid" 2>/dev/null || break
+        sleep 0.1
+    done
+    echo "  server: $(grep -c 'dropped' "$work/late/s/out.txt") drop line(s); joiner: $(tics "$work/late/c/c.bin") records, $(grep -c 'refuses connection' "$work/late/c/out.txt") refusal(s)"
+    check "the server dropped the joiner (the case was reached: its ready came after the limit)" $(grep -q "did not report ready within 1 s, dropped" "$work/late/s/out.txt" && echo 0 || echo 1)
+    check "the joiner got the refusal within 30 s, with the server's message, wherever it was (downloading, or already connected)" $([ -n "$got" ] && grep -q "waited 1 s" "$work/late/c/out.txt" && echo 0 || echo 1)
+    check "the joiner's process is still running (at the title screen)" $(kill -0 "$cpid" 2>/dev/null && echo 0 || echo 1)
+    s2="$(tics "$work/late/s/s.bin")"; sleep 3; s3="$(tics "$work/late/s/s.bin")"
+    check "the server went on (at least 80 tics in 3 s: $((s3 - s2)))" $([ $((s3 - s2)) -ge 80 ] && echo 0 || echo 1)
+    for p in "$cpid" "$spid" "$rpid"; do kill -TERM "$p" 2>/dev/null; done
+    sleep 1
+    for p in "$cpid" "$spid" "$rpid"; do kill -KILL "$p" 2>/dev/null; done
+    wait 2>/dev/null
 fi
 
 if [ "$times" -gt 0 ]; then

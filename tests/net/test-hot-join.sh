@@ -201,6 +201,13 @@ if [ "$together" = 0 ] && [ "$force" = 1 ]; then
     check "the client executed its end, the unpause, in the tic stream" \
         $(grep -q "TEST: pause 0 applied at gametic" "$work/c/out.txt" && echo 0 || echo 1)
 fi
+if [ "$together" = 0 ] && [ "$force" = 1 ] && [ "${#bots[@]}" = 0 ]; then
+    # the join's unpause is one net command: a client that ran a stale text command of the lap before (bugs.md L70) applied it twice
+    for who in s c; do
+        n="$(grep -c "TEST: pause 0 applied" "$work/$who/out.txt")"
+        check "$who: the join's unpause was applied exactly once ($n)" $([ "$n" = 1 ] && echo 0 || echo 1)
+    done
+fi
 check "the client played at least $play s of tics ($cn >= $need)" $([ "$cn" -ge "$need" ] && echo 0 || echo 1)
 if [ "$cn" -gt 0 ] && [ "$sn" -gt 0 ]; then
     first="$(python3 -I "$root/tests/tools/testdump-diff.py" --info "$work/c/c.run")"
