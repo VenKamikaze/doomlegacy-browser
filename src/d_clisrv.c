@@ -491,10 +491,14 @@ static void  generic_network_error_handler( byte errcode, const char * who )
         network_error_print( errcode, who );     
 }
 
+// Which use of its ring slot a tic is: the tic's own lap round the BACKUPTICS ring. (It was
+// tic >> 4 of the packet's start tic: two packets of one lap that start in different blocks
+// of 16 tics, a resend and the burst before it, then cleared each other's slots, and a client
+// that had been told the tics were complete ran on what was left of the clear: the ticcmds of
+// the lap before. bugs.md L70.)
 static byte btic_hash( tic_t tic )
 {
-    // Overlap with the BTIC_INDEX (tic % BACKUPTICS) is wasted.
-    return (byte) (tic >> 4);
+    return (byte) (tic / BACKUPTICS);
 }
 
 // By Client, Server
@@ -5461,7 +5465,7 @@ static void servertic_handler( byte nnode )
     uint16_t buflen;
     uint32_t cmd_player_mask;
     tic_t  start_tic, end_tic, ti;
-    byte   start_tic_hash;
+    byte   slot_hash;
     byte   packetflags;
     byte   seqbits;
     byte   cmds_offset, num_cmds, num_txt;
@@ -5493,21 +5497,20 @@ static void servertic_handler( byte nnode )
     num_cmds = netbuffer->u.serverpak.num_cmds_present;
     if( num_cmds > NUM_SERVERTIC_CMD )  goto corrupt_packet;
 
-    // Hash differs between this packet and previous usage of the same btic.
-    // Could compute it for every tic in the packet, but is not necessary.
-    // All extension packet have the same start_tic.
+    // Hash differs between this tic and the previous usage of the same btic: a slot is
+    // cleared by the first packet of its lap, and by no other (see btic_hash).
     // Do clear separately so out-of-order packets cannot invoke errors.
     // Otherwise, would have to appear in both ticcmds and textcmds code.
-    start_tic_hash = btic_hash( start_tic ); 
     for( ti=start_tic; ti<end_tic; ti++ )
     {
         // client only
         btic = BTIC_INDEX( ti );
-        if( netcmd_tic_hash[btic] != start_tic_hash )
+        slot_hash = btic_hash( ti );
+        if( netcmd_tic_hash[btic] != slot_hash )
         {
             // first packet for this tic, clear old stuff
             D_Clear_ticcmd(btic);
-            netcmd_tic_hash[btic] = start_tic_hash;  // after clear
+            netcmd_tic_hash[btic] = slot_hash;  // after clear
         }
         // The sections of a packet are recorded at its start tic's slot, which is the one
         // read below. Another packet with the same start tic and another length is split
