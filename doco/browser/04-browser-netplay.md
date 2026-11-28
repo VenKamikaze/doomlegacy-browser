@@ -156,7 +156,7 @@ The browser runs at normal pace: not `fast=1`, since lockstep runs in real time.
 
 ## Outcome
 
-Status: **done by the implementer, 28 Nov 2026 (review pending)**. Branch `browser/04-browser-netplay`, commits `9d16b0d`, `44647c9`, `bf0da7b`, `9ab1de8`, `1eca701`, `c0ddd89` and the docs commit after it, all pushed; nothing merged, no pull request. Not tested: a person playing, a hidden tab, Firefox or Safari, a real certificate, a repair download in a browser (needs a consistency fault).
+Status: **done, 28 Nov 2026; the play-test is pending** (merged into `claudeai` after an independent review, a re-review and three fix rounds; the coordinator's verification is at the end). The implementer's first report follows, then the fix rounds. Branch `browser/04-browser-netplay`, commits `9d16b0d`, `44647c9`, `bf0da7b`, `9ab1de8`, `1eca701`, `c0ddd89` and the docs commit after it, all pushed; nothing merged, no pull request. Not tested: a person playing, a hidden tab, Firefox or Safari, a real certificate, a repair download in a browser (needs a consistency fault).
 
 **What changed**
 
@@ -248,3 +248,32 @@ The residual hole of round 1 (a deployed page with no relay in `config.js` takin
 - **N1, "member dropped by the relay".** Alone it takes 1.7 to 2.3 s after the page thaws, 1.9 to 4.1 s with four busy processes next to it. I could not reproduce the reviewer's 10.7 s. The relay drops a silent member after `-session-timeout` (3 s) but counts a WebSocket pong as life, and a browser may keep answering pings for a while, so with a 6 s freeze the drop could fall after the thaw. The freeze is now 9 s (three times the timeout) so that the drop is certainly before the thaw, and what is timed is the page's reaction: the title screen's wipe (2 s) + vnet's own limit if it missed the close (three keepalives, 3 s) + 3 s for a loaded machine = a bound of 8 s (comment in the test). `errors` ran 3 times: 123 passed, 0 failed each (122, 131, 134 s).
 - **N2, two native changes of round 1 that the Outcome did not say:** `open_socket` now leaves the driver in `IVN_FAILED` after "no relay selected" and "no room to join" (it did not set a state before), and the `vnet_create` failure message has a hint, "(check the relay and the impairment settings; relay URL)" (a failed `vnet_create` natively also ends the game only in the browser; natively it still returns false and the text differs).
 - **N3, N4:** `code-facts.md` no longer says both "any case" and "lower case only"; `building.md` §12 gives the knobs count (50) and the loopback condition. `ws://[::1]x/vnet` now says "the address in [ ] is followed by 'x', not ':' or '/'" (an `errors` case).
+
+### Review and coordinator verification
+
+| Step | Result |
+|---|---|
+| Independent review at `ff546f8` | should fix: a `?test=1` link beat `config.js`'s relay; relay URLs of 96 to 159 characters were cut to 95; an upper-case scheme passed the page and the game, then vnet refused it and the game played on alone; three failures cleared the page's line. Engine (the L60 yields, determinism) found correct |
+| Fix rounds 1 and 2 | `config.js` wins; the address bar names a relay only on a loopback page; one 159-character limit; lower case only; a failed open ends the network game visibly; notices after `CL_Reset`. Each with a test that fails without it |
+| Re-review at `7377605` | merge. The gate could not be defeated (`127.0.0.1.evil.com`, `[::ffff:127.0.0.1]`, a trailing dot, repeated parameters, `fakehost=`); three small items (the kick test named the host, L71; the solo-game check did not see a server; long URLs cut the reason) fixed in round 3 |
+| Coordinator, at `667bb7b`, clean rebuild | relay 1 s, native 9 s (11 warnings), wasm 14 s |
+| `netplay.js`, every scenario once | `ws` 13/0, `wt` 13/0, `browser-host-native` 12/0, `native-host` 12/0, `hot-join-browser` 18/0, `hot-join-native` 14/0, `hot-join-into-browser` 14/0, `impaired` 19/0, `impaired-ws` 19/0, `bots` 17/0, `errors` 123/0 (130 s), `knobs` 50/0, `connect-spin` 13/0 |
+| Native network tests | `test-relay.sh` (clean and impaired) PASS, `test-relay-errors.sh` PASS, `test-hot-join.sh` and `--bots` PASS, `servertic-sections.sh` 5/5, `test-drone.sh` PASS |
+| Other tests | `savegame-old.sh` 12/12, `demo-hash.sh` 11/11, web `smoke` 36/0, `demo-page` 11/0, `persist` 12/0, `exits` 18/0, `data` 159/0, `iwad-table` 40/0 |
+| Fresh clone, empty `EM_CACHE` | wasm 33 s with `setup-emsdk.sh --with-ports`, no download, `VNET=yes`; native 10 s |
+| Diff read | the L60 yields idle only on passes with no datagram; the page notices are `((void)0)` natively; the rewritten "synchronization aborted" exit does what `reset_to_title_exit` did, then sets the line |
+
+The run took 45 minutes (one test at a time). L70 (a lossy native join at seed 1) was not re-run here; it is brief 04b's first item.
+
+**Play-test steps** (Arch Linux, pacman; two browser windows, or a browser and a native player, on one machine):
+
+```bash
+sudo pacman -S --needed base-devel git unzip python nodejs npm go chromium firefox
+```
+
+```bash
+scripts/setup.sh && scripts/setup-emsdk.sh --with-ports
+```
+
+`scripts/setup.sh` installs the native game's libraries with pacman (its Arch path is not tried yet, `building.md`). Then follow `building.md` §12, "Playing by hand": build the relay, the wasm and the native game, start the relay and `scripts/serve-wasm.sh`, open the host's address, read the room code under the picture, and join from a second window or from the native game. Try: play a minute together; join a game that is already running; close the host's window (the joiner shows "Server Timeout" within about 15 s); stop the relay (both show it ended); an address with `relay=WS://...` (refused with a message). Firefox: the same over WebSocket (`relay_wt=` left out).
+
