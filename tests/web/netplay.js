@@ -445,13 +445,19 @@ async function waitFailed(m, t0, boundSecs) {
   return ok ? (now() - t0) / 1000 : -1;
 }
 
-async function checkFailure(label, m, t0, bound, textRe) {
+async function checkFailure(label, m, t0, bound, textRe, opts) {
+  opts = opts || {};
   const secs = await waitFailed(m, t0, bound);
   const n = await pageNet(m);
   check(secs >= 0 && secs <= bound, `${label}: the page shows the failure within ${bound} s (${secs >= 0 ? secs.toFixed(1) + ' s' : 'never'})`, n && n.text);
   if (!(n && textRe.test(n.bar))) { console.log('  (' + label + ': the game printed: ' + m.text().split('\n').slice(-12).join(' | ').slice(-900) + ')'); }
   check(!!n && n.kind === 3 && n.shown && textRe.test(n.bar), `${label}: the bar under the picture says why ("${(n && n.bar || '').replace(/\n/g, ' ').slice(0, 110)}")`, `expected ${textRe}`);
   check(!!n && !/Creating a room|Joining a room/.test(n.bar), `${label}: no stale "connecting" state`);
+  if (!opts.gameEnds) {
+    // a failure of vnet ends the network game through vn_end_game, which says so; a game that merely carried on alone
+    // (a solo game after a failed open) is running with a growing dump too, and would pass the checks below
+    check(/vnet: ending the network game/.test(m.text()), `${label}: the game ended the network game ("vnet: ending the network game" in its log)`);
+  }
   check((await m.state()) === 'running', `${label}: the game is still running (at the title screen), not stuck on a dead page`, await m.state());
   check(await growing(m), `${label}: the game goes on at the title screen (its dump keeps growing)`);
   console.log(`  ${label}: ${secs >= 0 ? secs.toFixed(1) : 'never'} s`);
@@ -517,7 +523,7 @@ async function errorsScenario() {
     await a.kill(); await host.kill(); await relay.stop();
   }
 
-  console.log('== errors: the relay drops a member (-session-timeout 3s; the page is frozen for 6 s)');
+  console.log('== errors: the relay drops a member (-session-timeout 3s; the page is frozen for 9 s)');
   {
     const relay = await startRelay(e.origin, ['-keepalive', '1s', '-session-timeout', '3s']);
     const host = await startBrowser('err-rd-host', { relay, transport: 'ws', args: ['-server', '2'].concat(base) });
@@ -525,10 +531,16 @@ async function errorsScenario() {
     const a = await startBrowser('err-rd-a', { relay, transport: 'ws', args: ['-connect', code] });
     await waitFor(async () => (await a.dumpTics()) > 5 * TICRATE && (await host.dumpTics()) > 5 * TICRATE, 60000);
     // block the joiner's main thread: no polls, no keepalives
-    const freeze = a.page.evaluate(() => { const t = performance.now(); while (performance.now() - t < 6000) { /* frozen */ } }).catch(() => {});
+    // The freeze lasts 9 s, three times the relay's -session-timeout (3 s), so that the relay has dropped the member before the
+    // page thaws whatever the relay's own timing (a browser may keep answering the relay's WebSocket pings for a while). What
+    // is timed is then only the page's reaction after the thaw: the frame loop catching up, vnet seeing the relay's close, the
+    // game ending the network game and drawing the title screen (a wipe of up to 2 s). Measured alone: 1.7 to 2.3 s; with four
+    // busy processes next to it: up to 4.1 s. If the close were missed vnet's own limit is three keepalive intervals (3 s).
+    // The bound is 2 s (wipe) + 3 s (that limit) + 3 s (a loaded machine) = 8 s.
+    const freeze = a.page.evaluate(() => { const t = performance.now(); while (performance.now() - t < 9000) { /* frozen */ } }).catch(() => {});
     await freeze;
     const t0 = now();
-    await checkFailure('member dropped by the relay', a, t0, 10, /relay session ended/);
+    await checkFailure('member dropped by the relay', a, t0, 8, /relay session ended/);
     await a.kill(); await host.kill(); await relay.stop();
   }
 
@@ -541,8 +553,19 @@ async function errorsScenario() {
     await waitFor(async () => (await a.dumpTics()) > 5 * TICRATE && (await host.dumpTics()) > 5 * TICRATE, 60000);
     const t0 = now();
     await host.kill();
-    await checkFailure('host gone', a, t0, 30, /Server (Timeout|has Shutdown)/);
+    await checkFailure('host gone', a, t0, 30, /Server (Timeout|has Shutdown)/, { gameEnds: true });
     await a.kill(); await relay.stop();
+  }
+
+  console.log('== errors: kicked by the host (the host runs "kick 2" at tic 400; players are numbered from 1, so 2 is the joiner)');
+  {
+    const relay = await startRelay(e.origin);
+    const host = await startBrowser('err-kick-host', { relay, transport: 'ws', args: ['-server', '2', '-warp', '1', '1', '-testcmd', '400', 'kick 2'] });
+    const code = await waitFor(() => roomCode(host), 60000);
+    const a = await startBrowser('err-kick-a', { relay, transport: 'ws', args: ['-connect', code] });
+    await waitFor(async () => (await a.dumpTics()) > 5 * TICRATE, 60000);
+    await checkFailure('kicked', a, now(), 30, /You have been kicked by the server/, { gameEnds: true });
+    await a.kill(); await host.kill(); await relay.stop();
   }
 
   console.log('== errors: the server refuses the connection (sv_maxplayers 1)');
@@ -552,7 +575,7 @@ async function errorsScenario() {
     const code = await waitFor(() => roomCode(host), 60000);
     await waitFor(async () => (await host.dumpTics()) > 3 * TICRATE, 60000);
     const j = await startBrowser('err-refuse-join', { relay, transport: 'ws', args: ['-connect', code] });
-    await checkFailure('server refuses', j, now(), 15, /Server \d+ refuses connection: .*Maximum players/);
+    await checkFailure('server refuses', j, now(), 15, /Server \d+ refuses connection: .*Maximum players/, { gameEnds: true });
     await j.kill(); await host.kill(); await relay.stop();
   }
 
@@ -564,7 +587,18 @@ async function errorsScenario() {
     await m.kill();
     const j = await startBrowser('err-create-join', { relay, transport: 'ws', args: ['-connect', 'ZZZZZZ'], impair: 'burst=5' });
     await checkFailure('vnet_create fails (a joiner)', j, now(), 10, /cannot start the vnet context/);
-    await j.kill(); await relay.stop();
+    await j.kill();
+    // a 159-character relay URL (dot segments, which the browser removes): the reason comes before the URL, so the page
+    // shows the whole message, URL included
+    const head = relay.ws.replace(/\/vnet$/, '');
+    const need = 159 - (head.length + '/vnet'.length);
+    const longUrl = head + (need % 2 ? '/..' : '') + '/.'.repeat(Math.floor((need - (need % 2 ? 3 : 0)) / 2)) + '/vnet';
+    const lm = await startBrowser('err-create-long', { relay: Object.assign({}, relay, { ws: longUrl }), transport: 'ws', args: ['-server', '1', '-warp', '1', '1'], impair: 'burst=5' });
+    const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    await checkFailure('vnet_create fails (a 159-character relay URL)', lm, now(), 10,
+      new RegExp('cannot start the vnet context: .*\\(check the relay and the impairment settings; relay ' + esc(longUrl) + '\\)'));
+    check(longUrl.length === 159, `the relay URL is 159 characters (${longUrl.length})`);
+    await lm.kill(); await relay.stop();
   }
 
   console.log('== errors: -relay is not a valid URL (the game refuses it; the page shows the message)');
@@ -581,6 +615,7 @@ async function errorsScenario() {
     ['ws://a_b/x', /the host name has a character that is not a letter, digit/],
     ['ws://[zz]/x', /an address in \[ \] has only hex digits/],
     ['ws://[::1/x', /an address in \[ \] is not closed/],
+    ['ws://[::1]x/vnet', /followed by 'x', not ':' or '\/'/],
     ['ws://' + 'h'.repeat(200) + '/vnet', /characters long \(at most 159\)/],
     ['ws://127.0.0.1:1/' + 'v'.repeat(143), /it is 160 characters long \(at most 159\)/],
   ];

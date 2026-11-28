@@ -123,7 +123,7 @@ static int       max_members = 0;
 static int       relay_rtt = -1;
 static char      transport[16] = "";
 static int       error_code = 0;
-static char      error_text[200] = "";
+static char      error_text[512] = "";   // the longest: a reason, a hint and a 159-character relay URL
 
 // Node mapping: like i_tcp.c, node 0 is self.
 static vnet_addr nodeaddr[MAX_CON_NETNODE];
@@ -144,7 +144,7 @@ static boolean   reported_pending_full = false;
 
 static void vn_say(const char * fmt, ...)
 {
-    char buf[400];
+    char buf[800];
     va_list ap;
 
     va_start(ap, fmt);
@@ -263,6 +263,8 @@ static boolean valid_relay_url(const char * url, char * err, size_t err_size)
                     }
                 if( close == host + 1 && ! why[0] )  snprintf(why, sizeof(why), "it has no host name");
                 p = close + 1;
+                if( ! why[0] && *p && *p != ':' && *p != '/' )
+                    snprintf(why, sizeof(why), "the address in [ ] is followed by '%c', not ':' or '/'", *p);
             }
         }
         else
@@ -610,7 +612,7 @@ static void vn_failed(int code, const char * text, boolean host_silent)
     pending_count = 0;
 
     {
-        char msg[640];   // error_text 200, relay_name 160, the room, the words
+        char msg[800];   // error_text 512, relay_name 160, the room, the words
         if( host_silent )
             snprintf(msg, sizeof(msg), "vnet: cannot join room %s: %s", room_code, error_text);
         else
@@ -983,7 +985,7 @@ static boolean open_socket(void)
     ctx = vnet_create(&cfg, &err);
     if( ! ctx )
     {
-        open_failed(err, "cannot start the vnet context for relay %s: %s (check the relay and the impairment settings)", relay_name, vnet_strerror(err));
+        open_failed(err, "cannot start the vnet context: %s (check the relay and the impairment settings; relay %s)", vnet_strerror(err), relay_name);
         return false;
     }
     port = joining? ( client_port? client_port : server_sock_port ) : server_sock_port;
