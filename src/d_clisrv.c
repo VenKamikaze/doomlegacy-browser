@@ -3761,6 +3761,12 @@ static void CL_RemovePlayer( byte playernum )
     player->mo = NULL;
    
     B_Destroy_Bot( player );
+
+    // Nothing of the player stays in the slot, on any machine: one that joins later loads a savegame, which holds
+    // nothing of a player who is not in the game, and so has this slot all zero.  A host that kept the old struct
+    // (autoaim, skin and the like, which the new player's config only overwrites some tics after it is added) differed
+    // from such a joiner on every re-join of the slot, in the players' hash of the test dump (brief 05, bugs.md L80).
+    memset( player, 0, sizeof(*player) );
 }
 
 // By Client and non-specific code, to reset client connect.
@@ -4019,6 +4025,12 @@ void SV_ResetServer( void )
         playeringame[i]=false;
         player_state[i] = PS_unused;
         player_to_nnode[i] = 255;
+        // A new game starts with every slot as a machine that joins it later has it: all zero (a savegame holds
+        // nothing of a player who is not in the game).  A slot that kept the struct of the last game's player
+        // differed from that joiner's, in the players' hash of the test dump, until the new player's config
+        // arrived (brief 05, bugs.md L80).
+        B_Destroy_Bot( &players[i] );
+        memset( &players[i], 0, sizeof(players[i]) );
     }
 
     cl_nnode=0;

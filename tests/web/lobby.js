@@ -118,7 +118,7 @@ async function openPage(w, name, o) {
   const m = { name, kind: 'browser', world: w, lines: [], errors: [], dumpName: name + '.bin' };
   const q = new URLSearchParams();
   if (o.plumbing !== false) {
-    const args = ['-nosound'].concat(o.args || [], ['-testdump', m.dumpName]);
+    const args = ['-nosound'].concat(o.args || [], ['-testdump', m.dumpName], process.env.LOBBY_STATE ? ['-teststate'].concat(process.env.LOBBY_STATE.split(' ')) : []);
     for (const [k, v] of Object.entries({ test: '1', persist: '0', home: '/work', audio: 'dummy', nolock: '1', raw: '1', iwad: o.iwad || '/doom1.wad', args: JSON.stringify(args) })) { q.set(k, v); }
   }
   const extra = (o.query || '') + (o.query && o.plumbing !== false ? '&' : '') + (o.plumbing !== false ? q.toString() : '');
@@ -259,6 +259,20 @@ async function playAndCompare(label, machines, o) {
   const dumps = [];
   for (const m of machines) { const d = await m.dump(); const skip = (o.skip && o.skip[m.name]) || 0; dumps.push(d ? d.subarray(skip * REC) : d); }
   if (SABOTAGE === 'flip' && dumps.length > 1) { const d = Buffer.from(dumps[dumps.length - 1]); if (d.length > 28 * 40) { d[28 * 30 + 12] ^= 1; } dumps[dumps.length - 1] = d; }
+  if (process.env.LOBBY_DEBUG && process.env.LOBBY_STATE) {
+    for (const m of machines) {
+      if (m.kind !== 'browser') { continue; }
+      const t = await m.page.evaluate((n) => { const b = window.dlTest.readFile(n + '.state'); return b ? new TextDecoder().decode(b) : ''; }, m.dumpName);
+      fs.writeFileSync(path.join(os.tmpdir(), 'lobby-state-' + m.name + '.txt'), t);
+    }
+  }
+  if (process.env.LOBBY_DEBUG) {
+    for (let k = 0; k < machines.length; k++) {
+      const full = await machines[k].dump(); const runs = []; let st = 0;
+      for (let i = 1; full && i <= records(full); i++) { if (i === records(full) || full.readUInt32LE(i * REC) !== full.readUInt32LE((i - 1) * REC) + 1) { runs.push(`${full.readUInt32LE(st * REC)}..${full.readUInt32LE((i - 1) * REC)}`); st = i; } }
+      console.log(`  (debug ${machines[k].name}: skip ${(o.skip && o.skip[machines[k].name]) || 0}; runs of tics in the whole file: ${runs.join(' ')})`);
+    }
+  }
   console.log('  records: ' + machines.map((m, i) => `${m.name} ${records(dumps[i])} (from tic ${firstTic(dumps[i])})`).join(', '));
   if (!(ok && dumps.every((d) => records(d) >= need))) {
     for (const m of machines) { console.log(`  --- ${m.name}'s last lines: ` + m.text().split('\n').slice(-14).join(' | ').slice(-1400)); }
@@ -297,7 +311,7 @@ async function waitPlayers(m, n, ms) {
 // Both pages of a scenario need the same plumbing in the copied invite link: it is the link the panel shows, plus the plumbing.
 function linkWithPlumbing(w, link, name, o) {
   const q = new URLSearchParams();
-  const args = ['-nosound'].concat((o && o.args) || [], ['-testdump', name + '.bin']);
+  const args = ['-nosound'].concat((o && o.args) || [], ['-testdump', name + '.bin'], process.env.LOBBY_STATE ? ['-teststate'].concat(process.env.LOBBY_STATE.split(' ')) : []);
   for (const [k, v] of Object.entries({ test: '1', persist: '0', home: '/work', audio: 'dummy', nolock: '1', raw: '1', iwad: '/doom1.wad', args: JSON.stringify(args) })) { q.set(k, v); }
   return link + '&' + q.toString();
 }
@@ -620,6 +634,85 @@ SCENARIOS['console-connect'] = { desc: 'connect CODE typed into the console join
   await Promise.all([A.waitEnd(15000), B.waitEnd(15000)]);
   await w.close();
 } };
+
+// The panel follows joins and leaves; "Leave game" returns to the start screen; a second game in the same page works (as a
+// joiner, and as a host), without a reload.
+SCENARIOS['panel'] = { desc: 'the panel follows a join and a leave; Leave game returns to the start screen; a second game in the same page, joining and hosting', run: async () => {
+  const w = await newWorld();
+  const count = (m, re) => (m.text().match(re) || []).length;
+  const A = await openPage(w, 'A', { query: 'host' });
+  await setName(A, 'Alice');
+  await clickStart(A);
+  const p0 = await waitPanel(A, 60000);
+  if (!check(!!p0, 'A hosts: the panel shows a room code', JSON.stringify(await A.panel()))) { return; }
+  const p = await waitPlayers(A, 1, 30000) || p0;
+  const named = await waitFor(async () => { const q = await A.panel(); return q && q.room && q.room.names.join() === 'Alice' ? q : null; }, 20000) || await A.panel();
+  check(/Players: 1 of 8/.test(named.count) && /Alice/.test(named.names), `the panel starts with one player: "${named.count}", ${named.names}`);
+  const B = await openAt(w, 'B', linkWithPlumbing(w, p.link, 'B'));
+  await setName(B, 'Bob');
+  await clickStart(B);
+  const two = await waitFor(async () => { const q = await A.panel(); return q && q.room && q.room.names.includes('Alice') && q.room.names.includes('Bob') ? q : null; }, 60000);
+  check(!!two && /Players: 2 of 8/.test(two.count), `a join: A's panel says "${two && two.count}": ${two && two.names}`, JSON.stringify(await A.panel()));
+  await waitFor(async () => (await B.dumpTics()) > 5 * TICRATE, 60000);
+  // B leaves with the panel's button
+  const t0 = now();
+  await B.page.click('#leavebtn');
+  const leftB = await B.page.evaluate(() => ({ overlay: !document.getElementById('overlay').hidden, online: !document.getElementById('online').hidden, host: document.getElementById('hostbtn').getBoundingClientRect().width > 0,
+    start: !document.getElementById('start').hidden, status: document.getElementById('status').textContent, room: !document.getElementById('room').hidden, state: window.dlState }));
+  check(leftB.overlay && leftB.online && leftB.host && !leftB.start && !leftB.room && /left the game/.test(leftB.status) && leftB.state === 'running', 'Leave game: B is back at the start screen ("You left the game."), the game goes on at its title screen, the panel is gone', JSON.stringify(leftB));
+  const oneLeft = await waitFor(async () => { const q = await A.panel(); return q && q.room && q.room.names.length === 1 ? q : null; }, 30000);
+  check(!!oneLeft, `A's panel follows the leave: "${oneLeft && oneLeft.count}" ${((now() - t0) / 1000).toFixed(1)} s after the click (at most 30 s)`, JSON.stringify(await A.panel()));
+  check(!!oneLeft && !oneLeft.names.includes('Bob'), 'and Bob is no longer in the list');
+  check(/vnet: closed/.test(B.text()), 'B\'s game closed its room (the log says "vnet: closed")');
+  // the second game in B's page: join again from the start screen, with the code typed
+  await B.page.fill('#codefield', p.code);
+  await B.page.click('#joinbtn');
+  await waitFor(async () => count(B, /vnet: joined room/g) >= 2, 60000);
+  check(count(B, /vnet: joined room/g) === 2, 'B joined a second time without a reload (two "joined room" lines in its log)');
+  const skipB = await B.dumpTics();
+  const again = await waitFor(async () => { const q = await A.panel(); return q && q.room && q.room.names.length === 2 ? q : null; }, 60000);
+  check(!!again, `A's panel counts 2 players again: ${again && again.names}`, JSON.stringify(await A.panel()));
+  const pb2 = await waitFor(async () => { const q = await B.panel(); return q && q.shown && q.room && q.room.names.length === 2 ? q : null; }, 30000);
+  check(!!pb2 && pb2.code === p.code, 'B\'s panel is back, with the same room', JSON.stringify(await B.panel()));
+  await playAndCompare('panel (B\'s second game)', [A, B], { skip: { B: skipB }, minTics: 12 * TICRATE });
+  // A leaves; B is told; A hosts a second game in the same page; B joins it from the start screen
+  await A.page.click('#leavebtn');
+  const leftA = await A.page.evaluate(() => ({ overlay: !document.getElementById('overlay').hidden, host: document.getElementById('hostbtn').getBoundingClientRect().width > 0, room: !document.getElementById('room').hidden }));
+  check(leftA.overlay && leftA.host && !leftA.room, 'Leave game on the host: A is back at the start screen too', JSON.stringify(leftA));
+  const endB = await waitFor(async () => { const n = await B.net(); return n && n.kind === 3 ? n : null; }, 30000);
+  check(!!endB && /host ended the game/.test(endB.say), `B is told in plain words: "${endB && endB.say}" (the game says "${endB && endB.text}")`);
+  const roomGone = await B.panel();
+  check(roomGone && !roomGone.shown, 'and B\'s panel is gone');
+  const skipA = await A.dumpTics();
+  await A.page.selectOption('#hostskill', '2');
+  await A.page.click('#hostbtn');
+  await waitFor(async () => count(A, /vnet: room code/g) >= 2, 60000);
+  const code2 = (A.text().match(/vnet: room code ([A-Z2-9]{6})/g) || []).pop().slice(-6 - ' (you are'.length - 0).slice(0, 6);
+  const p2 = await waitFor(async () => { const q = await A.panel(); return q && q.shown && q.room && q.room.names.length === 1 ? q : null; }, 60000);
+  check(!!p2 && p2.code !== p.code && /Skill 2/.test(p2.game), `A hosts a second game in the same page: a new room ${p2 && p2.code} (not ${p.code}), skill 2`, JSON.stringify(await A.panel()));
+  if (!p2) { return; }
+  const skipA2 = skipA;
+  await B.page.click('#playagain');
+  await B.page.fill('#codefield', p2.link);      // the invite link, pasted
+  await B.page.click('#joinbtn');
+  await waitFor(async () => count(B, /vnet: joined room/g) >= 3, 60000);
+  const skipB3 = await B.dumpTics();
+  const three = await waitFor(async () => { const q = await A.panel(); return q && q.room && q.room.names.length === 2 ? q : null; }, 60000);
+  check(!!three, `B joined A's second room: A's panel counts 2 again`, JSON.stringify(await A.panel()));
+  await playAndCompare('panel (A\'s second game)', [A, B], { skip: { A: skipA2 === undefined ? 0 : (await firstRecordOfLastRun(A)), B: skipB3 }, minTics: 12 * TICRATE });
+  await A.quit(); await B.quit();
+  await Promise.all([A.waitEnd(15000), B.waitEnd(15000)]);
+  await w.close();
+} };
+
+// The index of the first record of the last game in a machine's dump (the tic counter restarts when a new game begins: the last
+// place where a tic is not the one after the one before it)
+async function firstRecordOfLastRun(m) {
+  const d = await m.dump();
+  let first = 0;
+  for (let i = 1; d && i * REC + 4 <= d.length; i++) { if (d.readUInt32LE(i * REC) !== d.readUInt32LE((i - 1) * REC) + 1) { first = i; } }
+  return first;
+}
 
 // ---- main -------------------------------------------------------------------------------------------------------
 
