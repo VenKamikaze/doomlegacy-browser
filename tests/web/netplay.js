@@ -1180,6 +1180,9 @@ async function frozenGame(name, sc, run) {
     const fz = machines.find((m) => m.spec.freeze);
     const others = machines.filter((m) => m !== fz);
     const ms = sc.freezeMs;
+    // (a frozen host: when does the joiner's page show that the game ended? polled while the host is frozen)
+    let joinerEnded = 0;
+    const watch = sc.kind === 'host' ? (async () => { for (;;) { const n = await machines[1].net(); if (n && n.kind === 3) { joinerEnded = now(); return; } if (now() - tF0 > ms + 40000) { return; } await sleep(200); } })() : null;
     const tF0 = now();
     console.log(`  ${fz.label} frozen for ${ms} ms at its tic ${await fz.dumpTics()}`);
     await fz.page.evaluate((n) => { const t = performance.now(); while (performance.now() - t < n) { /* frozen */ } }, ms).catch(() => {});
@@ -1220,8 +1223,10 @@ async function frozenGame(name, sc, run) {
     } else if (sc.kind === 'host') {
       const joiner = machines[1];
       const t = await waitFor(async () => { const n = await joiner.net(); return n && n.kind === 3; }, 40000);
+      await watch;
       const n = await joiner.net();
-      console.log(`  the joiner's page ${((now() - tF0) / 1000).toFixed(1)} s after the freeze began: "${n && n.bar}"`);
+      console.log(`  the joiner's page showed the end ${joinerEnded ? ((joinerEnded - tF0) / 1000).toFixed(1) : '?'} s after the host froze (the freeze lasted ${ms / 1000} s): "${n && n.bar}"`);
+      check(joinerEnded > 0 && (joinerEnded - tF0) / 1000 <= 25, `the joiner ended its network game within 25 s of the freeze (${joinerEnded ? ((joinerEnded - tF0) / 1000).toFixed(1) : 'never'} s)`);
       check(!!t, 'the joiner ended its network game');
       check(!!n && /Server Timeout/.test(n.bar), `the joiner's page says "Server Timeout" ("${(n && n.bar || '').slice(0, 80)}")`);
       for (const s of samplers) { s.stop = true; }
