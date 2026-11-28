@@ -22,6 +22,18 @@
 // Changing url, name, size or sha256 makes every browser download the file again on its next
 // visit and forget the copy it had of the old url.
 //
+// Network games (brief 04): the property "relay" of DL_CONFIG, below, next to "data".
+//
+//   relay       The vnet relay, as its WebSocket URL: ws://HOST:PORT/vnet, or wss://HOST/vnet behind TLS
+//               (the page then also tries WebTransport at https://HOST/vnet and falls back to the
+//               WebSocket). The scheme must be in lower case, and the URL at most 159 characters. '' (the default)
+//               offers no network game: the page passes no relay and the game refuses -relay with a message.
+//               When this names a relay, the page address cannot change it, not even with ?test=1 (relay=,
+//               relay_wt= and relay_cert= are ignored): any page accepts ?test=1, and a crafted link must not send
+//               visitors to another relay. A page whose config.js names none takes relay= only with ?test=1 and only when
+//               it is served from this machine (localhost, 127.x.x.x, ::1): elsewhere it offers no network game at all.
+//               doco/browser/data-hosting.md says what the relay needs.
+//
 // ?iwad=<url> in the page address overrides url (name, size and sha256 are then not used: the file
 // must be an IWAD, and is named after what it is).
 (function () {
@@ -47,6 +59,7 @@
 
   window.DL_CONFIG_EXAMPLES = { doom1: doom1, freedoom1: freedoom1 };
   window.DL_CONFIG = {
-    data: doom1
+    data: doom1,
+    relay: ''
   };
 })();
