@@ -2037,6 +2037,10 @@ void Got_NetXCmd_NetWait( xcmd_t * xc )
 
 // Server
 // What a dropped joiner is told.
+// Nodes dropped by SV_Drop_Slow_Joiner, and the tic each was last told at: only they are answered again.
+static byte   dropped_slow[MAXNETNODES];
+static tic_t  dropped_told[MAXNETNODES];
+
 static char * SV_Drop_Text( void )
 {
     return va( "The server waited %i s for your game to load, and the others could not wait longer",
@@ -2050,6 +2054,8 @@ static void  SV_Drop_Slow_Joiner( byte nnode )
     GenPrintf( EMSG_warn, "Join: node %i did not report ready within %i s, dropped\n", nnode, (int)(join_wait_tics / TICRATE) );
     Abort_SendFiles( nnode );  // the savegame
     join_waiting[nnode] = 0;
+    dropped_slow[nnode] = 1;
+    dropped_told[nnode] = I_GetTime();
     SV_Send_Refuse( nnode, SV_Drop_Text() );  // closes the connection when it is acknowledged
     nnode_state[nnode] = NOS_shutdown;
     update_player_counts();
@@ -3944,6 +3950,7 @@ void D_Init_ClientServer (void)
 static void SV_Reset_NetNode(byte nnode)
 {
     nnode_state[nnode] = NOS_idle;
+    dropped_slow[nnode] = 0;
     nnode_to_player[0][nnode] = 255;
     nnode_to_player[1][nnode] = 255;
     nettics[nnode]=gametic;
@@ -4077,6 +4084,7 @@ void SV_AddNode(byte nnode, byte set_nnode_state)
 {
     nettics[nnode]       = gametic;
     nextsend_tic[nnode]  = gametic;
+    dropped_slow[nnode]  = 0;
 
     // [WDJ] nnode_state is client state maintained by server.
     // This includes the client on the server.  It will not start up correctly
@@ -4914,7 +4922,8 @@ static void server_refuse_handler( byte nnode )
     // its PT_CLIENTREADY and ticcmds with it, see Net_Packet_Handler).
     if( cl_mode == CLM_wait_join_response
         || cl_mode == CLM_download_savegame || cl_mode == CLM_download_done
-        || ( cl_mode == CLM_connected && ! server ) )
+        || ( cl_mode == CLM_connected && ! server
+             && ( localplayer[0] >= MAXPLAYERS || ! playeringame[localplayer[0]] ) ) )  // its player not added yet
     {
         if( netfile_download )
             CL_Cancel_download_savegame();
@@ -5515,6 +5524,7 @@ static void servertic_handler( byte nnode )
     byte   packetflags;
     byte   seqbits;
     byte   cmds_offset, num_cmds, num_txt;
+    boolean  start_slot_ok;
 
     start_tic = ExpandTics (netbuffer->u.serverpak.starttic);
     end_tic   = start_tic + netbuffer->u.serverpak.numtics;
@@ -5550,10 +5560,24 @@ static void servertic_handler( byte nnode )
     //
     // A tic before gametic has been run and its slot belongs to the tic 32 later: a late packet
     // (a resend that was held back, a duplicate) must not clear it, nor write into it (bugs.md L76).
+    // A packet starts one tic before the end of the one before (extratics) and so, when its ack has not
+    // reached the server, at gametic - 1: its start slot still holds the start tic as long as no packet of the
+    // next lap has touched it (the clear loop below skips tics that have run), and the section bits of the
+    // packet can be kept there (bugs.md L79). Else the slot is the next lap's: no bits.
+    start_slot_ok = ( start_tic >= gametic )
+        || ( netcmd_tic_hash[ BTIC_INDEX(start_tic) ] == btic_hash( start_tic ) );
     for( ti=start_tic; ti<end_tic; ti++ )
     {
         // client only
-        if( ti < gametic )  continue;
+        if( ti < gametic )
+        {
+            if( ti == start_tic && start_slot_ok && netseq_numtics[ BTIC_INDEX(ti) ] != netbuffer->u.serverpak.numtics )
+            {
+                netseq[ BTIC_INDEX(ti) ] = 0;
+                netseq_numtics[ BTIC_INDEX(ti) ] = netbuffer->u.serverpak.numtics;
+            }
+            continue;
+        }
         btic = BTIC_INDEX( ti );
         slot_hash = btic_hash( ti );
         if( netcmd_tic_hash[btic] != slot_hash )
@@ -5580,7 +5604,7 @@ static void servertic_handler( byte nnode )
     // slot of a later tic would be taken for a section of the packet that starts there.
     // (Not for a packet that starts before gametic: that slot is the start slot of the tic 32 later. Such
     // a packet is taken as complete when it is one section.)
-    if( start_tic >= gametic )
+    if( start_slot_ok )
         netseq[ BTIC_INDEX(start_tic) ] |= seqbits;  // record receiving this packet section
 
     // Nettics
@@ -5665,7 +5689,7 @@ static void servertic_handler( byte nnode )
     }
 
     // Only advance to the next tic when all packet extensions are received.
-    if( (start_tic >= gametic)? ( netseq[ BTIC_INDEX(start_tic) ] == 0xFF ) : ( seqbits == 0xFF ) )
+    if( start_slot_ok? ( netseq[ BTIC_INDEX(start_tic) ] == 0xFF ) : ( seqbits == 0xFF ) )
         cl_need_tic = end_tic;
 
     return;
@@ -5914,10 +5938,16 @@ static void Net_Packet_Handler(void)
         // A node the server has dropped (SV_Drop_Slow_Joiner) goes on sending its ready or its ticcmds
         // when the refusal was lost, or came after the client had loaded: say it again. Such packets from
         // a node that is not a client are never valid.
-        if( server && (nnode < MAXNETNODES) && (nodestate < NOS_recognized)
+        // Only a node that was dropped for being slow (not a player that timed out, was kicked or quit), and
+        // not more often than every 7 tics (every ticcmd of the client would cost a reliable packet).
+        if( server && (nnode < MAXNETNODES) && (nodestate < NOS_recognized) && dropped_slow[nnode]
             && ( packettype == PT_CLIENTREADY || packettype == PT_CLIENTCMD || packettype == PT_CLIENTMIS ) )
         {
-            SV_Send_Refuse( nnode, SV_Drop_Text() );
+            if( (int32_t)(I_GetTime() - dropped_told[nnode]) >= 7 )
+            {
+                dropped_told[nnode] = I_GetTime();
+                SV_Send_Refuse( nnode, SV_Drop_Text() );
+            }
             continue;
         }
 
@@ -6632,6 +6662,13 @@ int CL_TestServerTics( void )
         printf( "TEST: servertics text command of the tic 32 ahead leaves the slot of tic 90 alone: length %d (want 5): %s\n", (int) tb->len, bad_text? "FAIL" : "ok" );
         fails += bad_text;
     }
+
+    // (bugs.md L79) a packet that starts one tic before gametic (extratics, the ack not yet at the server):
+    // the client is at 101 and gets (100, 30) in two sections, in order: it must have all of them, tic 130.
+    cases++; st_reset( 100 ); st_section( 100, 1, 0, 1, 0 );  // tic 100 comes and runs
+    gametic = 101;
+    st_section( 100, 30, 0, 2, 0 ); st_section( 100, 30, 1, 2, 0 );
+    fails += st_check( "a packet that starts a tic before gametic in two sections", 101, 130, 130 );
 
     netbuffer = save_nb;
     cl_need_tic = save_need; maketic = save_make; gametic = save_game;

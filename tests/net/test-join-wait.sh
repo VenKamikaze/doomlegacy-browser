@@ -27,6 +27,10 @@
 # it, and the joiner, which by then has loaded and left its connect loop, must still get the refusal and end the network game with
 # the message (not sit at its tic for ever); the server must go on. Run with --late-ready (it is part of the default run).
 #
+# The timed-out player. A joiner is stopped (SIGSTOP) for 18 s, past the server's 15 s node timeout, and goes on: it is dropped by
+# the timeout, not for being slow, so it must not be told that "the server waited for your game to load" (a refusal that is for
+# a slow joiner only), and the server must not send it refusals for its stray ticcmds.
+#
 # The timed join: a joiner joins a game in progress; the time from its start to its first -testdump record
 # (the savegame loaded) and to the end of the join's pause as the joiner executes it ("pause 0 applied").
 # Exit status: 0 pass, 1 fail, 2 bad set-up.
@@ -40,13 +44,15 @@ times=0
 dodrop=1
 late=1
 lat=600
+tmo=1
 while [ $# -gt 0 ]; do
     case "$1" in
         --bin) bin="${2:?}"; shift 2 ;;
         --keep) keep="${2:?}"; shift 2 ;;
         --limit) limit="${2:?}"; shift 2 ;;
-        --time) times="${2:-5}"; dodrop=0; late=0; shift 2 ;;
-        --late-ready) late=1; dodrop=0; shift ;;
+        --time) times="${2:-5}"; dodrop=0; late=0; tmo=0; shift 2 ;;
+        --timed-out) tmo=1; dodrop=0; late=0; shift ;;
+        --late-ready) late=1; dodrop=0; tmo=0; shift ;;
         --lat) lat="${2:?}"; shift 2 ;;
         -h|--help) sed -n '2,/^set -uo/p' "${BASH_SOURCE[0]}" | sed '$d;s/^# \{0,1\}//'; exit 0 ;;
         *) echo "unknown option: $1 (see --help)" >&2; exit 2 ;;
@@ -183,6 +189,24 @@ if [ "$late" = 1 ]; then
     for p in "$cpid" "$spid" "$rpid"; do kill -TERM "$p" 2>/dev/null; done
     sleep 1
     for p in "$cpid" "$spid" "$rpid"; do kill -KILL "$p" 2>/dev/null; done
+    wait 2>/dev/null
+fi
+
+if [ "$tmo" = 1 ]; then
+    echo "== a player that is dropped by the node timeout (stopped for 18 s) is not told it was too slow"
+    port=$((20000 + RANDOM % 20000))
+    start_server "$work/tmo/s" "$port"
+    wait_tics "$work/tmo/s/s.bin" 280 60 || { echo "the server did not start"; exit 2; }
+    start_client "$work/tmo/c" "$port" $((port + 1))
+    tpid=$cpid
+    for _ in $(seq 1 100); do [ "$(tics "$work/tmo/c/c.bin")" -ge 140 ] && break; sleep 0.2; done
+    kill -STOP "$tpid"; sleep 18; kill -CONT "$tpid"; sleep 12
+    echo "  joiner: $(tics "$work/tmo/c/c.bin") records; its log: $(grep -ciE 'Timeout|refuses' "$work/tmo/c/out.txt") line(s) about a timeout or a refusal"
+    check "the server dropped the player by its timeout (no 'dropped' for a slow joiner)" $(grep -q "did not report ready" "$work/tmo/s/out.txt" && echo 1 || echo 0)
+    check "the player was not told the server waited for its game to load" $(grep -q "waited" "$work/tmo/c/out.txt" && echo 1 || echo 0)
+    check "the server went on" $(kill -0 "$spid" 2>/dev/null && echo 0 || echo 1)
+    for p in "$tpid" "$spid"; do kill -TERM "$p" 2>/dev/null; done; sleep 1
+    for p in "$tpid" "$spid"; do kill -KILL "$p" 2>/dev/null; done
     wait 2>/dev/null
 fi
 

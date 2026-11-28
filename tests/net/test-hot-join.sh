@@ -202,6 +202,8 @@ if [ "$together" = 0 ] && [ "$force" = 1 ]; then
         $(grep -q "TEST: pause 0 applied at gametic" "$work/c/out.txt" && echo 0 || echo 1)
 fi
 if [ "$together" = 0 ] && [ "$force" = 1 ] && [ "${#bots[@]}" = 0 ]; then
+    # (not with --bots: the bots' randseed change (b_game.c) pauses the room with the same net command, so there is more than one
+    # "pause 0 applied" in such a game, and the count says nothing about the join)
     # the join's unpause is one net command: a client that ran a stale text command of the lap before (bugs.md L70) applied it twice
     for who in s c; do
         n="$(grep -c "TEST: pause 0 applied" "$work/$who/out.txt")"

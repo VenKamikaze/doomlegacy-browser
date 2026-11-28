@@ -1211,7 +1211,7 @@ async function frozenGame(name, sc, run) {
       const n = await fz.net();
       console.log(`  the frozen page, ${((now() - tF1) / 1000).toFixed(1)} s after the thaw: state ${await fz.state()}, bar "${n && n.bar}"`);
       check(!!ended, 'the frozen page shows that the game ended (the network bar, or the page left the running state)');
-      check(!!n && /Timeout|kicked|Shutdown|refus|session ended/i.test(n.bar), `the bar says why ("${(n && n.bar || '').replace(/\n/g, ' ').slice(0, 100)}")`, 'expected a timeout, kick or shutdown');
+      check(!!n && /Server Timeout/.test(n.bar) && !/waited|refuses/i.test(n.bar), `the bar says why (its own timeout, not the slow joiner's refusal) ("${(n && n.bar || '').replace(/\n/g, ' ').slice(0, 100)}")`, 'expected a timeout, kick or shutdown');
       const a0 = [];
       for (const m of others) { a0.push(await m.dumpTics()); }
       await sleep(8000);
@@ -1309,6 +1309,11 @@ async function dropJoiner(name, sc, run) {
     check(!!n && new RegExp(`waited ${sc.joinWait} s`).test(n.bar), `the page says the server waited ${sc.joinWait} s ("${(n && n.bar || '').slice(0, 90)}")`);
     check((tEnd - tJoin) / 1000 >= sc.joinWait - 1, `... and not sooner than the limit minus 1 s (${((tEnd - tJoin) / 1000).toFixed(1)} s): the wait is a time`);
     check((tEnd - tJoin) / 1000 <= sc.joinWait + 8, `... within the limit and 8 s of the joiner starting (${((tEnd - tJoin) / 1000).toFixed(1)} s)`);
+    if (sc.expectLoaded) {
+      // the case of a joiner that had loaded (and left its connect loop) when the refusal came: its dump has its first records
+      const recs = await late.dumpTics();
+      check(recs >= 1, `the joiner had loaded the savegame before it was refused (${recs} records)`);
+    }
     check((await late.state()) === 'running', 'the dropped joiner is at the title screen, not stuck (the game is still running)', await late.state());
     const a0 = [];
     for (const m of early) { a0.push(await m.dumpTics()); }
@@ -1352,7 +1357,7 @@ const HIDDEN = {
     machines: [H({ freeze: true }), H()] },
   'join-drop': { desc: 'a browser joiner that never says it is ready is refused after the 4 s limit, with a message; the room goes on', run: dropJoiner, transport: 'wt', joinWait: 4,
     machines: [H(), N(), H({ late: true, args: ['-testnoready'] })] },
-  'join-late-ready': { desc: 'a browser joiner whose datagrams are 600 ms late loads just as the 1 s limit passes: it still gets the refusal and ends the game with the message', run: dropJoiner, transport: 'wt', joinWait: 1,
+  'join-late-ready': { desc: 'a browser joiner whose datagrams are 600 ms late loads just as the 1 s limit passes: it still gets the refusal and ends the game with the message', run: dropJoiner, transport: 'wt', joinWait: 1, expectLoaded: true,
     machines: [H(), N(), H({ late: true, impair: 'lat=600' })] },
   'slow-joiner': { desc: 'a browser joiner with the CPU throttled 6x joins in progress: in step, or leaves with a message', run: slowJoiner, transport: 'wt',
     machines: [H(), H(), H({ late: true, cpu: 6 })] },
