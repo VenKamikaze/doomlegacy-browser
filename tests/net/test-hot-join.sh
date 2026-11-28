@@ -17,6 +17,11 @@
 #   tests/net/test-hot-join.sh --lossy SPEC    # make both machines' datagrams lossy (-testimpair SPEC, no root), e.g.
 #                                              # loss=3,dup=2,reorder=3; the server's seed is --seed, the client's --seed + 1
 #   tests/net/test-hot-join.sh --seed N        # the seed of the impairment (default 1); the same seed rolls the same dice in the same order, but which datagram each roll hits depends on timing: a seed does not replay a failure
+#   tests/net/test-hot-join.sh --slowtics MS COUNT   # the client sleeps MS ms in each of its first COUNT tics after it has loaded the
+#                                              # savegame (-testslowtics): a joiner that cannot keep up. E.g. 100 40: it is 60 tics behind
+#                                              # after 40 tics (more than BACKUPTICS = 32); it must end in step with the server
+#   tests/net/test-hot-join.sh --server-args "ARGS"   # more arguments for the server (split at spaces), e.g. "-testcmd 400 exitlevel"
+#   tests/net/test-hot-join.sh --client-args "ARGS"   # more arguments for the client, e.g. -testnodisplay (a machine that never draws)
 #   tests/net/test-hot-join.sh --runs N        # N runs, seeds --seed .. --seed + N - 1; "k of N passed"; exit 1 unless all
 #                                              # passed. With --keep DIR each run keeps its files in DIR/run-SEED
 #
@@ -54,6 +59,9 @@ force=1
 state=()
 lossy=""
 walk=()
+slow=()
+sargs=()
+cargs=()
 seed=1
 runs=1
 args=("$@")
@@ -69,6 +77,9 @@ while [ $# -gt 0 ]; do
         --play) play="${2:?}"; shift 2 ;;
         --walk) walk=(-testwalk ${2:?} ${3:?}); shift 3 ;;
         --lossy) lossy="${2:?}"; shift 2 ;;
+        --server-args) read -r -a sargs <<< "${2:?}"; shift 2 ;;
+        --client-args) read -r -a cargs <<< "${2:?}"; shift 2 ;;
+        --slowtics) slow=(-testslowtics ${2:?} ${3:?}); shift 3 ;;
         --seed) seed="${2:?}"; shift 2 ;;
         --runs) runs="${2:?}"; shift 2 ;;
         -h|--help) sed -n '2,/^set -uo/p' "${BASH_SOURCE[0]}" | sed '$d;s/^# \{0,1\}//'; exit 0 ;;
@@ -136,7 +147,7 @@ check() { # check "name" status
 # game; -server 2 waits for a second player node. Bots give the game something to do.
 if [ "$together" = 1 ]; then nodes=2; else nodes=1; fi
 ( cd "$work/s" && exec "$bin" -home "$work/s" "${common[@]}" -server "$nodes" -udpport "$port_s" \
-    -warp 1 1 "${unpause[@]}" "${imp_s[@]}" "${walk[@]}" -testdump s.bin "${state[@]}" "${bots[@]}" > out.txt 2>&1 ) &
+    -warp 1 1 "${unpause[@]}" "${imp_s[@]}" "${walk[@]}" "${sargs[@]}" -testdump s.bin "${state[@]}" "${bots[@]}" > out.txt 2>&1 ) &
 spid=$!; pids+=("$spid")
 echo "server: pid $spid, port $port_s"
 
@@ -154,7 +165,7 @@ fi
 join_server_tic="$(tics "$work/s/s.bin")"
 echo "client joins at server tic about $join_server_tic"
 ( cd "$work/c" && exec "$bin" -home "$work/c" "${common[@]}" -connect 127.0.0.1 -udpport "$port_s" \
-    -clientport "$port_c" "${imp_c[@]}" -testdump c.bin "${state[@]}" > out.txt 2>&1 ) &
+    -clientport "$port_c" "${imp_c[@]}" "${slow[@]}" "${cargs[@]}" -testdump c.bin "${state[@]}" > out.txt 2>&1 ) &
 cpid=$!; pids+=("$cpid")
 
 # wait until the client has played $play seconds of tics, up to a limit
@@ -215,6 +226,11 @@ if [ "${#bots[@]}" -gt 0 ]; then
         check "$who: the log says there were 2 bots in the game" \
             $(grep -q "TEST: bots in game: 2 " "$work/$who/out.txt" && echo 0 || echo 1)
     done
+fi
+if [ "${#slow[@]}" -gt 0 ]; then
+    # the joiner really was slow (a test that did not slow it would pass as a join without)
+    check "the client's log says it slept in each of the first ${slow[2]} tics (${slow[1]} ms each)" \
+        $(grep -q "TEST: slow tics: done" "$work/c/out.txt" && echo 0 || echo 1)
 fi
 faults='consistency (fault|failure)|desync|out of sync|Client repair|Report: gametic|Kick (node|player)|savegame failed|Can.t load the level'
 if grep -qiE "$faults" "$work/s/out.txt" "$work/c/out.txt" 2>/dev/null; then

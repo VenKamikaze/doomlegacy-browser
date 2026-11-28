@@ -1288,6 +1288,7 @@ static void CL_Rebase_Pending_Pause( void );
 static int16_t  Consistency(void);
 static void Net_Packet_Handler(void);
 static void SV_Reset_NetNode(byte nnode);
+static void SV_Send_Refuse(int to_node, char *reason);
 static boolean SV_Add_Join_Waiting(void);
 static void SV_Send_player_desc( player_desc_t * pdesc, byte desc_flags, byte pn, byte to_node );
 static void CL_init_playerdesc_receive( uint32_t r_gametic );
@@ -1977,8 +1978,16 @@ static void state_handler( void )
 
 // NETWORK_WAIT_ACTIVE_FLAG is carefully choosen to avoid boolean values 0/1
 #define NETWORK_WAIT_ACTIVE_FLAG   0x40
-static uint16_t  network_wait_timer = 0;
+// The wait is a time (bugs.md L64): network_wait_end is the I_GetTime tic at which it ends, 0 when no
+// wait is on. (It was a count of the calls of SV_network_wait_handler, several a tic and as many as
+// the loop turns: used up within a tic, so the server never waited for a joiner's download.)
+static tic_t     network_wait_end = 0;
 static byte      network_wait_pause = 0;
+
+// The longest the room waits for a joiner to download its savegame, load it and say it is ready.
+// A joiner that has not by then is refused and dropped; the room goes on without it.
+#define JOIN_WAIT_TICS   (20*TICRATE)
+static tic_t  join_wait_tics = JOIN_WAIT_TICS;
 
 // The wait's pause and unpause go to every machine, the server too, in the tic stream, as the
 // net command XD_NETWAIT, and are executed at the same tic by all (ExtraDataTicker, after the
@@ -1991,10 +2000,12 @@ static byte      network_wait_pause = 0;
 // network_wait_pause is the server's own record that a wait is on, and what `paused` was before it.
 
 // Server
-//  wait_timeout : wait timeout in ticks
+//  wait_timeout : the longest the wait lasts, in tics (I_GetTime), from now
 void  SV_network_wait_timer( uint16_t wait_timeout )
 {
-    if( wait_timeout > network_wait_timer )   network_wait_timer = wait_timeout;
+    tic_t end = I_GetTime() + wait_timeout;
+    if( end == 0 )  end = 1;  // 0 is no wait
+    if( network_wait_end == 0 || (int32_t)(end - network_wait_end) > 0 )  network_wait_end = end;
 
     if( ! network_wait_pause )
     {
@@ -2025,54 +2036,68 @@ void Got_NetXCmd_NetWait( xcmd_t * xc )
 }
 
 // Server
+// A joiner that did not say it is ready within the wait's limit: tell it why and let go of it.
+static void  SV_Drop_Slow_Joiner( byte nnode )
+{
+    GenPrintf( EMSG_warn, "Join: node %i did not report ready within %i s, dropped\n", nnode, (int)(join_wait_tics / TICRATE) );
+    Abort_SendFiles( nnode );  // the savegame
+    join_waiting[nnode] = 0;
+    SV_Send_Refuse( nnode, va( "The server waited %i s for your game to load, and the others could not wait longer",
+                               (int)(join_wait_tics / TICRATE) ) );  // closes the connection when it is acknowledged
+    nnode_state[nnode] = NOS_shutdown;
+    update_player_counts();
+}
+
+// Server
 // Wait when netgame is forced to pause.
+// A joiner that was sent the savegame is waited for until it says it is ready (ready_handler adds its
+// player) or the limit passes, whichever comes first. A node that is only in NOS_join (a drone, or one that
+// has not asked for the savegame) is not waited for.
 static
 void  SV_network_wait_handler( void )
 {
     byte nn, ns;
    
     // Is everybody ready.
-    for( nn=0; nn<MAXNETNODES; nn++ )
+    for( nn=0; nn<MAXNETNODES; nn++)
     {
         ns = nnode_state[nn];
-        if((ns >= NOS_join) && (ns <= NOS_join_sg_loaded))  goto keep_waiting;
+        if((ns >= NOS_join_file) && (ns <= NOS_join_sg_loaded))  goto keep_waiting;
         if((ns >= NOS_repair) && (ns <= NOS_repair_sg_loaded))  goto keep_waiting;
     }
     goto unpause_game;
     
 keep_waiting:
-    if( network_wait_timer > 1 )
-    {
-        network_wait_timer--;
-        return;
-    }
-        
+    if( (int32_t)(I_GetTime() - network_wait_end) < 0 )
+        return;  // within the limit
+
     // Timeout the wait
-    network_wait_timer = 0;
-    for( nn=0; nn<MAXNETNODES; nn++ )
+    network_wait_end = 0;
+    for( nn=0; nn<MAXNETNODES; nn++)
     {
-        byte ns = nnode_state[nn];
+        ns = nnode_state[nn];
         if( ns == NOS_idle ) continue;
        
-        GenPrintf(EMSG_warn, "Network timeout: node=%i  nnode_state=%i\n", nn, ns );
-        if((ns >= NOS_join) && (ns < NOS_join_timeout))
+        if((ns >= NOS_join_file) && (ns <= NOS_join_sg_loaded))
         {
-            nnode_state[nn] = NOS_join_timeout;
-            network_wait_timer = 2;
+            GenPrintf(EMSG_warn, "Network timeout: node=%i  nnode_state=%i\n", nn, ns );
+            SV_Drop_Slow_Joiner( nn );
         }
         else if((ns >= NOS_repair) && (ns < NOS_repair_timeout))
         {
+            GenPrintf(EMSG_warn, "Network timeout: node=%i  nnode_state=%i\n", nn, ns );
             nnode_state[nn] = NOS_repair_timeout;
-            network_wait_timer = 2;
+            network_wait_end = I_GetTime() + 2;
         }
         else if( ns == NOS_repair_timeout || ns == NOS_join_timeout || ns == NOS_fatal )
         {
+            GenPrintf(EMSG_warn, "Network timeout: node=%i  nnode_state=%i\n", nn, ns );
             Net_CloseConnection(nn, 1); // force close
             SV_Reset_NetNode(nn);
         }
     }
 
-    if( network_wait_timer == 0 )  goto unpause_game;  // let other players continue
+    if( network_wait_end == 0 )  goto unpause_game;  // let other players continue
     return;
 
 unpause_game:
@@ -2088,7 +2113,7 @@ unpause_game:
         paused &= ~NETWORK_WAIT_ACTIVE_FLAG;  // was paused already: nothing changes for anybody
     }
     network_wait_pause = 0;
-    network_wait_timer = 0;
+    network_wait_end = 0;
     return;
 }
 
@@ -2547,7 +2572,11 @@ static void SV_Send_SaveGame(int to_node)
 {
     size_t  length;
 
-    SV_network_wait_timer( 90 );  // pause game during download
+    {
+        unsigned int test_wait = TestDump_JoinWaitTics();  // test-only -testjoinwait
+        if( test_wait )  join_wait_tics = test_wait;
+    }
+    SV_network_wait_timer( join_wait_tics );  // pause game during download, for as long as the limit
 
     P_Alloc_savebuffer( 1 );	// large buffer, but no header
     if(! savebuffer)   goto buffer_err;
@@ -2614,6 +2643,7 @@ static void CL_Load_Received_Savegame(void)
     consistency[ BTIC_INDEX( gametic ) ] = Consistency();
     CON_ToggleOff ();
 
+    TestDump_SavegameLoaded();  // test-only (-testslowtics)
     cl_mode = CLM_download_done;
     return;
 
@@ -2907,7 +2937,7 @@ static void repair_handler_server( byte nnode )
         netbuffer->u.repair.u.player_id = 255;  // all players in game
      case RQ_REQ_PLAYER:
         // Client has requested a player repair
-        SV_network_wait_timer( 18 );  // keep alive
+        SV_network_wait_timer( 2*TICRATE );  // keep alive
         nnode_state[nnode] = NOS_repair_player;
         SV_Send_player_repair( netbuffer->u.repair.u.player_id, 3, nnode );
         break;
@@ -3436,7 +3466,7 @@ static void CL_ConnectToServer( void )
 #ifdef JOININGAME
                 M_DrawTextBox( 2, NETFILE_BOX_Y, 38, 4);
                 V_DrawString (30, NETFILE_BOX_Y+8, 0, "Download Savegame");
-                if( netfile_download )
+                if( netfile_download || TestDump_NoReady() )  // (test-only -testnoready: never ready)
                     break; // continue loop
 
                 // Have received the savegame from the server.
@@ -4870,8 +4900,13 @@ static void server_info_handler( byte nnode )
 // PT_SERVERREFUSE from Server.
 static void server_refuse_handler( byte nnode )
 {
-    if( cl_mode == CLM_wait_join_response )
+    // Also while the savegame comes or is being loaded: the server drops a joiner that is not
+    // ready within its wait's limit (SV_Drop_Slow_Joiner).
+    if( cl_mode == CLM_wait_join_response
+        || cl_mode == CLM_download_savegame || cl_mode == CLM_download_done )
     {
+        if( netfile_download )
+            CL_Cancel_download_savegame();
 #ifdef __EMSCRIPTEN__
         char  notice[160];
         // (the page's line is made now: CL_Reset reuses netbuffer)
@@ -6121,6 +6156,7 @@ void TryRunTics (tic_t realtics)
             ExtraDataTicker();  // execute NetXCmd
             gametic++;
             TestDump_Tic();  // test-only (-testdump), nothing without it
+            TestDump_SlowTic();  // test-only (-testslowtics)
             // skip paused tic in a demo
             if(demoplayback)
             {

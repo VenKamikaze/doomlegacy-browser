@@ -1282,3 +1282,68 @@ void TestDump_Walk( ticcmd_t * cmd, int which_player )
     if( gametic < testwalk_from || gametic >= testwalk_to )  return;
     cmd->forwardmove = 50;  // running speed
 }
+
+
+// ---------------------------------------------------------------------------
+// Brief 04b: a slow joiner, a joiner that never says it is ready, the wait's limit, a machine that
+// draws nothing.  Each is off without its option and reads it once.
+
+// -testslowtics MS COUNT: after it has loaded the savegame of a join, this machine sleeps MS
+// milliseconds in each of its first COUNT game tics (a joiner that cannot keep up).
+static int  slow_ms = -1, slow_count = 0, slow_done = 0, slow_loaded = 0;
+
+void TestDump_SavegameLoaded( void )
+{
+    int i;
+    if( slow_ms < 0 )
+    {
+        i = M_CheckParm( "-testslowtics" );
+        slow_ms = ( i && i + 2 < myargc ) ? atoi( myargv[i + 1] ) : 0;
+        slow_count = ( i && i + 2 < myargc ) ? atoi( myargv[i + 2] ) : 0;
+    }
+    slow_loaded = 1;
+    slow_done = 0;
+}
+
+void TestDump_SlowTic( void )
+{
+    if( ! slow_loaded || slow_ms <= 0 || slow_done >= slow_count )  return;
+    if( slow_done == 0 )
+        printf( "TEST: slow tics: %d ms in each of the first %d tics, from gametic %u\n", slow_ms, slow_count, (unsigned) gametic );
+    slow_done++;
+    if( slow_done == slow_count )
+        printf( "TEST: slow tics: done at gametic %u\n", (unsigned) gametic );
+    fflush( stdout );
+    I_Sleep( slow_ms );
+}
+
+// -testnoready: a joiner downloads the savegame, but never loads it or says it is ready, and goes
+// on answering the server (a joiner that is stuck in its download).
+int TestDump_NoReady( void )
+{
+    static int v = -1;
+    if( v < 0 )  v = M_CheckParm( "-testnoready" ) ? 1 : 0;
+    return v;
+}
+
+// -testjoinwait SECONDS (server): the room waits for a joiner this long, instead of JOIN_WAIT_TICS.
+unsigned int TestDump_JoinWaitTics( void )
+{
+    static int v = -1;
+    if( v < 0 )
+    {
+        int i = M_CheckParm( "-testjoinwait" );
+        v = ( i && M_IsNextParm() ) ? atoi( M_GetNextParm() ) * TICRATE : 0;
+        if( v < 0 )  v = 0;
+    }
+    return (unsigned int) v;
+}
+
+// -testnodisplay: this machine never draws (D_DoomLoop does not call D_Display), as a hidden tab does
+// not; tests/net/test-nodisplay.sh checks that the state does not depend on it.
+int TestDump_NoDisplay( void )
+{
+    static int v = -1;
+    if( v < 0 )  v = M_CheckParm( "-testnodisplay" ) ? 1 : 0;
+    return v;
+}
