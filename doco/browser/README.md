@@ -26,6 +26,7 @@ The goal is Doom Legacy playable in a browser (Emscripten/WASM), **with its musi
 | F4 | [Hot join over a lossy link](F4-hot-join-lossy.md) (`bugs.md` L31, L35, L54, and L53 for games without bots): `PT_STATE` ordered by a sequence number, the causes of the lossy-join divergence found and fixed, the bob saved in every game, the impaired relay test the default again | done, 28 Nov 2026 (savegame 10150, `NETWORK_VERSION` 27; the pause travels in the tic stream as `XD_NETWAIT`; L68 logged) |
 | 04 | [Browser netplay](04-browser-netplay.md): vnet in the wasm build (WebTransport, then WebSocket), browser and native players in every combination, a join in progress from and into the browser, impairment, failures shown on the page, the connect loop's spin (`bugs.md` L60) | done, 28 Nov 2026; play-test pending (L69 fixed, L71 a test fault; L70 to 04b) |
 | 04b | Hidden and slow tabs in a network game, and the lossy join (`bugs.md` L59, L29, L63, L64, L70) | not written |
+| 05 | [Host and join from the game](05-host-and-join.md): `?host` and `?join=CODE` on a normal page, start-screen buttons, a room panel with the invite link, the Multiplayer menu and `connect CODE` through the relay, plain-words failures (version, data; no WAD transfer) | in progress (alongside 04b, in a second session) |
 
 ## Settled decisions
 
