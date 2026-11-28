@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Failure proofs of tests/web/lobby.js (brief 05, AC6): each mutation breaks one thing the scenario is about, rebuilds the page
+(and the game, when the source changed), runs the scenario, and puts the file back (git checkout), rebuilding again.
+A mutation is proved when its scenario fails.
+
+  tests/web/lobby-sabotage.py --list
+  tests/web/lobby-sabotage.py invite-link no-code-check      # these
+  tests/web/lobby-sabotage.py                                # all of them (about 15 minutes)
+
+Needs a clean checkout of the files it changes (it refuses to run on a modified one) and build/wasm/bin.
+"""
+import subprocess, sys, os, re
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+
+# name: (file, old text, new text, scenario, rebuild the game too, what it breaks)
+M = {
+  'invite-link': ('web/lobby.js', "return location.origin + location.pathname + '?join=' + code; }", "return location.origin + location.pathname + '?room=' + code; }",
+                  'page-host-link', False, 'the invite link is built wrongly (?room= instead of ?join=)'),
+  'no-code-check': ('web/lobby.js', "if (!CODE_RE.test(up)) {", "if (false) {",
+                    'buttons', False, 'the room-code check is removed: any six characters go to the game'),
+  'host-map': ('web/lobby.js', "if (m) { a.push('-warp', m[1], m[2]); }", "if (false) { a.push('-warp', m[1], m[2]); }",
+               'host-options', False, 'the host\'s map is not passed to the game'),
+  'panel-leave': ('web/lobby.js', "    room = parseRoom(text);\n    window.dlRoom = room;", "    var next = parseRoom(text);\n    if (room && next && next.names.length < room.names.length) { return; }\n    room = next;\n    window.dlRoom = room;",
+                  'panel', False, 'the panel is not updated when a player leaves'),
+  'no-relay-offer': ('web/lobby.js', "var online = !!(cfg && cfg.relay);", "var online = true;",
+                     'no-relay', False, 'a page with no relay offers the buttons and a start'),
+  'wad-refusal': ('src/d_netfil.c', "#ifdef __EMSCRIPTEN__\n      || 1   // a browser never takes game files from another player (brief 05)\n#endif\n", "",
+                  'failures', True, 'the browser takes game files from the host (the WAD refusal is removed)'),
+  'connect-room-entry': ('src/m_menu.c', "    if( I_VNet_Requested() )\n    {\n        Push_Setup_Menu(&ConnectRoomdef);", "    if( 0 )\n    {\n        Push_Setup_Menu(&ConnectRoomdef);",
+                         'menu-join', True, 'Connect Server has no room-code entry (the LAN search only)'),
+  'menu-announce': ('src/m_menu.c', "    I_VNet_Announce_Room();   // with a relay: say the room code in a box once the room exists (brief 05)\n", "",
+                    'menu-host', True, 'Create Server does not show the room code in a box'),
+  'console-room': ('src/d_clisrv.c', "        address = \"room-host\";\n    }\n    server = false;", "    }\n    server = false;",
+                   'console-connect', True, '"connect CODE" does not take the code as a room'),
+}
+
+def sh(cmd, **kw):
+    return subprocess.run(cmd, cwd=ROOT, shell=True, **kw)
+
+def main(argv):
+    if '--list' in argv:
+        for k, v in M.items():
+            print('%-20s %-16s %s' % (k, v[3], v[5]))
+        return 0
+    names = argv or list(M)
+    for n in names:
+        if n not in M:
+            print('unknown mutation', n); return 2
+    results = []
+    for n in names:
+        f, old, new, scen, rebuild, what = M[n]
+        path = os.path.join(ROOT, f)
+        if sh('git diff --quiet -- %s' % f).returncode != 0:
+            print('%s has changes: commit or stash them first' % f); return 2
+        text = open(path).read()
+        if text.count(old) != 1:
+            print('%s: the text to change is not there exactly once (%d)' % (n, text.count(old))); return 2
+        print('== %s: %s (%s, scenario %s)' % (n, what, f, scen), flush=True)
+        try:
+            open(path, 'w').write(text.replace(old, new))
+            b = sh('scripts/build-wasm.sh > /tmp/sabotage-build.log 2>&1')
+            if b.returncode != 0:
+                print('  the build failed: see /tmp/sabotage-build.log'); results.append((n, 'build failed')); continue
+            if rebuild and f.startswith('src/'):
+                sh('scripts/build-native.sh > /tmp/sabotage-native.log 2>&1')
+            r = sh('timeout 1500 node tests/web/lobby.js %s' % scen, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            out = r.stdout
+            m = re.search(r'lobby: (\d+) passed, (\d+) failed', out)
+            fails = [l.strip() for l in out.splitlines() if l.startswith('  FAIL')]
+            for l in fails[:6]:
+                print('   ', l[:200])
+            if len(fails) > 6:
+                print('    ... and %d more' % (len(fails) - 6))
+            results.append((n, ('FAILS as it should: %s passed, %s failed' % (m.group(1), m.group(2))) if (m and int(m.group(2)) > 0 or r.returncode != 0) else 'PASSES (the test did not notice)'))
+            print('  ->', results[-1][1], flush=True)
+        finally:
+            sh('git checkout -- %s' % f)
+    sh('scripts/build-wasm.sh > /tmp/sabotage-build.log 2>&1')
+    if any(f.startswith('src/') for f in [M[n][0] for n in names]):
+        sh('scripts/build-native.sh > /tmp/sabotage-native.log 2>&1')
+    print('\nsummary:')
+    bad = 0
+    for n, r in results:
+        print('  %-20s %s' % (n, r))
+        if not r.startswith('FAILS'):
+            bad += 1
+    return 1 if bad else 0
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))
