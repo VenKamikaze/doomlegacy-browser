@@ -12,7 +12,11 @@
 #   the packet of 1 tic, then the first section of one of 30 from the same tic  (the sections of the
 #                                    one were taken for the other's, and cl_need_tic went to the end);
 #   the first section of (101, 30), a late (100, 3), the first section of (101, 30) again  (the bits of
-#                                    a packet were also set in the slots of the tics it covers).
+#                                    a packet were also set in the slots of the tics it covers);
+#   (bugs.md L70) the packet (460, 30) with a text command for tic 470, then the first section only of
+#                                    (466, 24), which starts in the next block of 16 tics  (the second packet cleared
+#                                    the slots of the first's tics, text commands included, as the first packet's
+#                                    block was another: a joiner that catches up gets such packets).
 # Each ticcmd holds its tic and player; the ticcmds in the slots must be those sent and cl_need_tic must go
 # only as far as the tics that have come. Exit status: 0 pass, 1 fail, 2 bad set-up.
 set -uo pipefail
@@ -34,5 +38,5 @@ out="$(cd "$home" && SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy "$bin" -home "$
     -nosound -nomusic -noendtext -testservertics 2>&1)"; rc=$?
 printf '%s\n' "$out" | grep '^TEST: servertics'
 cases="$(printf '%s\n' "$out" | sed -n 's/^TEST: servertics: \([0-9]*\) cases, 0 failures$/\1/p')"
-if [ "$rc" = 0 ] && [ "${cases:-0}" -ge 5 ]; then echo "servertic-sections: PASS ($cases cases)"; exit 0; fi
+if [ "$rc" = 0 ] && [ "${cases:-0}" -ge 6 ]; then echo "servertic-sections: PASS ($cases cases)"; exit 0; fi
 echo "servertic-sections: FAIL (exit $rc)"; exit 1

@@ -6410,7 +6410,7 @@ int CL_TestPauseOrder( void )
 // that the ticcmds in the slots are the ones sent and that cl_need_tic goes only as far as the tics
 // that have come. Each ticcmd holds its tic and player in angleturn; the bytes after the ticcmds of a
 // section are stale (0x55). Prints "TEST: servertics: N cases, M failures"; returns the failures.
-static void st_section( tic_t start, int numtics, int sec, int nsec )
+static void st_section( tic_t start, int numtics, int sec, int nsec, tic_t text_tic )
 {
     int total = numtics * 2, i;
     int k0 = sec * NUM_SERVERTIC_CMD, k1 = (sec + 1) * NUM_SERVERTIC_CMD;
@@ -6424,6 +6424,17 @@ static void st_section( tic_t start, int numtics, int sec, int nsec )
     netbuffer->u.serverpak.num_cmds_present = k1 - k0;
     netbuffer->u.serverpak.num_textcmd = 0;
     netbuffer->u.serverpak.flags = ((sec < nsec - 1)? TPF_more : 0) | sec;
+    if( text_tic )
+    {
+        // one text command for that tic, after the ticcmds of the section: pn 0, 1 byte of text 0x7E
+        servertic_textcmd_t * stcp = (servertic_textcmd_t *) & netbuffer->u.serverpak.cmds[k1 - k0];
+        stcp->tic = text_tic & 0xff;
+        write_N16( & stcp->len, 3 );
+        ((byte *) & stcp->textitem)[0] = 0;
+        ((byte *) & stcp->textitem)[1] = 1;
+        ((byte *) & stcp->textitem)[2] = 0x7E;
+        netbuffer->u.serverpak.num_textcmd = 1;
+    }
     for( i = k0; i < k1; i++ )
     {
         ticcmd_t c;
@@ -6468,22 +6479,38 @@ int CL_TestServerTics( void )
 
     netbuffer = (netbuffer_t *) rawbuf;
     // the two sections of a packet of 30 tics come in order: all of it
-    cases++; st_reset( 100 ); st_section( 100, 30, 0, 2 ); st_section( 100, 30, 1, 2 );
+    cases++; st_reset( 100 ); st_section( 100, 30, 0, 2, 0 ); st_section( 100, 30, 1, 2, 0 );
     fails += st_check( "sections in order", 100, 130, 130 );
     // swapped: the first section must not overwrite the ticcmds of the second with stale bytes
-    cases++; st_reset( 100 ); st_section( 100, 30, 1, 2 ); st_section( 100, 30, 0, 2 );
+    cases++; st_reset( 100 ); st_section( 100, 30, 1, 2, 0 ); st_section( 100, 30, 0, 2, 0 );
     fails += st_check( "sections swapped", 100, 130, 130 );
     // and the first section again after both (a resend, a duplicate)
-    cases++; st_reset( 100 ); st_section( 100, 30, 0, 2 ); st_section( 100, 30, 1, 2 ); st_section( 100, 30, 0, 2 );
+    cases++; st_reset( 100 ); st_section( 100, 30, 0, 2, 0 ); st_section( 100, 30, 1, 2, 0 ); st_section( 100, 30, 0, 2, 0 );
     fails += st_check( "first section again after both", 100, 130, 130 );
     // the packet of one tic for tic 100, then only the first section of a packet of 30 from 100:
     // the client has tic 100 and no more
-    cases++; st_reset( 100 ); st_section( 100, 1, 0, 1 ); st_section( 100, 30, 0, 2 );
+    cases++; st_reset( 100 ); st_section( 100, 1, 0, 1, 0 ); st_section( 100, 30, 0, 2, 0 );
     fails += st_check( "1-tic packet, then the first section of 30", 100, 101, 101 );
     // the first section of (101, 30), a late (100, 3) that covers 101, the first section of (101, 30) again:
     // the bits of the first packet must not complete the one that starts at 101 (no second section came)
-    cases++; st_reset( 101 ); st_section( 101, 30, 0, 2 ); st_section( 100, 3, 0, 1 ); st_section( 101, 30, 0, 2 );
+    cases++; st_reset( 101 ); st_section( 101, 30, 0, 2, 0 ); st_section( 100, 3, 0, 1, 0 ); st_section( 101, 30, 0, 2, 0 );
     fails += st_check( "bits of another packet in a later start slot", 100, 103, 103 );
+
+    // (bugs.md L70) a packet of the same lap that starts in the next block of 16 tics must not clear the
+    // slots of the tics another packet delivered: the client has tics 460 to 465, the second section of
+    // (460, 30) comes with a text command for tic 470, then the first section of (466, 24), then the first
+    // section of (460, 30). Tic 466 is in the next block of 16 than 460, so the second packet cleared the
+    // slots of tics 466 to 489, the text command of tic 470 with them, which nothing brings again (the
+    // client has the second section of the first packet already). The client must end at tic 490 with the
+    // text command and every ticcmd.
+    cases++; st_reset( 460 ); st_section( 460, 6, 0, 1, 0 ); st_section( 460, 30, 1, 2, 470 ); st_section( 466, 24, 0, 2, 0 ); st_section( 460, 30, 0, 2, 0 );
+    {
+        textcmdbuff_t * tb = & textcmdbuff[ BTIC_INDEX( 470 ) ];
+        int bad_text = ( tb->len != 3 || tb->buff[2] != 0x7E );
+        fails += st_check( "a packet of the next block of 16 tics clears nothing of the first", 460, 490, 490 );
+        printf( "TEST: servertics text command of the first packet kept: length %d (want 3): %s\n", (int) tb->len, bad_text? "FAIL" : "ok" );
+        fails += bad_text;
+    }
 
     netbuffer = save_nb;
     cl_need_tic = save_need; maketic = save_make; gametic = save_game;
