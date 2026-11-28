@@ -688,6 +688,34 @@ async function knobsScenario() {
     await new Promise((r3) => server3.close(r3));
   }
 
+  console.log('== knobs: on a page that is not served from this machine the relay knobs are ignored (fakehost=example.org); fakehost cannot add the permission');
+  {
+    // the test server is on 127.0.0.1, so the page is loopback; fakehost=NAME makes it believe it is somewhere else
+    const run = async (extra, label, wantRelay) => {
+      const ctx = await e.browser.newContext({ viewport: { width: 800, height: 600 } });
+      const page = await ctx.newPage();
+      const lines = [];
+      page.on('console', (msg) => lines.push(msg.text()));
+      await page.goto(e.base + '?' + new URLSearchParams(Object.assign({ test: '1', relay: relay.ws, relay_wt: relay.wt, relay_cert: relay.cert, impair: 'lat=5,seed=3',
+        args: JSON.stringify(['-nosound', '-server', '1', '-warp', '1', '1']), raw: '1', iwad: '/freedoom1.wad', persist: '0', home: '/work', audio: 'dummy' }, extra)));
+      await L.waitState(page, ['ready', 'nodata', 'error'], 60000);
+      await page.click('#start');
+      const hosted = await waitFor(() => /vnet: room code [A-Z2-9]{6}/.test(lines.join('\n')), wantRelay ? 30000 : 4000);
+      const env = await page.evaluate(() => ({ r: window.Module.ENV.DL_RELAY, wt: window.Module.ENV.DL_RELAY_WT, cert: window.Module.ENV.DL_RELAY_CERT, imp: window.Module.ENV.VNET_IMPAIR }));
+      await ctx.close();
+      return { hosted: !!hosted, env, text: lines.join('\n') };
+    };
+    const off = await run({ fakehost: 'example.org' }, 'off', false);
+    check(off.env.r === undefined && off.env.wt === undefined && off.env.cert === undefined, 'fakehost=example.org: the game got none of the address bar\'s relay, WebTransport address and certificate', JSON.stringify(off.env));
+    check(!off.hosted && /a network game in the browser needs a relay/.test(off.text), 'and no room was made: the game refuses the network game, the page offers none');
+    check(/Ignored relay=.*only on a page served from this machine/.test(off.text), 'the console says why');
+    check(off.env.imp === 'lat=5,seed=3', 'impair= still acts (a test hook, unchanged)');
+    const same = await run({ fakehost: 'localhost' }, 'same', true);
+    check(same.hosted && same.env.r === relay.ws, 'fakehost=localhost on a loopback page changes nothing: the relay is taken and a room made');
+    const rel = await run({}, 'plain', true);
+    check(rel.hosted, 'without fakehost the same address makes a room');
+  }
+
   console.log('== knobs: a relay URL of 159 characters (the limit) hosts a room');
   {
     // the path padded with dot segments, which the browser removes before it asks the relay

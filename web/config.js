@@ -30,7 +30,8 @@
 //               offers no network game: the page passes no relay and the game refuses -relay with a message.
 //               When this names a relay, the page address cannot change it, not even with ?test=1 (relay=,
 //               relay_wt= and relay_cert= are ignored): any page accepts ?test=1, and a crafted link must not send
-//               visitors to another relay. Only a page whose config.js names none takes relay= (with ?test=1).
+//               visitors to another relay. A page whose config.js names none takes relay= only with ?test=1 and only when
+//               it is served from this machine (localhost, 127.x.x.x, ::1): elsewhere it offers no network game at all.
 //               doco/browser/data-hosting.md says what the relay needs.
 //
 // ?iwad=<url> in the page address overrides url (name, size and sha256 are then not used: the file

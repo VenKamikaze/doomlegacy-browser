@@ -62,13 +62,19 @@
   var NOLOCK = TEST && params.get('nolock') === '1';
 
   // ---- The relay (brief 04) ---------------------------------------------------------------------------
-  // The relay is config.js's (DL_CONFIG.relay). When config.js names none, a test page (?test=1) can take one from the
-  // address bar, with the knobs for a development relay. When config.js names one, the address bar cannot change the relay
+  // The relay is config.js's (DL_CONFIG.relay). When config.js names none, a test page (?test=1) served from this machine
+  // (a loopback host name) can take one from the address bar, with the knobs for a development relay; on any other host
+  // they are ignored too. When config.js names one, the address bar cannot change the relay
   // or its WebTransport address and certificate (relay=, relay_wt=, relay_cert= are ignored, with a note in the console):
   // any deployed page accepts ?test=1, and a crafted link must not send visitors to another relay. impair= and args=
   // stay test hooks. Nothing in the address bar has any effect without ?test=1.
   // The scheme is lower case only: vnet compares it case-sensitively. MAX_RELAY is the game's limit too (src/i_vnet.c).
   var MAX_RELAY = 159;
+  // relay=, relay_wt= and relay_cert= act only on a page served from this machine (a loopback host name): a deployed page whose
+  // config.js names no relay offers no network game, and a link must not give it one (it could send the visitor's game to
+  // another relay). fakehost=NAME (a test hook) can only take this away, to test it: it never makes a page loopback.
+  var LOOPBACK_RE = /^(localhost|127(\.[0-9]{1,3}){3}|\[::1\]|::1)$/i;
+  var LOOPBACK = LOOPBACK_RE.test(location.hostname) && !(params.get('test') === '1' && params.get('fakehost') && !LOOPBACK_RE.test(params.get('fakehost')));
   var RELAY_RE = /^wss?:\/\/(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9.-]+)(:[0-9]{1,5})?\/[\x21-\x7e]*$/;
   var NET = { relay: '', relayWt: '', relayCert: '', impair: '', error: '', note: '', locked: false };
   (function () {
@@ -86,6 +92,7 @@
     function knob(name, max, re, what) {
       var v = params.get(name);
       if (v === null || v === '') { return ''; }
+      if (!LOOPBACK && name !== 'impair') { console.warn('Ignored ' + name + '= in the address: it acts only on a page served from this machine (localhost, 127.x.x.x, ::1).'); return ''; }
       if (NET.locked && name !== 'impair') { console.warn('Ignored ' + name + '= in the address: config.js names a relay, and only it is used.'); return ''; }
       if (raw) { return v; }
       if (v.length > max) { NET.error = NET.error || (name + '= is ' + v.length + ' characters long (at most ' + max + '): ' + what); return ''; }
