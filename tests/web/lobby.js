@@ -1,0 +1,395 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Hosting and joining from the page, the menus and the console (brief 05): Chromium pages (Playwright; never run
+// `playwright install`) and native games play network games through a local vnet relay, and every machine's -testdump
+// file is compared with the host's.
+//
+//   node tests/web/lobby.js --list                    # the scenarios
+//   node tests/web/lobby.js page-host-link buttons    # these, one after the other
+//   node tests/web/lobby.js --runs 3 panel            # 3 runs of each named scenario (default 1)
+//   node tests/web/lobby.js                           # every scenario once
+//   LOBBY_SABOTAGE=name node tests/web/lobby.js ...   # a failure proof of the test's own checks (below)
+//
+// What is different from tests/web/netplay.js: the page is given its relay by config.js, as a deployed page is (the test serves
+// the build's config.js with the relay of the scenario), and what a person does is done as a person does it: the host
+// button, the code field, the links the panel shows, the game's own menus (key presses) and its console. The only
+// `?test=1` parameters are plumbing: the IWAD put in place (raw=1), no IndexedDB, dummy audio, no pointer lock (headless Chromium
+// stalls with one: bugs.md L58; a person frees the mouse with Esc to use the panel, which the page's hint says), and -testdump.
+//
+// Failure proofs of the test's own checks:
+//   LOBBY_SABOTAGE=flip      one byte of the last machine's dump is changed before the comparison: it must see the difference
+//
+// The helpers (relay, native players, dump comparison) are the same as netplay.js's, copied: 04b is changing that file.
+'use strict';
+const { chromium } = require('playwright');
+const { spawn, spawnSync, execFileSync } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const L = require('./lib.js');
+const { DataServer } = require('./data-server.js');
+
+const root = L.root;
+const GAME = process.env.LOBBY_GAME || path.join(root, 'build', 'native', 'bin', 'doomlegacy');
+const RELAY_BIN = process.env.LOBBY_RELAY || path.join(root, 'build', 'relay', 'vnet-relay');
+const DOOM1 = path.join(root, 'testdata', 'doom1.wad');
+const FREEDOOM1 = path.join(root, 'testdata', 'freedoom1.wad');
+const DIFF = path.join(root, 'tests', 'tools', 'testdump-diff.py');
+const REC = 28;
+const TICRATE = 35;
+const check = L.check;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const now = () => Date.now();
+const SABOTAGE = process.env.LOBBY_SABOTAGE || '';
+const PLAY = +(process.env.LOBBY_PLAY || 20);          // seconds of game time every machine plays after the last join
+
+// What in a log is a fault: as netplay.js.
+const FAULTS = /consistency (fault|failure)|desync|out of sync|Client repair|Report: gametic|Kick (node|player)|savegame failed|Can.t load the level|vnet: (cannot|the relay session ended|ending)|does not fit in a vnet datagram|pageerror|Something went wrong|The game crashed|The game stopped with an error/i;
+
+// ---- the world of a scenario: a page server, a relay, a browser ---------------------------------------------------
+
+function ensureRelay() {
+  if (!fs.existsSync(RELAY_BIN)) { execFileSync(path.join(root, 'scripts', 'build-relay.sh'), { stdio: 'inherit' }); }
+}
+
+async function startRelay(origin, extra) {
+  ensureRelay();
+  const args = ['-udp', '127.0.0.1:0', '-http', '127.0.0.1:0', '-origins', origin, '-v'].concat(extra || []);
+  const child = spawn(RELAY_BIN, args, { stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+  let text = '';
+  child.stdout.on('data', (d) => { text += d; });
+  child.stderr.on('data', (d) => { text += d; });
+  const t0 = now();
+  while (!/^LISTEN /m.test(text)) {
+    if (child.exitCode !== null) { throw new Error('the relay exited: ' + text); }
+    if (now() - t0 > 15000) { throw new Error('the relay did not start: ' + text); }
+    await sleep(50);
+  }
+  const line = /^LISTEN .*$/m.exec(text)[0];
+  const port = (key) => { const m = new RegExp(key + '=\\S*:(\\d+)').exec(line); return m ? m[1] : ''; };
+  const relay = { child, log: () => text, udp: '127.0.0.1:' + port('udp'), ws: 'ws://127.0.0.1:' + port('http') + '/vnet', stopped: false };
+  relay.stop = async () => {
+    if (relay.stopped) { return; }
+    relay.stopped = true;
+    try { process.kill(-child.pid, 'SIGTERM'); } catch (e) { /* gone */ }
+    await sleep(150);
+    try { process.kill(-child.pid, 'SIGKILL'); } catch (e) { /* gone */ }
+  };
+  return relay;
+}
+
+const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'doom-lobby-'));
+process.on('exit', () => { try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch (e) { /* best effort */ } });
+const everyMachine = new Set();
+const everyWorld = new Set();
+
+// o.relay: false for a page whose config.js names no relay, a string for another relay URL (a dead one), else a relay is started
+async function newWorld(o) {
+  o = o || {};
+  const ds = await DataServer.start(L.BUILD);
+  const w = { ds, base: `http://127.0.0.1:${ds.port}/index.html`, origin: `127.0.0.1:${ds.port}`, relay: null, browser: null };
+  if (o.relay !== false && typeof o.relay !== 'string') { w.relay = await startRelay(w.origin, o.relayArgs); }
+  const url = typeof o.relay === 'string' ? o.relay : (w.relay ? w.relay.ws : '');
+  const real = fs.readFileSync(path.join(L.BUILD, 'config.js'), 'utf8');
+  const text = url ? real.replace(/relay: ''/, `relay: '${url}'`) : real;
+  if (url && text === real) { throw new Error("build/wasm/bin/config.js has no relay: '' to replace"); }
+  w.configText = text;
+  ds.set('/config.js', () => ({ body: Buffer.from(w.configText), type: 'text/javascript' }));
+  w.browser = await chromium.launch();
+  everyWorld.add(w);
+  w.close = async () => {
+    everyWorld.delete(w);
+    for (const m of everyMachine) { if (m.world === w) { try { await m.kill(); } catch (e) { /* gone */ } everyMachine.delete(m); } }
+    try { await w.browser.close(); } catch (e) { /* gone */ }
+    await ds.close();
+    if (w.relay) { await w.relay.stop(); }
+  };
+  return w;
+}
+
+// ---- machines: pages and native games ----------------------------------------------------------------------------
+// Both have: name, kind, text() (what the game printed), dumpTics(), dump(), alive(), quit(), kill().
+
+// A page. o.path: what follows the page's address ("?host", "?join=CODE"); o.plumbing: false for a page with no test parameters;
+// o.args: game arguments (a test hook); o.iwad: the data. Not started: the test clicks.
+async function openPage(w, name, o) {
+  o = o || {};
+  const m = { name, kind: 'browser', world: w, lines: [], errors: [], dumpName: name + '.bin' };
+  const q = new URLSearchParams();
+  if (o.plumbing !== false) {
+    const args = ['-nosound'].concat(o.args || [], ['-testdump', m.dumpName]);
+    for (const [k, v] of Object.entries({ test: '1', persist: '0', home: '/work', audio: 'dummy', nolock: '1', raw: '1', iwad: o.iwad || '/doom1.wad', args: JSON.stringify(args) })) { q.set(k, v); }
+  }
+  const extra = (o.query || '') + (o.query && o.plumbing !== false ? '&' : '') + (o.plumbing !== false ? q.toString() : '');
+  m.url = w.base + (o.query ? '?' + extra : (extra ? '?' + extra : ''));
+  m.context = await w.browser.newContext({ viewport: o.viewport || { width: 1000, height: 800 }, permissions: ['clipboard-read', 'clipboard-write'] });
+  m.page = await m.context.newPage();
+  m.page.on('console', (msg) => { m.lines.push(msg.text()); });
+  m.page.on('pageerror', (err) => { m.errors.push('pageerror: ' + err.message); m.lines.push('pageerror: ' + err.message); });
+  m.page.on('crash', () => { m.errors.push('the page crashed'); m.lines.push('pageerror: the page crashed'); });
+  m.page.on('dialog', (d) => { m.errors.push('dialog: ' + d.message()); d.dismiss().catch(() => {}); });
+  m.text = () => m.lines.join('\n');
+  m.state = async () => { try { return await m.page.evaluate(() => window.dlState); } catch (err) { return 'gone'; } };
+  m.alive = async () => (await m.state()) === 'running';
+  m.dump = async () => {
+    try {
+      const b64 = await m.page.evaluate((n) => {
+        const bytes = window.dlTest.readFile(n);
+        if (!bytes) { return null; }
+        let s = '';
+        for (let i = 0; i < bytes.length; i += 32768) { s += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768)); }
+        return btoa(s);
+      }, m.dumpName);
+      return b64 === null ? null : Buffer.from(b64, 'base64');
+    } catch (err) { return null; }
+  };
+  m.dumpTics = async () => {
+    try { return await m.page.evaluate((n) => { const b = window.dlTest.readFile(n); return b ? Math.floor(b.length / 28) : 0; }, m.dumpName); } catch (err) { return 0; }
+  };
+  m.quit = async () => { try { await m.page.evaluate(() => window.dlTest.quit()); } catch (err) { /* gone */ } };
+  m.waitEnd = async (ms) => {
+    const t0 = now();
+    while (now() - t0 < ms) { const s = await m.state(); if (s === 'ended' || s === 'error' || s === 'gone') { return s; } await sleep(100); }
+    return 'timeout';
+  };
+  m.exitCode = async () => { try { const x = await m.page.evaluate(() => window.dlExit); return x ? x.code : undefined; } catch (err) { return undefined; } };
+  m.net = async () => {
+    try {
+      return await m.page.evaluate(() => ({ kind: window.dlNet.kind, text: window.dlNet.text, bar: document.getElementById('netbar').textContent, barShown: !document.getElementById('netbar').hidden,
+        say: document.getElementById('netsay').textContent, sayShown: !document.getElementById('netsay').hidden }));
+    } catch (err) { return null; }
+  };
+  // what the room panel shows
+  m.panel = async () => {
+    try {
+      return await m.page.evaluate(() => {
+        const t = (id) => document.getElementById(id).textContent;
+        const shown = !document.getElementById('room').hidden;
+        return { shown, role: t('roomrole'), code: t('roomcode'), link: document.getElementById('roomlink').value, linkShown: !document.getElementById('invitebox').hidden,
+          count: t('roomcount'), names: t('roomnames'), game: t('roomgame'), copyLabel: t('copylink'), room: window.dlRoom };
+      });
+    } catch (err) { return null; }
+  };
+  m.cmd = async (text) => { await m.page.evaluate((x) => { (window.Module.dlCommands = window.Module.dlCommands || []).push(x); }, text); };
+  m.kill = async () => { try { await m.context.close(); } catch (err) { /* gone */ } };
+  everyMachine.add(m);
+  await m.page.goto(m.url);
+  await L.waitState(m.page, ['ready', 'nodata', 'error'], 60000);
+  m.pageState = await m.state();
+  return m;
+}
+
+// A native game as tests/net/lib.sh starts one: headless, in a directory of its own.
+function startNative(w, name, o) {
+  const dir = path.join(tmpRoot, name);
+  fs.mkdirSync(dir, { recursive: true });
+  const m = { name, kind: 'native', world: w, dir, buf: '', dumpPath: path.join(dir, name + '.bin') };
+  const env = Object.assign({}, process.env, { SDL_VIDEODRIVER: 'dummy', SDL_AUDIODRIVER: 'dummy' });
+  delete env.VNET_IMPAIR;
+  const args = ['-home', dir, '-iwad', o.iwad || DOOM1, '-nosound', '-nomusic', '-noendtext', '-skill', '3', '-relay', (o.relayUdp || w.relay.udp)]
+    .concat(o.args || [], ['-testdump', m.dumpPath]);
+  m.child = spawn(o.game || GAME, args, { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+  m.child.stdout.on('data', (d) => { m.buf += d; });
+  m.child.stderr.on('data', (d) => { m.buf += d; });
+  m.exited = new Promise((r) => m.child.on('exit', (code, sig) => { m.status = code === null ? 'signal ' + sig : code; r(); }));
+  m.text = () => m.buf;
+  m.alive = async () => m.child.exitCode === null && m.child.signalCode === null;
+  m.dump = async () => (fs.existsSync(m.dumpPath) ? fs.readFileSync(m.dumpPath) : null);
+  m.dumpTics = async () => (fs.existsSync(m.dumpPath) ? Math.floor(fs.statSync(m.dumpPath).size / REC) : 0);
+  m.quit = async () => { try { process.kill(m.child.pid, 'SIGTERM'); } catch (err) { /* gone */ } };
+  m.waitEnd = async (ms) => { await Promise.race([m.exited, sleep(ms)]); return m.child.exitCode === null && m.child.signalCode === null ? 'timeout' : 'ended'; };
+  m.exitCode = async () => m.child.exitCode;
+  m.kill = async () => { try { process.kill(-m.child.pid, 'SIGKILL'); } catch (err) { /* gone */ } };
+  everyMachine.add(m);
+  return m;
+}
+
+async function killAll() {
+  for (const m of everyMachine) { try { await m.kill(); } catch (e) { /* gone */ } }
+  everyMachine.clear();
+  for (const w of Array.from(everyWorld)) { try { await w.close(); } catch (e) { /* gone */ } }
+}
+
+// ---- helpers ----------------------------------------------------------------------------------------------------
+
+async function waitFor(fn, ms) {
+  const t0 = now();
+  for (;;) {
+    const v = await fn();
+    if (v) { return v; }
+    if (now() - t0 > ms) { return null; }
+    await sleep(200);
+  }
+}
+
+const CODE = /^[A-HJ-NP-Z2-9]{6}$/;
+function logCode(m) { const r = /vnet: room code ([A-Z2-9]{6}) /.exec(m.text()); return r ? r[1] : ''; }
+
+function compareDumps(a, b, tag) {
+  const fa = path.join(tmpRoot, tag + '-a.bin'), fb = path.join(tmpRoot, tag + '-b.bin');
+  fs.writeFileSync(fa, a); fs.writeFileSync(fb, b);
+  const r = spawnSync('python3', ['-I', DIFF, '--common', fa, fb], { encoding: 'utf8' });
+  fs.rmSync(fa, { force: true }); fs.rmSync(fb, { force: true });
+  return { ok: r.status === 0, text: (r.stdout + r.stderr).trim().split('\n')[0] };
+}
+function records(buf) { return buf ? Math.floor(buf.length / REC) : 0; }
+function firstTic(buf) { return buf && buf.length >= REC ? buf.readUInt32LE(0) : 0; }
+function activity(buf) {
+  const rand = new Set(), world = new Set();
+  for (let i = 0; i + REC <= buf.length; i += REC) { rand.add(buf.readUInt32LE(i + 8)); world.add(buf.readUInt32LE(i + 20)); }
+  return { rand: rand.size, world: world.size };
+}
+
+// The machines that play together must stay alive, play PLAY seconds after the last of them joined, and every machine's file
+// must equal the host's over the tics both have. `from` (optional) = number of records to leave out at the start of each
+// file (an earlier game in the same files).
+async function playAndCompare(label, machines, o) {
+  o = o || {};
+  const host = machines[0];
+  const need = (o.minTics || PLAY * TICRATE);
+  const ok = await waitFor(async () => {
+    for (const m of machines) { if (!(await m.alive())) { return true; } }
+    for (const m of machines) { if ((await m.dumpTics()) - ((o.skip && o.skip[m.name]) || 0) < need) { return false; } }
+    return true;
+  }, (PLAY + 90) * 1000);
+  let allAlive = true;
+  for (const m of machines) { if (!(await m.alive())) { allAlive = false; } }
+  check(allAlive, `${label}: every machine was still running after ${PLAY} s of game time`, machines.map((m) => m.name).join(','));
+  const dumps = [];
+  for (const m of machines) { const d = await m.dump(); const skip = (o.skip && o.skip[m.name]) || 0; dumps.push(d ? d.subarray(skip * REC) : d); }
+  if (SABOTAGE === 'flip' && dumps.length > 1) { const d = Buffer.from(dumps[dumps.length - 1]); if (d.length > 28 * 40) { d[28 * 30 + 12] ^= 1; } dumps[dumps.length - 1] = d; }
+  console.log('  records: ' + machines.map((m, i) => `${m.name} ${records(dumps[i])} (from tic ${firstTic(dumps[i])})`).join(', '));
+  check(!!ok && dumps.every((d) => records(d) >= need), `${label}: every machine has at least ${PLAY} s of game time (${dumps.map(records).join(', ')} records)`);
+  for (let i = 1; i < machines.length; i++) {
+    if (!dumps[0] || !dumps[i]) { check(false, `${label}: ${host.name} and ${machines[i].name} have dump files`); continue; }
+    const r = compareDumps(dumps[0], dumps[i], label.replace(/\W+/g, '-') + i);
+    console.log(`  compare ${host.name} and ${machines[i].name}: ${r.text}`);
+    check(r.ok, `${label}: ${host.name} and ${machines[i].name}: every tic both files have is identical`, r.text);
+  }
+  if (dumps[0]) {
+    const act = activity(dumps[0]);
+    check(act.rand > 20 && act.world > 3, `${label}: the game was not idle (${act.rand} P_Random states, ${act.world} world states)`);
+  }
+  const bad = machines.filter((m) => FAULTS.test(m.text()));
+  check(bad.length === 0, `${label}: no consistency fault, repair, kick, vnet failure or page error in any log`, bad.map((m) => m.name + ': ' + (FAULTS.exec(m.text()) || [''])[0]).join('; '));
+}
+
+// A page in the "ready" state: its start button text, and click it. Returns the label.
+async function clickStart(m) {
+  const label = await m.page.evaluate(() => document.getElementById('start').textContent);
+  await m.page.click('#start');
+  m.startedAt = now();
+  return label;
+}
+
+// The room panel of a hosting page, once the game made its room.
+async function waitPanel(m, ms) {
+  return waitFor(async () => { const p = await m.panel(); return p && p.shown && CODE.test(p.code) ? p : null; }, ms || 60000);
+}
+async function waitPlayers(m, n, ms) {
+  return waitFor(async () => { const p = await m.panel(); return p && p.shown && p.room && p.room.names.length === n ? p : null; }, ms || 30000);
+}
+
+// Both pages of a scenario need the same plumbing in the copied invite link: it is the link the panel shows, plus the plumbing.
+function linkWithPlumbing(w, link, name, o) {
+  const q = new URLSearchParams();
+  const args = ['-nosound'].concat((o && o.args) || [], ['-testdump', name + '.bin']);
+  for (const [k, v] of Object.entries({ test: '1', persist: '0', home: '/work', audio: 'dummy', nolock: '1', raw: '1', iwad: '/doom1.wad', args: JSON.stringify(args) })) { q.set(k, v); }
+  return link + '&' + q.toString();
+}
+
+// Opens a page at an exact address (the invite link, with the plumbing added).
+async function openAt(w, name, url, o) {
+  const m = await openPage(w, name, Object.assign({}, o, { query: null, plumbing: false }));
+  m.url = url;
+  await m.page.goto(url);
+  await L.waitState(m.page, ['ready', 'nodata', 'error'], 60000);
+  m.pageState = await m.state();
+  return m;
+}
+
+async function setName(m, text) { await m.page.fill('#playername', text); await m.page.dispatchEvent('#playername', 'change'); }
+
+// ---- the scenarios ----------------------------------------------------------------------------------------------
+
+const SCENARIOS = {};
+
+// A page opened with ?host shows the code and the link; a second page opened with the copied link joins. Dumps identical.
+SCENARIOS['page-host-link'] = { desc: '?host: the panel shows the code and the invite link; a page opened from the copied link joins; identical dumps', run: async () => {
+  const w = await newWorld();
+  const A = await openPage(w, 'A', { query: 'host' });
+  if (!check(A.pageState === 'ready', 'the ?host page got to "ready"', A.pageState)) { return; }
+  const online = await A.page.evaluate(() => ({ start: document.getElementById('start').textContent, host: !document.getElementById('hostbtn').hidden && !document.getElementById('online').hidden }));
+  check(online.start === 'Click to host a game', 'the start button of a ?host page says "Click to host a game"', online.start);
+  await setName(A, 'Alice');
+  await clickStart(A);
+  const p0 = await waitPanel(A, 60000);
+  if (!check(!!p0, 'the panel shows a room code within 60 s', JSON.stringify(await A.panel()))) { return; }
+  const p = await waitPlayers(A, 1, 30000) || p0;
+  const expectLink = `${w.base}?join=${p.code}`;
+  check(p.link === expectLink, `the invite link is this page's address with ?join=CODE and nothing else (${p.link})`, `expected ${expectLink}`);
+  check(p.linkShown && /host/i.test(p.role) && /Players: 1 of /.test(p.count), `the host's panel: hosting, "${p.count}"`, JSON.stringify(p));
+  check(p.copyLabel === 'Copy invite link', 'the host\'s button copies the invite link');
+  // Copy puts the link on the clipboard
+  await A.page.click('#copylink');
+  const copied = await waitFor(async () => A.page.evaluate(() => window.dlCopied), 3000);
+  check(copied === p.link, 'the Copy button copied the link', String(copied));
+  const clip = await A.page.evaluate(() => navigator.clipboard.readText().catch((e) => 'ERR ' + e.message));
+  check(clip === p.link, 'and the clipboard holds it', clip);
+  // The joiner opens the link the panel showed (plus the plumbing)
+  const B = await openAt(w, 'B', linkWithPlumbing(w, p.link, 'B'));
+  if (!check(B.pageState === 'ready', 'the page opened from the link got to "ready"', B.pageState)) { return; }
+  const bs = await B.page.evaluate(() => ({ start: document.getElementById('start').textContent, code: document.getElementById('codefield').value }));
+  check(bs.start === 'Click to join room ' + p.code, 'its start button says which room it joins', bs.start);
+  await setName(B, 'Bob');
+  await clickStart(B);
+  await waitPlayers(A, 2, 60000);
+  const pa = await waitFor(async () => { const q = await A.panel(); return q && q.room && q.room.names.includes('Bob') && q.room.names.includes('Alice') ? q : null; }, 15000) || await A.panel();
+  check(!!pa, 'the host\'s panel counts 2 players after the join', JSON.stringify(await A.panel()));
+  await waitPlayers(B, 2, 30000);
+  const pb = await waitFor(async () => { const q = await B.panel(); return q && q.room && q.room.names.includes('Bob') && q.room.names.includes('Alice') ? q : null; }, 20000) || await B.panel();
+  check(!!pb, 'the joiner\'s panel counts 2 players', JSON.stringify(await B.panel()));
+  if (pa && pb) {
+    check(pa.room.names.includes('Alice') && pa.room.names.includes('Bob'), 'the host\'s panel lists Alice and Bob', pa.names);
+    check(pb.room.names.includes('Alice') && pb.room.names.includes('Bob'), 'the joiner\'s panel lists Alice and Bob', pb.names);
+    check(pb.code === p.code && !pb.linkShown && /joined/.test(pb.role) && /Alice/.test(pb.role), `the joiner's panel shows the room code and the host's name (${pb.role})`, JSON.stringify(pb));
+    check(pb.copyLabel === 'Copy room code', 'the joiner\'s button copies the room code');
+  }
+  await playAndCompare('page-host-link', [A, B]);
+  await A.quit(); await B.quit();
+  await Promise.all([A.waitEnd(15000), B.waitEnd(15000)]);
+  await w.close();
+} };
+
+// ---- main -------------------------------------------------------------------------------------------------------
+
+async function main() {
+  const argv = process.argv.slice(2);
+  let runs = 1;
+  const names = [];
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--list') { for (const k of Object.keys(SCENARIOS)) { console.log(k.padEnd(20) + SCENARIOS[k].desc); } return 0; }
+    else if (argv[i] === '--runs') { runs = +argv[++i]; }
+    else { names.push(argv[i]); }
+  }
+  const todo = names.length ? names : Object.keys(SCENARIOS);
+  for (const n of todo) { if (!SCENARIOS[n]) { console.error('unknown scenario ' + n + ' (--list)'); return 2; } }
+  for (const f of [DOOM1, FREEDOOM1]) { if (!fs.existsSync(f)) { throw new Error(f + ' not found: run scripts/fetch-test-data.sh'); } }
+  if (!fs.existsSync(path.join(L.BUILD, 'doomlegacy.wasm'))) { throw new Error(L.BUILD + '/doomlegacy.wasm not found: run scripts/build-wasm.sh'); }
+  const t0 = now();
+  try {
+    for (const n of todo) {
+      for (let r = 1; r <= runs; r++) {
+        const s0 = now();
+        console.log(`== ${n} run ${r}: ${SCENARIOS[n].desc}`);
+        try { await SCENARIOS[n].run(r); } finally { await killAll(); }
+        console.log(`  (${n} run ${r} took ${Math.round((now() - s0) / 1000)} s)`);
+      }
+    }
+  } finally { await killAll(); }
+  console.log(`total ${Math.round((now() - t0) / 1000)} s`);
+  return L.summary('lobby');
+}
+
+main().then((c) => process.exit(c), (e) => { console.error(e && e.stack || e); killAll().then(() => process.exit(1)); });

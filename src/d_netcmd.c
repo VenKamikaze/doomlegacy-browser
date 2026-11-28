@@ -278,6 +278,7 @@ void D_Register_ClientCommands(void)
     COM_AddCommand("map", Command_Map_f, CC_command);
     COM_AddCommand("restartlevel", Command_Restart_f, CC_command);
     COM_AddCommand("exitgame", Command_ExitGame_f, CC_command);
+    COM_AddCommand("disconnect", Command_ExitGame_f, CC_command);  // the same: leave the network game (brief 05)
     COM_AddCommand("exitlevel", Command_ExitLevel_f, CC_command);
 
     COM_AddCommand("addfile", Command_Addfile, CC_command);

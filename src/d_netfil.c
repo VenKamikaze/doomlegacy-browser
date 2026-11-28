@@ -169,6 +169,7 @@ typedef struct {
 
 // Client receiver structure
 byte netfile_download = 0;  // tested by users
+char net_end_notice[256] = "";  // why a join ended on the files (CL_CheckFiles, Send_RequestFile): the page's line
 byte cl_num_fileneed = 0;
 static fileneed_t cl_fileneed[MAX_WADFILES];
 
@@ -364,7 +365,11 @@ reqfile_e  Send_RequestFile(void)
     fileneed_t * fnp;
 
     if( M_CheckParm("-nodownload")
-      || (cv_download_files.EV == 0) )  // download not allowed
+      || (cv_download_files.EV == 0)    // download not allowed
+#ifdef __EMSCRIPTEN__
+      || 1   // a browser never takes game files from another player (brief 05)
+#endif
+      )
     {
         int j;
         int len;
@@ -413,10 +418,20 @@ reqfile_e  Send_RequestFile(void)
             return RFR_success;    // All files are satisfied
 
         // This error message needs to be with s[].
+#ifdef __EMSCRIPTEN__
+        I_SoftError("To play with this server you should have these files:\n"
+                    "%s\n"
+                    "A browser never downloads game files from another player.\n",
+                     s );
+        snprintf( net_end_notice, sizeof(net_end_notice),
+                  "Different game data: the host has game files this browser does not have, or other versions of them. "
+                  "Game files are never sent between players: both need the same ones." );
+#else
         I_SoftError("To play with this server you should have these files:\n"
                     "%s\n"
                     "Remove -nodownload if you want to get them from the server!\n",
                      s );
+#endif
         return RFR_nodownload;
     }
 
@@ -524,6 +539,11 @@ checkfiles_e  CL_CheckFiles(void)
                           "since it uses %s\n"
                           "You are using %s\n",
                           cl_fileneed[0].filename, wadfilename));
+        // The page's line, and the log (brief 05)
+        snprintf( net_end_notice, sizeof(net_end_notice),
+                  "Different game data: the host plays %.50s and you have %.50s. Both players need the same game file.",
+                  cl_fileneed[0].filename, wadfilename );
+        GenPrintf( EMSG_warn, "%s\n", net_end_notice );
         return CFR_iwad_error;
     }
     cl_fileneed[0].status=FS_OPEN;

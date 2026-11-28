@@ -40,6 +40,7 @@
 #include "command.h"
 #include "doomstat.h"
 #include "i_web.h"
+#include "m_menu.h"
 
 #ifndef USE_VNET
 
@@ -68,6 +69,7 @@ void I_Init_VNet_Network(void)
 }
 
 void I_VNet_Set_Packet_Length(void) {}
+void I_VNet_Announce_Room(void) {}
 void I_VNet_Poll(void) {}
 ivn_state_t I_VNet_State(void) { return IVN_OFF; }
 const char * I_VNet_Room_Code(void) { return ""; }
@@ -77,6 +79,12 @@ const char * I_VNet_Error_Text(void) { return ""; }
 int  I_VNet_Error_Code(void) { return 0; }
 const char * I_VNet_Transport(void) { return ""; }
 int  I_VNet_Relay_Rtt_Ms(void) { return -1; }
+boolean I_VNet_Join_Room(const char * code, char * err, size_t err_size)
+{
+    (void) code;
+    if( err && err_size )  snprintf(err, err_size, "this build has no vnet support");
+    return false;
+}
 
 #else // USE_VNET
 
@@ -105,6 +113,7 @@ static char      relay_name[160];        // -relay as given
 static char      relay_numeric[160];     // natively "ip:port", resolved once; in the browser the URL (as long as relay_name)
 static char      room_request[16];       // room to join; "" creates one
 static boolean   args_done = false;
+static boolean   announce_room = false;  // say the room code in a box when the room is entered (I_VNet_Announce_Room)
 static uint16_t  client_port = 0;        // -clientport; 0: the server port
 
 static vnet *    ctx = NULL;
@@ -425,6 +434,26 @@ boolean I_VNet_Configure(const char * relay, const char * room, char * err, size
 #endif
 }
 
+// Brief 05: "connect CODE" (the console, the menu) in a running game.  The relay is the one -relay gave (or the
+// page's); the room is the code.  Returns false with the reason in err when there is no relay or the code is not
+// one (six letters and digits, any case).
+boolean I_VNet_Join_Room(const char * code, char * err, size_t err_size)
+{
+    if( ! selected )
+    {
+        if( err && err_size )
+            snprintf(err, err_size, "no relay: online games need a relay (-relay HOST:PORT; in a browser, the \"relay\" entry of config.js)");
+        return false;
+    }
+    if( ! code || ! valid_room_code(code) )
+    {
+        if( err && err_size )
+            snprintf(err, err_size, "'%.20s' is not a room code (six letters and digits, such as ABC234)", code? code : "");
+        return false;
+    }
+    return I_VNet_Configure(relay_name, code, err, err_size);
+}
+
 // ---------------------------------------------------------------------------
 // The context.
 
@@ -535,6 +564,7 @@ static void vn_close(void)
         vn_discard_context();
     }
     vn_reset_nodes();
+    announce_room = false;
     room_code[0] = '\0';
     self_text[0] = '\0';
     transport[0] = '\0';
@@ -660,6 +690,19 @@ static void vn_became_ready(const vnet_status_info * st)
         vn_say("vnet: joined room %s (you are %s; the room takes %d players)", room_code, self_text, max_members);
     else
         vn_say("vnet: room code %s (you are %s; the room takes %d players)", room_code, self_text, max_members);
+    if( announce_room )
+    {
+        announce_room = false;
+        if( ! joining )
+            M_SimpleMessage(va("Your room code is\n%s\n\nFriends join with this code%s.",
+                               room_code,
+#ifdef __EMSCRIPTEN__
+                               " or with the link on the page"
+#else
+                               " (connect CODE, with the same relay)"
+#endif
+                               ));
+    }
     // Which transport vnet chose (relay-udp natively; relay-wt or relay-ws in the browser): the tests read it.
     vn_say("vnet: transport %s", transport);
     {
@@ -702,6 +745,13 @@ void I_VNet_Poll(void)
     }
     if( s == VNET_STATUS_READY && state == IVN_CONNECTING )
         vn_became_ready(&st);
+    if( state == IVN_READY )
+    {
+        // the room panel of the page (brief 05): the code, who is in
+        int most = max_members;
+        if( cv_maxplayers.value < most )  most = cv_maxplayers.value;
+        I_Web_NetRoom(room_code, joining, most);
+    }
 
     if( state == IVN_READY && joining && ! host_heard
         && (vnet_time(ctx) - open_time) > HOST_ANSWER_LIMIT_MS )
@@ -1096,6 +1146,11 @@ void I_Init_VNet_Network(void)
         COM_BufAddText("connect \"room-host\"\n");
     else if( ! netgame )
         vn_say("vnet: relay %s selected; use -server, -dedicated or -connect CODE to play", relay_name);
+}
+
+void I_VNet_Announce_Room(void)
+{
+    announce_room = selected;
 }
 
 // Called by D_Startup_NetGame once the packet length defaults are set.

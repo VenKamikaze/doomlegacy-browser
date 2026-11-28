@@ -666,6 +666,7 @@ boolean Game_Playing( void );
 // Broadcasts special packets to other players
 // to notify of game exit.
 void    D_Quit_NetGame (void);
+boolean D_No_Relay_Here( void );  // a browser page with no relay offers no network game: says so, true (brief 05)
 void    D_Quit_NetGame_Closed (void);
 
 // Wait Player interface.

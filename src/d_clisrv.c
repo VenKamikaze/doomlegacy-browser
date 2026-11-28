@@ -170,6 +170,7 @@
   // NUMINVENTORYSLOTS, NUMAMMO
 #include "test_dump.h"
 #include "i_web.h"
+#include "i_vnet.h"
 
 
 //
@@ -3285,6 +3286,7 @@ static void CL_ConnectToServer( void )
          goto reset_to_title_exit;  // connection closed by cancel or timeout
 
     network_state = NETS_connecting;
+    net_end_notice[0] = '\0';
    
     cl_mode = CLM_searching;
     D_WaitPlayer_Setup();
@@ -3548,6 +3550,12 @@ quit_ret:
 reset_to_title_exit:
     CL_Reset();
     D_StartTitle();
+    if( net_end_notice[0] )
+    {
+        // after the reset, which clears the page's line (brief 05)
+        I_Web_NetStatus( NETSTAT_ENDED, net_end_notice );
+        net_end_notice[0] = '\0';
+    }
     return;
 }
 
@@ -3555,12 +3563,30 @@ reset_to_title_exit:
 // By User, future Client.
 void Command_connect(void)
 {
+    const char * address;
+
     if( COM_Argc()<2 )
     {
         CONS_Printf ("connect <serveraddress> : connect to a server\n"
                      "connect ANY : connect to the first lan server found\n"
-                     "connect SELF: connect to self server\n");
+                     "connect SELF: connect to self server\n"
+                     "connect <room code> : join a room on the relay (when started with -relay)\n");
         return;
+    }
+    address = COM_Argv(1);
+    if( D_No_Relay_Here() )  return;
+    if( I_VNet_Requested() && ! netgame
+        && strcasecmp(address,"self")!=0 && strcasecmp(address,"node")!=0 && strcasecmp(address,"room-host")!=0 )
+    {
+        // With a relay the server is a room: the address is its code (brief 05).
+        char  err[240];
+        if( ! I_VNet_Join_Room( address, err, sizeof(err) ) )
+        {
+            CONS_Printf( "\2%s\n", err );
+            I_Web_NetStatus( NETSTAT_ENDED, err );
+            return;
+        }
+        address = "room-host";
     }
     server = false;
     quit_netgame_status = 0;
@@ -3595,7 +3621,7 @@ void Command_connect(void)
             multiplayer = true;
             network_state = NETS_open;
 
-            if( strcasecmp(COM_Argv(1),"any")==0 )
+            if( strcasecmp(address,"any")==0 )
             {
                 // Connect to first lan server found.
                 cl_servernode = BROADCAST_NODE;
@@ -3604,7 +3630,7 @@ void Command_connect(void)
             if( I_NetMakeNode )
             {
                 // Connect to server at IP addr.
-                cl_servernode = I_NetMakeNode(COM_Argv(1));
+                cl_servernode = I_NetMakeNode((char *) address);
                 if( cl_servernode >= MAXNETNODES )
                 {
                     // Error from I_NetMakeNode()
@@ -3628,6 +3654,56 @@ close_connection:
     return;
 }
 
+
+// A browser page without a relay (config.js) offers no network game: say so and return true.  Natively, and in a
+// page with a relay, false.  Called by the commands and menus that start one (brief 05).
+boolean D_No_Relay_Here( void )
+{
+#ifdef __EMSCRIPTEN__
+    if( ! I_VNet_Requested() )
+    {
+        const char * msg = "This page offers no online games: no relay is set up for it (the \"relay\" entry of config.js).";
+        CONS_Printf( "\2%s\n", msg );
+        I_Web_NetStatus( NETSTAT_ENDED, msg );
+        return true;
+    }
+#endif
+    return false;
+}
+
+// "host [coop|deathmatch|altdeath] [skill 1-5] [map]": start a network game here and wait for the others, who
+// join with its room code.  The same as the Create Server menu, with the words in any order; it does not wait for
+// players (more join the game in progress, D2).  Brief 05.
+void Command_host( void )
+{
+    int  i, dm = 0, skill = 3;
+    const char * mapname = (gamemode == doom2_commercial) ? "map01" : "e1m1";
+
+    if( D_No_Relay_Here() )  return;
+    if( netgame || Game_Playing() )
+    {
+        CONS_Printf( "\2You are in a game: leave it first (exitgame).\n" );
+        return;
+    }
+    for( i=1; i<COM_Argc(); i++ )
+    {
+        const char * a = COM_Argv(i);
+        if( strcasecmp(a,"coop")==0 || strcasecmp(a,"cooperative")==0 )  dm = 0;
+        else if( strcasecmp(a,"deathmatch")==0 || strcasecmp(a,"dm")==0 )  dm = 1;
+        else if( strcasecmp(a,"altdeath")==0 || strcasecmp(a,"altdm")==0 )  dm = 2;
+        else if( a[0] >= '1' && a[0] <= '5' && a[1] == '\0' )  skill = a[0] - '0';
+        else mapname = a;
+    }
+    // As the Create Server menu (M_StartServer), but with nobody to wait for.
+    server = true;
+    netgame = true;
+    multiplayer = true;
+    CV_SetValue( &cv_wait_players, 1 );
+    D_WaitPlayer_Setup();
+    I_VNet_Announce_Room();
+    COM_BufAddText( va("stopdemo;splitscreen 0;deathmatch %d\n", dm) );
+    COM_BufAddText( va("map \"%s\" -skill %d -monsters %d\n", mapname, skill, (dm == 0) ? 1 : 0) );
+}
 
 // Called by Kick cmd.
 static void CL_RemovePlayer( byte playernum )
@@ -3878,6 +3954,7 @@ void D_Init_ClientServer (void)
     COM_AddCommand("playerinfo",Command_PlayerInfo, CC_info);
     COM_AddCommand("kick",Command_Kick, CC_net);
     COM_AddCommand("connect",Command_connect, CC_net);
+    COM_AddCommand("host",Command_host, CC_net);
 
     Register_NetXCmd(XD_KICK, Got_NetXCmd_KickCmd);
     Register_NetXCmd(XD_ADDPLAYER, Got_NetXCmd_AddPlayer);
