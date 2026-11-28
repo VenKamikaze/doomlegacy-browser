@@ -26,9 +26,11 @@
 //
 //   relay       The vnet relay, as its WebSocket URL: ws://HOST:PORT/vnet, or wss://HOST/vnet behind TLS
 //               (the page then also tries WebTransport at https://HOST/vnet and falls back to the
-//               WebSocket). '' (the default) offers no network game: the page passes no relay and the
-//               game refuses -relay with a message. A page address cannot change it: only a test page
-//               (?test=1) takes ?relay=, so that a crafted link cannot send visitors to another relay.
+//               WebSocket). The scheme must be in lower case, and the URL at most 159 characters. '' (the default)
+//               offers no network game: the page passes no relay and the game refuses -relay with a message.
+//               When this names a relay, the page address cannot change it, not even with ?test=1 (relay=,
+//               relay_wt= and relay_cert= are ignored): any page accepts ?test=1, and a crafted link must not send
+//               visitors to another relay. Only a page whose config.js names none takes relay= (with ?test=1).
 //               doco/browser/data-hosting.md says what the relay needs.
 //
 // ?iwad=<url> in the page address overrides url (name, size and sha256 are then not used: the file

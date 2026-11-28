@@ -449,6 +449,7 @@ async function checkFailure(label, m, t0, bound, textRe) {
   const secs = await waitFailed(m, t0, bound);
   const n = await pageNet(m);
   check(secs >= 0 && secs <= bound, `${label}: the page shows the failure within ${bound} s (${secs >= 0 ? secs.toFixed(1) + ' s' : 'never'})`, n && n.text);
+  if (!(n && textRe.test(n.bar))) { console.log('  (' + label + ': the game printed: ' + m.text().split('\n').slice(-12).join(' | ').slice(-900) + ')'); }
   check(!!n && n.kind === 3 && n.shown && textRe.test(n.bar), `${label}: the bar under the picture says why ("${(n && n.bar || '').replace(/\n/g, ' ').slice(0, 110)}")`, `expected ${textRe}`);
   check(!!n && !/Creating a room|Joining a room/.test(n.bar), `${label}: no stale "connecting" state`);
   check((await m.state()) === 'running', `${label}: the game is still running (at the title screen), not stuck on a dead page`, await m.state());
@@ -544,6 +545,28 @@ async function errorsScenario() {
     await a.kill(); await relay.stop();
   }
 
+  console.log('== errors: the server refuses the connection (sv_maxplayers 1)');
+  {
+    const relay = await startRelay(e.origin);
+    const host = await startBrowser('err-refuse-host', { relay, transport: 'ws', args: ['-server', '1', '-warp', '1', '1', '-testcmd', '5', 'sv_maxplayers 1'] });
+    const code = await waitFor(() => roomCode(host), 60000);
+    await waitFor(async () => (await host.dumpTics()) > 3 * TICRATE, 60000);
+    const j = await startBrowser('err-refuse-join', { relay, transport: 'ws', args: ['-connect', code] });
+    await checkFailure('server refuses', j, now(), 15, /Server \d+ refuses connection: .*Maximum players/);
+    await j.kill(); await host.kill(); await relay.stop();
+  }
+
+  console.log('== errors: vnet cannot make its context (an impairment spec vnet_create refuses: burst without blen); the game must not go on alone');
+  {
+    const relay = await startRelay(e.origin);
+    const m = await startBrowser('err-create-host', { relay, transport: 'ws', args: ['-server', '1', '-warp', '1', '1'], impair: 'burst=5' });
+    await checkFailure('vnet_create fails (a server)', m, now(), 10, /cannot start the vnet context/);
+    await m.kill();
+    const j = await startBrowser('err-create-join', { relay, transport: 'ws', args: ['-connect', 'ZZZZZZ'], impair: 'burst=5' });
+    await checkFailure('vnet_create fails (a joiner)', j, now(), 10, /cannot start the vnet context/);
+    await j.kill(); await relay.stop();
+  }
+
   console.log('== errors: -relay is not a valid URL (the game refuses it; the page shows the message)');
   const bad = [
     ['ws://', /-relay ws:\/\/: it has no host name/],
@@ -552,7 +575,14 @@ async function errorsScenario() {
     ['ws://127.0.0.1:99999/vnet', /the port is not a number from 1 to 65535/],
     ['ws://127.0.0.1:8080', /it has no path/],
     ['ws://a b/vnet', /space or a control character/],
+    ['WS://127.0.0.1:8080/vnet', /does not start with ws:\/\/ or wss:\/\/ \(in lower case\)/],
+    ['Wss://example.org/vnet', /does not start with ws:\/\/ or wss:\/\/ \(in lower case\)/],
+    ['ws://a@b/x', /the host name has a character that is not a letter, digit/],
+    ['ws://a_b/x', /the host name has a character that is not a letter, digit/],
+    ['ws://[zz]/x', /an address in \[ \] has only hex digits/],
+    ['ws://[::1/x', /an address in \[ \] is not closed/],
     ['ws://' + 'h'.repeat(200) + '/vnet', /characters long \(at most 159\)/],
+    ['ws://127.0.0.1:1/' + 'v'.repeat(143), /it is 160 characters long \(at most 159\)/],
   ];
   for (const [value, re] of bad) {
     const m = await startBrowser('err-badurl', { relay: dead, transport: 'ws', args: ['-server', '1'], query: { relay: value, relayraw: '1' } });
@@ -603,10 +633,12 @@ async function knobsScenario() {
 
   console.log('== knobs: a page whose config.js names a relay offers it; the address bar cannot change it');
   {
+    // a page of its own origin (the relay allows one origin), with a config.js that names a second relay
     const cfg = path.join(tmpRoot, 'config-relay.js');
-    fs.writeFileSync(cfg, fs.readFileSync(path.join(L.BUILD, 'config.js'), 'utf8').replace("relay: ''", "relay: '" + relay.ws + "'"));
     const server2 = await serve(L.BUILD, { '/config.js': cfg }, 0);
     const base2 = `http://127.0.0.1:${server2.address().port}/index.html`;
+    const relayC = await startRelay(`127.0.0.1:${server2.address().port}`);
+    fs.writeFileSync(cfg, fs.readFileSync(path.join(L.BUILD, 'config.js'), 'utf8').replace("relay: ''", "relay: '" + relayC.ws + "'"));
     const ctx = await e.browser.newContext({ viewport: { width: 800, height: 600 } });
     const page = await ctx.newPage();
     const lines = [];
@@ -616,12 +648,57 @@ async function knobsScenario() {
     await page.click('#start');
     await sleep(5000);
     const r = await page.evaluate(() => ({ state: window.dlState, relay: window.Module.ENV.DL_RELAY, wt: window.Module.ENV.DL_RELAY_WT }));
-    check(r.relay === relay.ws, `the game was given config.js's relay (not the address bar's): ${r.relay}`);
+    check(r.relay === relayC.ws, `the game was given config.js's relay (not the address bar's): ${r.relay}`);
     check(r.wt === undefined, 'the address bar\'s WebTransport address was not passed on');
     check(/vnet: relay .* selected; use -server/.test(lines.join('\n')), 'the game took -relay and waits for -server or -connect (no game started)');
     check(r.state === 'running', 'the game runs single player');
+    // the same page with ?test=1: the address bar's relay, WebTransport address and certificate are ignored (any deployed page
+    // accepts ?test=1), impair= and args= still act, and the game hosts a room on config.js's relay
+    const lines2 = [];
+    const page2 = await ctx.newPage();
+    page2.on('console', (msg) => lines2.push(msg.text()));
+    await page2.goto(base2 + '?' + new URLSearchParams({ test: '1', relay: 'ws://127.0.0.1:2/vnet', relay_wt: 'https://127.0.0.1:2/vnet', relay_cert: 'a'.repeat(64),
+      impair: 'lat=5,seed=3', args: JSON.stringify(['-nosound', '-server', '1', '-warp', '1', '1']), raw: '1', iwad: '/freedoom1.wad', persist: '0', home: '/work', audio: 'dummy' }));
+    await L.waitState(page2, ['ready', 'nodata', 'error'], 60000);
+    await page2.click('#start');
+    const hosted = await waitFor(() => /vnet: room code [A-Z2-9]{6}/.test(lines2.join('\n')), 30000);
+    const r2 = await page2.evaluate(() => ({ relay: window.Module.ENV.DL_RELAY, wt: window.Module.ENV.DL_RELAY_WT, cert: window.Module.ENV.DL_RELAY_CERT, imp: window.Module.ENV.VNET_IMPAIR }));
+    check(r2.relay === relayC.ws && r2.wt === undefined && r2.cert === undefined, 'config relay + ?test=1&relay=other: the game got config.js\'s relay and none of the address bar\'s relay, WebTransport address or certificate', JSON.stringify(r2));
+    check(r2.imp === 'lat=5,seed=3', 'impair= still acts on a test page whose config.js names a relay');
+    check(!!hosted && /vnet: transport relay-ws/.test(lines2.join('\n')), 'and the game hosted a room on config.js\'s relay (WebSocket: the ignored relay_wt was not tried)');
+    check(/Ignored relay=/.test(lines2.join('\n')), 'the console says the address bar\'s relay was ignored');
     await ctx.close();
-    await new Promise((r2) => server2.close(r2));
+    await new Promise((r2s) => server2.close(r2s));
+    await relayC.stop();
+    // a config.js relay that is too long: a note, and no network game, also when the address names a good relay
+    const cfg3 = path.join(tmpRoot, 'config-long.js');
+    const longCfg = 'ws://127.0.0.1:1/' + 'v'.repeat(143);
+    fs.writeFileSync(cfg3, fs.readFileSync(path.join(L.BUILD, 'config.js'), 'utf8').replace("relay: ''", "relay: '" + longCfg + "'"));
+    const server3 = await serve(L.BUILD, { '/config.js': cfg3 }, 0);
+    const ctx3 = await e.browser.newContext({ viewport: { width: 800, height: 600 } });
+    const page3 = await ctx3.newPage();
+    await page3.goto(`http://127.0.0.1:${server3.address().port}/index.html?` + new URLSearchParams({ test: '1', relay: relay.ws, persist: '0', home: '/work' }));
+    await L.waitState(page3, ['ready', 'nodata', 'error'], 60000);
+    const n3 = await page3.evaluate(() => document.getElementById('notes').textContent);
+    check(/relay is 160 characters long \(at most 159\): no network game is offered/.test(n3), 'a config.js relay of 160 characters: the page says it is too long', n3);
+    await page3.click('#start');
+    await sleep(2500);
+    check(await page3.evaluate(() => window.Module.ENV.DL_RELAY === undefined), 'and offers no network game, even when the address names a good relay');
+    await ctx3.close();
+    await new Promise((r3) => server3.close(r3));
+  }
+
+  console.log('== knobs: a relay URL of 159 characters (the limit) hosts a room');
+  {
+    // the path padded with dot segments, which the browser removes before it asks the relay
+    const head = relay.ws.replace(/\/vnet$/, '');
+    const need = 159 - (head.length + '/vnet'.length);
+    const url = head + (need % 2 ? '/..' : '') + '/.'.repeat(Math.floor((need - (need % 2 ? 3 : 0)) / 2)) + '/vnet';
+    check(url.length === 159, `the test URL is 159 characters long (${url.length})`);
+    const m = await startBrowser('knob-long', { relay: Object.assign({}, relay, { ws: url }), transport: 'ws', args: ['-server', '1', '-warp', '1', '1'] });
+    const ok = await waitFor(() => /vnet: room code [A-Z2-9]{6}/.test(m.text()), 30000);
+    check(!!ok && /vnet: transport relay-ws/.test(m.text()), 'a 159-character relay URL created a room (it was not cut)', m.text().split('\n').filter((l) => /vnet:/.test(l)).join(' | '));
+    await m.kill();
   }
 
   console.log('== knobs: with ?test=1 they act, and a bad value is refused with a message');
@@ -639,7 +716,10 @@ async function knobsScenario() {
       ['impair', 'loss=3;drop table', /impair= is not valid/],
       ['impair', 'loss=' + '1'.repeat(130), /impair= is 135 characters long \(at most 120\)/],
       ['relay', 'ws://', /relay= is not valid/],
-      ['relay', 'ws://127.0.0.1:1/vnet' + 'x'.repeat(200), /relay= is 221 characters long \(at most 150\)/],
+      ['relay', 'WS://127.0.0.1:1/vnet', /relay= is not valid.*lower case/],
+      ['relay', 'ws://127.0.0.1:1/' + 'v'.repeat(143), /relay= is 160 characters long \(at most 159\)/],
+      ['relay_wt', 'HTTPS://127.0.0.1:1/vnet', /relay_wt= is not valid.*lower case/],
+      ['relay', 'ws://127.0.0.1:1/vnet' + 'x'.repeat(200), /relay= is 221 characters long \(at most 159\)/],
     ];
     for (const [k, v, re] of cases) {
       const ctx = await e.browser.newContext();
@@ -655,6 +735,7 @@ async function knobsScenario() {
     // the game's own checks (the page's passed on as they are: relayraw)
     const gcases = [
       ['relay_wt', 'http://127.0.0.1:1/vnet', /the WebTransport address must be https/],
+      ['relay_wt', 'HTTPS://127.0.0.1:1/vnet', /the WebTransport address must be https.*lower case/],
       ['relay_cert', 'abcd', /the relay certificate hash must be 64 hex digits, it is 4 characters/],
       ['impair', 'loss=3;drop', /the impairment spec "loss=3;drop" is not valid/],
     ];
@@ -708,6 +789,8 @@ async function spinScenario() {
   const secs = (now() - t0) / 1000;
   check(!!left && secs <= 3, `Escape ends the connect loop: the game left the room ${secs.toFixed(1)} s later`);
   check((await j.state()) === 'running' && (await growing(j)), 'and goes on at the title screen');
+  const nb = await pageNet(j);
+  check(!!nb && nb.kind === 3 && /synchronization aborted/.test(nb.bar), 'and the bar under the picture says "Network game synchronization aborted"', nb && nb.bar);
   process.kill(host.child.pid, 'SIGCONT');
   await j.kill(); await host.kill(); await relay.stop();
 

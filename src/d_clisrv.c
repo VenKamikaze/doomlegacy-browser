@@ -3540,7 +3540,10 @@ reset_to_searching:
 
 quit_ret:
     M_SimpleMessage ("Network game synchronization aborted.\n\nPress ESC\n");
-    goto reset_to_title_exit;
+    CL_Reset();
+    D_StartTitle();
+    I_Web_NetStatus( NETSTAT_ENDED, "Network game synchronization aborted" );  // after the reset, which clears the page's line
+    return;
 
 reset_to_title_exit:
     CL_Reset();
@@ -3820,6 +3823,7 @@ void Got_NetXCmd_KickCmd(xcmd_t * xc)
         CL_Reset();
         D_StartTitle();
         M_SimpleMessage("You have been kicked by the server\n\nPress ESC\n");
+        I_Web_NetStatus( NETSTAT_ENDED, "You have been kicked by the server" );
     }
     else
     {
@@ -4864,12 +4868,18 @@ static void server_refuse_handler( byte nnode )
 {
     if( cl_mode == CLM_wait_join_response )
     {
+#ifdef __EMSCRIPTEN__
+        char  notice[160];
+        // (the page's line is made now: CL_Reset reuses netbuffer)
+        snprintf( notice, sizeof(notice), "Server %i refuses connection: %s", nnode, netbuffer->u.stringpak.str );
+#endif
         GenPrintf( EMSG_warn, "Server %i refuses connection: %s\n", nnode, netbuffer->u.stringpak.str );
         M_SimpleMessage(va("Server %i refuses connection\n\nReason :\n%s",
                            nnode,
                            netbuffer->u.stringpak.str));
         CL_Reset();
         D_StartTitle();
+        I_Web_NetStatus( NETSTAT_ENDED, notice );
     }
 }
 

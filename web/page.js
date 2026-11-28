@@ -62,15 +62,23 @@
   var NOLOCK = TEST && params.get('nolock') === '1';
 
   // ---- The relay (brief 04) ---------------------------------------------------------------------------
-  // The relay is config.js's (DL_CONFIG.relay); a test page (?test=1) can take another from the address bar, with
-  // the knobs for a development relay. Nothing in the address bar has any effect without ?test=1.
-  var RELAY_RE = /^wss?:\/\/(\[[0-9a-f:.]+\]|[a-z0-9.-]+)(:[0-9]{1,5})?\/[\x21-\x7e]*$/i;
-  var NET = { relay: '', relayWt: '', relayCert: '', impair: '', error: '', note: '' };
+  // The relay is config.js's (DL_CONFIG.relay). When config.js names none, a test page (?test=1) can take one from the
+  // address bar, with the knobs for a development relay. When config.js names one, the address bar cannot change the relay
+  // or its WebTransport address and certificate (relay=, relay_wt=, relay_cert= are ignored, with a note in the console):
+  // any deployed page accepts ?test=1, and a crafted link must not send visitors to another relay. impair= and args=
+  // stay test hooks. Nothing in the address bar has any effect without ?test=1.
+  // The scheme is lower case only: vnet compares it case-sensitively. MAX_RELAY is the game's limit too (src/i_vnet.c).
+  var MAX_RELAY = 159;
+  var RELAY_RE = /^wss?:\/\/(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9.-]+)(:[0-9]{1,5})?\/[\x21-\x7e]*$/;
+  var NET = { relay: '', relayWt: '', relayCert: '', impair: '', error: '', note: '', locked: false };
   (function () {
     var cfg = window.DL_CONFIG && window.DL_CONFIG.relay;
     if (cfg) {
-      if (typeof cfg === 'string' && cfg.length <= 150 && RELAY_RE.test(cfg)) { NET.relay = cfg; }
-      else { NET.note = 'config.js: relay is not a ws:// or wss:// URL (ws://HOST:PORT/vnet): no network game is offered.'; }
+      NET.locked = true;
+      if (typeof cfg !== 'string') { NET.note = 'config.js: relay must be a string, ws://HOST:PORT/vnet: no network game is offered.'; }
+      else if (cfg.length > MAX_RELAY) { NET.note = 'config.js: relay is ' + cfg.length + ' characters long (at most ' + MAX_RELAY + '): no network game is offered.'; }
+      else if (!RELAY_RE.test(cfg)) { NET.note = 'config.js: relay is not a ws:// or wss:// URL in lower case (ws://HOST:PORT/vnet): no network game is offered.'; }
+      else { NET.relay = cfg; }
     }
     if (!(params.get('test') === '1')) { return; }
     // relayraw=1 (a test of the game's own checks): the values go to the game as they are
@@ -78,15 +86,16 @@
     function knob(name, max, re, what) {
       var v = params.get(name);
       if (v === null || v === '') { return ''; }
+      if (NET.locked && name !== 'impair') { console.warn('Ignored ' + name + '= in the address: config.js names a relay, and only it is used.'); return ''; }
       if (raw) { return v; }
       if (v.length > max) { NET.error = NET.error || (name + '= is ' + v.length + ' characters long (at most ' + max + '): ' + what); return ''; }
       if (!re.test(v)) { NET.error = NET.error || (name + '= is not valid: ' + what); return ''; }
       return v;
     }
-    var r = knob('relay', 150, RELAY_RE, 'give the relay as ws://HOST:PORT/vnet or wss://HOST/vnet');
+    var r = knob('relay', MAX_RELAY, RELAY_RE, 'give the relay as ws://HOST:PORT/vnet or wss://HOST/vnet, the scheme in lower case');
     if (r) { NET.relay = r; }
-    NET.relayWt = knob('relay_wt', 190, /^https:\/\/[\x21-\x7e]+$/i, 'give the WebTransport address as https://HOST:PORT/vnet');
-    NET.relayCert = knob('relay_cert', 64, /^[0-9a-f]{64}$/i, 'give the certificate hash as 64 hex digits');
+    NET.relayWt = knob('relay_wt', 190, /^https:\/\/[\x21-\x7e]+$/, 'give the WebTransport address as https://HOST:PORT/vnet, the scheme in lower case');
+    NET.relayCert = knob('relay_cert', 64, /^[0-9a-fA-F]{64}$/, 'give the certificate hash as 64 hex digits');
     NET.impair = knob('impair', 120, /^[a-z]+=[0-9.]+(,[a-z]+=[0-9.]+)*$/, 'for example lat=30,jit=10,loss=3,dup=2,reorder=3,seed=7');
   })();
 

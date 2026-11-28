@@ -102,14 +102,13 @@ typedef struct {
 
 static boolean   selected = false;       // vnet is the driver
 static char      relay_name[160];        // -relay as given
-static char      relay_numeric[96];      // "ip:port", resolved once
+static char      relay_numeric[160];     // natively "ip:port", resolved once; in the browser the URL (as long as relay_name)
 static char      room_request[16];       // room to join; "" creates one
 static boolean   args_done = false;
 static uint16_t  client_port = 0;        // -clientport; 0: the server port
 
 static vnet *    ctx = NULL;
 static int       sock = -1;
-static uint16_t  my_port = 0;
 static ivn_state_t  state = IVN_OFF;
 static boolean   was_ready = false;      // reached READY at least once
 static boolean   joining = false;        // this context joins a room (a client)
@@ -216,16 +215,17 @@ static void copy_upper(char * dst, size_t size, const char * src)
 
 
 #ifdef __EMSCRIPTEN__
-// The browser's -relay: "ws://" or "wss://" (any case), a host (letters, digits, '.', '-', or a [v6] literal),
-// an optional ":PORT" (1 to 65535) and a path that starts with '/'; no spaces or control characters; and
-// short enough for relay_name.  The message says what is wrong.
+// The browser's -relay: "ws://" or "wss://" in lower case (vnet compares the scheme case-sensitively), a host
+// (letters, digits, '.' and '-', or an IPv6 address in [ ] of hex digits, ':' and '.'), an optional ":PORT"
+// (1 to 65535) and a path that starts with '/'; no spaces or control characters; at most 159 characters
+// (relay_name and relay_numeric hold 160; the page's limit is the same).  The message says what is wrong.
 static boolean valid_relay_url(const char * url, char * err, size_t err_size)
 {
     const char * p = url;
     const char * host;
-    size_t n, hostlen;
-    const char * syntax = "the relay's WebSocket URL, ws://HOST:PORT/vnet or wss://HOST/vnet";
+    const char * syntax = "the relay's WebSocket URL, ws://HOST:PORT/vnet or wss://HOST/vnet (the scheme in lower case)";
     char why[160];
+    size_t n, i;
 
     why[0] = '\0';
     n = strlen(url);
@@ -233,7 +233,6 @@ static boolean valid_relay_url(const char * url, char * err, size_t err_size)
         snprintf(why, sizeof(why), "it is %u characters long (at most %u)", (unsigned) n, (unsigned) sizeof(relay_name) - 1);
     else
     {
-        size_t i;
         for( i=0; i<n; i++ )
             if( (unsigned char) url[i] <= ' ' || (unsigned char) url[i] >= 127 )
             {
@@ -243,22 +242,42 @@ static boolean valid_relay_url(const char * url, char * err, size_t err_size)
     }
     if( ! why[0] )
     {
-        if( strncasecmp(p, "ws://", 5) == 0 )  p += 5;
-        else if( strncasecmp(p, "wss://", 6) == 0 )  p += 6;
-        else snprintf(why, sizeof(why), "it does not start with ws:// or wss://");
+        if( strncmp(p, "ws://", 5) == 0 )  p += 5;
+        else if( strncmp(p, "wss://", 6) == 0 )  p += 6;
+        else snprintf(why, sizeof(why), "it does not start with ws:// or wss:// (in lower case)");
     }
     if( ! why[0] )
     {
         host = p;
-        while( *p && *p != '/' && *p != ':' && *p != '[' )  p++;
         if( *host == '[' )
         {
             const char * close = strchr(host, ']');
             if( ! close )  snprintf(why, sizeof(why), "an address in [ ] is not closed");
-            else  p = close + 1;
+            else
+            {
+                for( p = host + 1; p < close; p++ )
+                    if( ! ( (*p >= '0' && *p <= '9') || (*p >= 'a' && *p <= 'f') || (*p >= 'A' && *p <= 'F') || *p == ':' || *p == '.' ) )
+                    {
+                        snprintf(why, sizeof(why), "an address in [ ] has only hex digits, ':' and '.'");
+                        break;
+                    }
+                if( close == host + 1 && ! why[0] )  snprintf(why, sizeof(why), "it has no host name");
+                p = close + 1;
+            }
         }
-        hostlen = (size_t) (p - host);
-        if( ! why[0] && hostlen == 0 )  snprintf(why, sizeof(why), "it has no host name");
+        else
+        {
+            while( *p && *p != '/' && *p != ':' )
+            {
+                if( ! ( (*p >= '0' && *p <= '9') || (*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || *p == '.' || *p == '-' ) )
+                {
+                    snprintf(why, sizeof(why), "the host name has a character that is not a letter, digit, '.' or '-'");
+                    break;
+                }
+                p++;
+            }
+            if( ! why[0] && p == host )  snprintf(why, sizeof(why), "it has no host name");
+        }
         if( ! why[0] && *p == ':' )
         {
             long port = 0;
@@ -274,7 +293,7 @@ static boolean valid_relay_url(const char * url, char * err, size_t err_size)
     if( why[0] )
     {
         if( err && err_size )
-            snprintf(err, err_size, "-relay %.100s: %s; the browser takes %s", url, why, syntax);
+            snprintf(err, err_size, "-relay %.100s%s: %s; the browser takes %s", url, n > 100? "..." : "", why, syntax);
         return false;
     }
     return true;
@@ -293,8 +312,8 @@ static void check_page_knobs(void)
 
     if( wt && wt[0] )
     {
-        if( strlen(wt) > 190 || strncasecmp(wt, "https://", 8) != 0 || wt[8] == '\0' )
-            vn_fatal_arg("the WebTransport address must be https://HOST:PORT/vnet (at most 190 characters)");
+        if( strlen(wt) > 190 || strncmp(wt, "https://", 8) != 0 || wt[8] == '\0' )
+            vn_fatal_arg("the WebTransport address must be https://HOST:PORT/vnet, the scheme in lower case (at most 190 characters)");
         for( i=0; wt[i]; i++ )
             if( (unsigned char) wt[i] <= ' ' || (unsigned char) wt[i] >= 127 )
                 vn_fatal_arg("the WebTransport address has a space or a control character");
@@ -493,7 +512,7 @@ static void vn_print_stats(void)
     vnet_get_stats(ctx, &s);
     printf("vnet: closed (%s, room %s): sent %llu datagrams (impairment lost %llu, duplicated %llu, reordered %llu; "
            "refused by the backend %llu), received %llu; largest datagram sent %u bytes (packet type %d)\n",
-           transport[0]? transport : "relay-udp", room_code[0]? room_code : "-",
+           transport[0]? transport : "none", room_code[0]? room_code : "-",
            (unsigned long long) s.tx_datagrams, (unsigned long long) s.impair_lost,
            (unsigned long long) s.impair_duplicated, (unsigned long long) s.impair_reordered,
            (unsigned long long) s.tx_dropped, (unsigned long long) s.rx_datagrams,
@@ -884,6 +903,28 @@ bad_address:
     return NE_fail;
 }
 
+// open_socket could not make a context.  Natively it says so and returns false, as it always did.  In the
+// browser (brief 04 fix round 1) the callers ignore the result, and the game would go on alone with no room and
+// nothing on the page: so the failure is final like any other (state FAILED, the page shows why) and ends the
+// network game at the next call into the driver, as a failure while opening does.
+static void open_failed(int code, const char * fmt, ...)
+{
+    char text[sizeof(error_text)];
+    va_list ap;
+
+    va_start(ap, fmt);
+    vsnprintf(text, sizeof(text), fmt, ap);
+    va_end(ap);
+    error_code = code;
+    snprintf(error_text, sizeof(error_text), "%s", text);
+    state = IVN_FAILED;
+    vn_say("vnet: %s", text);
+#ifdef __EMSCRIPTEN__
+    I_Web_NetStatus(NETSTAT_ENDED, text);
+    end_pending = true;
+#endif
+}
+
 // Function for I_NetOpenSocket().
 // Creates the vnet context: a server creates a room, a client joins the room
 // it was given.  Does not wait for the room: see I_VNet_Poll.
@@ -910,13 +951,13 @@ static boolean open_socket(void)
 
     if( ! relay_numeric[0] )
     {
-        vn_say("vnet: no relay selected");
+        open_failed(VNET_EINVAL, "no relay selected");
         return false;
     }
     joining = ! server;
     if( joining && ! room_request[0] )
     {
-        vn_say("vnet: no room to join: give -connect CODE");
+        open_failed(VNET_EINVAL, "no room to join: give -connect CODE");
         return false;
     }
 
@@ -942,24 +983,18 @@ static boolean open_socket(void)
     ctx = vnet_create(&cfg, &err);
     if( ! ctx )
     {
-        snprintf(error_text, sizeof(error_text), "%s", vnet_strerror(err));
-        error_code = err;
-        state = IVN_FAILED;
-        vn_say("vnet: cannot start the vnet context for relay %s: %s", relay_name, error_text);
+        open_failed(err, "cannot start the vnet context for relay %s: %s (check the relay and the impairment settings)", relay_name, vnet_strerror(err));
         return false;
     }
     port = joining? ( client_port? client_port : server_sock_port ) : server_sock_port;
     sock = vnet_open(ctx, port);
     if( sock < 0 )
     {
-        snprintf(error_text, sizeof(error_text), "cannot open port %d: %s", (int) port, vnet_strerror(sock));
-        error_code = sock;
+        int code = sock;
         vn_discard_context();
-        state = IVN_FAILED;
-        vn_say("vnet: %s", error_text);
+        open_failed(code, "cannot open port %d: %s", (int) port, vnet_strerror(code));
         return false;
     }
-    my_port = port;
 
     state = IVN_CONNECTING;
     I_Web_NetStatus(NETSTAT_CONNECTING, joining? "Joining a room on the relay..." : "Creating a room on the relay...");
@@ -991,7 +1026,7 @@ static boolean open_socket(void)
 
 void I_Init_VNet_Network(void)
 {
-    char err[200];
+    char err[400];
     const char * code = "";
     const char * relay = NULL;
     boolean want_connect;
