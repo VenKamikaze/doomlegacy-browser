@@ -20,8 +20,9 @@
 #   tests/net/test-hot-join.sh --slowtics MS COUNT   # the client sleeps MS ms in each of its first COUNT tics after it has loaded the
 #                                              # savegame (-testslowtics): a joiner that cannot keep up. E.g. 100 40: it is 60 tics behind
 #                                              # after 40 tics (more than BACKUPTICS = 32); it must end in step with the server
-#   tests/net/test-hot-join.sh --server-args "ARGS"   # more arguments for the server (split at spaces), e.g. "-testcmd 400 exitlevel"
+#   tests/net/test-hot-join.sh --server-args "ARGS"   # more arguments for the server (shell words), e.g. "-testcmd 400 exitlevel -testcmd 520 'map e1m2'"
 #   tests/net/test-hot-join.sh --client-args "ARGS"   # more arguments for the client, e.g. -testnodisplay (a machine that never draws)
+#   tests/net/test-hot-join.sh --expect-level-change  # the client's file must show the level end (no level in the records) and a level start after it
 #   tests/net/test-hot-join.sh --runs N        # N runs, seeds --seed .. --seed + N - 1; "k of N passed"; exit 1 unless all
 #                                              # passed. With --keep DIR each run keeps its files in DIR/run-SEED
 #
@@ -62,6 +63,7 @@ walk=()
 slow=()
 sargs=()
 cargs=()
+levelchange=0
 seed=1
 runs=1
 args=("$@")
@@ -77,8 +79,9 @@ while [ $# -gt 0 ]; do
         --play) play="${2:?}"; shift 2 ;;
         --walk) walk=(-testwalk ${2:?} ${3:?}); shift 3 ;;
         --lossy) lossy="${2:?}"; shift 2 ;;
-        --server-args) read -r -a sargs <<< "${2:?}"; shift 2 ;;
-        --client-args) read -r -a cargs <<< "${2:?}"; shift 2 ;;
+        --server-args) eval "sargs=(${2:?})"; shift 2 ;;
+        --client-args) eval "cargs=(${2:?})"; shift 2 ;;
+        --expect-level-change) levelchange=1; shift ;;
         --slowtics) slow=(-testslowtics ${2:?} ${3:?}); shift 3 ;;
         --seed) seed="${2:?}"; shift 2 ;;
         --runs) runs="${2:?}"; shift 2 ;;
@@ -226,6 +229,30 @@ if [ "${#bots[@]}" -gt 0 ]; then
         check "$who: the log says there were 2 bots in the game" \
             $(grep -q "TEST: bots in game: 2 " "$work/$who/out.txt" && echo 0 || echo 1)
     done
+fi
+if [ "$levelchange" = 1 ] && [ "$cn" -gt 0 ]; then
+    # a level change inside the compared tics: records with no level (the intermission), then a level again
+    lc="$(python3 -I - "$work/c/c.run" <<'PY'
+import struct, sys
+d = open(sys.argv[1], 'rb').read()
+r = [struct.unpack_from('<7I', d, i) for i in range(0, len(d), 28)]
+seen = left = back = 0
+nback = 0
+for x in r:
+    if x[4] != 0 and not left:
+        seen = 1
+    elif x[4] == 0 and seen and not left:
+        left = x[0]
+    elif x[4] != 0 and left:
+        if not back:
+            back = x[0]
+        nback += 1
+print(left, back, nback)
+PY
+)"
+    set -- $lc
+    echo "  level change: no level from tic $1, a level again from tic $2 ($3 records)"
+    check "the client's file has a level end and a new level start (a level change inside the run)" $([ "${1:-0}" -gt 0 ] && [ "${2:-0}" -gt 0 ] && [ "${3:-0}" -ge 100 ] && echo 0 || echo 1)
 fi
 if [ "${#slow[@]}" -gt 0 ]; then
     # the joiner really was slow (a test that did not slow it would pass as a join without)

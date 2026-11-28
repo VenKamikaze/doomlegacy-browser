@@ -10,6 +10,12 @@
 //            SDL_WINDOW_SHOWN, so I_FinishUpdate returns before I_Web_Frame; the only
 //            wait left is I_Web_PassEnd's, a 100 ms timer that Chrome throttles to 1 s
 //            or more (bugs.md L59).
+//   hidden   (brief 04b) a hidden tab in a network game: no animation frames, timers about once a
+//            second. The game is driven by the network instead: vnet's wake callback (I_Web_Wake)
+//            posts a message through a MessageChannel (not throttled), which ends the wait
+//            (web_wait_hidden) of the pass; the pass runs the tics that are due and draws nothing
+//            (D_DoomLoop). A 250 ms timer, which the browser stretches to a second, is for vnet's own
+//            deadlines. Only with a vnet context: a hidden single-player game still waits as above.
 //   fast     test only (the page's ?test=1&fast=1, Module.dlFast): a yield is a
 //            message to the page itself, and it happens only when 20 ms (default,
 //            Module.dlFastMs) have passed since the last one. The tests play
@@ -27,6 +33,7 @@
 #include "d_main.h"
 #include "g_input.h"
 #include "i_web.h"
+#include "i_vnet.h"
 #include <emscripten.h>
 #include <SDL.h>
 
@@ -82,6 +89,9 @@ void I_Web_Poll( void ) {}
 void I_Web_PassEnd( void ) {}
 void I_Web_Idle( void ) {}
 void I_Web_Sleep( unsigned int ms ) { SDL_Delay( ms ); }
+void I_Web_Wake( void * user ) { (void) user; }
+int  I_Web_Hidden_Net( void ) { return 0; }
+void I_Web_Hidden_Draw( void ) {}
 #else
 
 static int     web_fast;           // test pacing
@@ -134,8 +144,91 @@ EM_JS(void, dl_back, (void), {
   if (y && y.length) { y[y.length - 1][2] = performance.now(); }
 });
 
+// Hidden tabs (brief 04b). Module.dlHidden: the state of the wait, and counters for the tests:
+//   stat[0] wake calls from vnet, [1] wakes let through (the test knob Module.dlWakeEvery thins them),
+//   [2] hidden passes (waits), [3] of them entered with a wake already waiting, [4] frames drawn while hidden
+//   (I_FinishUpdate returned at once: the page was hidden), [5] waits ended by the timer.
+EM_JS(void, dl_hidden_init, (void), {
+  if (Module.dlHidden) { return; }
+  var s = Module.dlHidden = { stat: [0, 0, 0, 0, 0, 0], flag: false, posted: false, resume: null, n: 0, chan: new MessageChannel() };
+  s.chan.port1.onmessage = function () { s.posted = false; if (s.resume) { s.resume(); } };
+});
+
+EM_JS(int, dl_page_hidden, (void), { return document.hidden ? 1 : 0; });
+
+// vnet's wake callback: called from a browser event (a datagram or a state change reached vnet's queue),
+// must not call vnet. It only notes that something came and, if the game is waiting hidden, posts a message.
+EM_JS(void, dl_wake, (void), {
+  var s = Module.dlHidden;
+  if (!s) { return; }
+  s.stat[0]++;
+  var every = Module.dlWakeEvery | 0;     // test knob: let only every Nth wake through (a quiet peer)
+  if (every > 1 && (++s.n % every) !== 0) { return; }
+  s.stat[1]++;
+  s.flag = true;
+  if (s.resume && !s.posted) { s.posted = true; s.chan.port2.postMessage(0); }
+});
+
+// One hidden pass's wait: ends at a wake (already waiting or still to come), at the page becoming visible
+// again, or after ms (the browser makes that a second or more).
+EM_ASYNC_JS(void, dl_wait_hidden, (int ms), {
+  var s = Module.dlHidden;
+  s.stat[2]++;
+  if (s.flag) { s.stat[3]++; }
+  await new Promise(function (resolve) {
+    var timer = 0;
+    var done = function (byTimer) {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onvis);
+      s.resume = null; s.posted = false;
+      if (byTimer === true) { s.stat[5]++; }
+      resolve();
+    };
+    var onvis = function () { done(false); };
+    s.resume = done;
+    document.addEventListener('visibilitychange', onvis);
+    timer = setTimeout(function () { done(true); }, ms);
+    // A wake that came while the game was running ends this wait at once, but through a message, so the browser's
+    // event loop gets a turn (datagrams are only handed to vnet from its events).
+    if (s.flag) { s.posted = true; s.chan.port2.postMessage(0); }
+  });
+  s.flag = false;
+});
+
+EM_JS(void, dl_hidden_draw, (void), { var s = Module.dlHidden; if (s) { s.stat[4]++; } });
+
+void I_Web_Wake( void * user )
+{
+    (void) user;
+    dl_wake();
+}
+
+// A hidden tab in a network game: the page is hidden and a vnet context exists (entering a room, or in one).
+int I_Web_Hidden_Net( void )
+{
+    ivn_state_t st;
+    if( ! dl_page_hidden() )  return 0;
+    st = I_VNet_State();
+    return st == IVN_CONNECTING || st == IVN_READY;
+}
+
+// I_FinishUpdate found the page hidden: a frame was prepared that nobody sees (a count for the tests).
+void I_Web_Hidden_Draw( void )
+{
+    dl_hidden_draw();
+}
+
+static void web_wait_hidden( void )
+{
+    yield_count++;
+    dl_wait_hidden( 250 );
+    dl_back();
+    last_yield = emscripten_get_now();
+}
+
 void I_Web_Init( void )
 {
+    dl_hidden_init();
     // SDL's own yields: SDL_Delay and the buffer swap sleep (emscripten_sleep(0)) when
     // ASYNCIFY is on. Off: the yields are ours, at the places above.
     SDL_SetHint( SDL_HINT_EMSCRIPTEN_ASYNCIFY, "0" );
@@ -162,6 +255,13 @@ static void web_wait_frame( void )
 
 void I_Web_Frame( void )
 {
+    // A tab that was hidden from the start never got SDL's hidden event (nothing changed), so SDL
+    // still shows the window and a frame is presented; there are no animation frames to wait for.
+    if( I_Web_Hidden_Net() )
+    {
+        web_wait_hidden();
+        return;
+    }
     dl_log_frame();
     if( web_fast )
     {
@@ -180,6 +280,12 @@ void I_Web_Poll( void )
 
 void I_Web_PassEnd( void )
 {
+    if( I_Web_Hidden_Net() )
+    {
+        web_wait_hidden();  // driven by the network, not by frames or timers
+        passend_seen = yield_count;
+        return;
+    }
     if( web_fast )
     {
         if( emscripten_get_now() - last_yield >= web_fast_ms )
@@ -195,6 +301,11 @@ void I_Web_PassEnd( void )
 
 void I_Web_Idle( void )
 {
+    if( I_Web_Hidden_Net() )
+    {
+        web_wait_hidden();
+        return;
+    }
     yield_count++;
     dl_sleep( 1 );
     dl_back();

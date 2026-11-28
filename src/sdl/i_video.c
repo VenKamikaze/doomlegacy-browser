@@ -278,7 +278,10 @@ void I_FinishUpdate(void)
         // Windows alt-tab during fullscreen will hide fullscreen,
         // and bad things happen (unspecified) if we draw to it then.
         if( ! (SDL_GetWindowFlags( sdl_window ) & SDL_WINDOW_SHOWN) )
+        {
+            I_Web_Hidden_Draw();  // browser: a frame nobody sees (a count for the tests)
             return;
+        }
 #else
         // [WDJ] Only lock during transfer itself.  The only access
         // to vid.direct is in this routine.

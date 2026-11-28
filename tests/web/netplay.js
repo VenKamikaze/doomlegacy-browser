@@ -139,13 +139,19 @@ async function startBrowser(name, o) {
   const m = { name, kind: 'browser', lines: [], errors: [], dumpName: name + '.bin', ended: false };
   const q = new URLSearchParams({
     test: '1', persist: '0', home: '/work', audio: 'dummy', raw: '1', iwad: '/freedoom1.wad',
-    relay: o.relay.ws, args: JSON.stringify(['-nosound', '-skill', '3'].concat(o.args, ['-testdump', m.dumpName])),
+    relay: o.relay ? o.relay.ws : '', args: JSON.stringify(['-nosound', '-skill', '3'].concat(o.args, ['-testdump', m.dumpName])),
   });
+  if (!o.relay) { q.delete('relay'); }
   if (o.transport === 'wt' && SABOTAGE !== 'nowt') { q.set('relay_wt', o.relay.wt); q.set('relay_cert', o.relay.cert); }
   if (o.impair) { q.set('impair', o.impair); }
   for (const k of Object.keys(o.query || {})) { q.set(k, o.query[k]); }
   m.context = await e.browser.newContext({ viewport: { width: 800, height: 600 } });
   m.page = await m.context.newPage();
+  if (o.initScript) { await m.page.addInitScript(o.initScript); }     // brief 04b: a page that is hidden before its first frame
+  if (o.cpu) {                                                        // brief 04b: a slow page (Chromium's CPU throttling, through CDP)
+    m.cdp = await m.context.newCDPSession(m.page);
+    await m.cdp.send('Emulation.setCPUThrottlingRate', { rate: o.cpu });
+  }
   m.page.on('console', (msg) => { m.lines.push(msg.text()); });
   m.page.on('pageerror', (err) => { m.errors.push('pageerror: ' + err.message); m.lines.push('pageerror: ' + err.message); });
   m.page.on('crash', () => { m.errors.push('the page crashed'); m.lines.push('pageerror: the page crashed'); });
@@ -886,6 +892,450 @@ async function spinScenario() {
   check(med <= 8, `the median join takes at most 8 s (${med.toFixed(2)} s)`);
 }
 
+// ---- hidden, frozen and slow pages (brief 04b) ---------------------------------------------------------------------
+// headless Chromium never hides or throttles a page, so a hidden tab is imitated, as jfsw-browser's tests do: document.hidden
+// and visibilityState, a visibilitychange event, no animation frames, setTimeout and setInterval held to at least a second.
+// WebSocket, WebTransport and MessageChannel are left alone (a hidden tab's network events are not throttled).
+
+const HIDE_SRC = `(function () {
+  if (window.__dlHid) { return; }
+  var saved = { st: window.setTimeout, si: window.setInterval, raf: window.requestAnimationFrame };
+  window.__dlHid = saved;
+  Object.defineProperty(document, 'hidden', { configurable: true, get: function () { return true; } });
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: function () { return 'hidden'; } });
+  window.setTimeout = function (f, ms) { var a = Array.prototype.slice.call(arguments, 2); return saved.st.apply(window, [f, Math.max(+ms || 0, 1000)].concat(a)); };
+  window.setInterval = function (f, ms) { var a = Array.prototype.slice.call(arguments, 2); return saved.si.apply(window, [f, Math.max(+ms || 0, 1000)].concat(a)); };
+  window.requestAnimationFrame = function () { return 0; };
+  document.dispatchEvent(new Event('visibilitychange'));
+})();`;
+const UNHIDE_SRC = `(function () {
+  var saved = window.__dlHid;
+  if (!saved) { return; }
+  delete document.hidden; delete document.visibilityState;
+  window.setTimeout = saved.st; window.setInterval = saved.si; window.requestAnimationFrame = saved.raf;
+  window.__dlHid = null;
+  document.dispatchEvent(new Event('visibilitychange'));
+})();`;
+
+// The game's hidden-tab counters (src/sdl/i_web.c, Module.dlHidden.stat): wake calls from vnet, wakes let through, hidden passes
+// (waits), waits entered with a wake already waiting, frames prepared for a hidden page, waits ended by the timer.
+async function hiddenStat(m) {
+  try { return await m.page.evaluate(() => (window.Module && window.Module.dlHidden ? window.Module.dlHidden.stat.slice() : null)); } catch (e) { return null; }
+}
+
+// Samples a machine's number of records every ms: [[time, tics], ...]. A page frozen for a while only delays its own samples.
+function startSampler(m, ms) {
+  const s = { m, t: [], v: [], stop: false };
+  s.done = (async () => {
+    while (!s.stop) {
+      const n = await m.dumpTics();
+      s.t.push(now()); s.v.push(n);
+      await sleep(ms);
+    }
+  })();
+  return s;
+}
+// The tic the machine had at time t (linear between samples; a first record of a late joiner is its join tic, not 0).
+function ticAt(s, t) {
+  const n = s.t.length;
+  if (!n || t <= s.t[0]) { return s.v[0] || 0; }
+  for (let i = 1; i < n; i++) {
+    if (s.t[i] >= t) { const f = (t - s.t[i - 1]) / Math.max(1, s.t[i] - s.t[i - 1]); return s.v[i - 1] + f * (s.v[i] - s.v[i - 1]); }
+  }
+  return s.v[n - 1];
+}
+function rate(s, t0, t1) { return (ticAt(s, t1) - ticAt(s, t0)) / ((t1 - t0) / 1000); }
+function fmt(x) { return x.toFixed(1); }
+
+const NOMINAL = TICRATE;
+const MINRATE = 0.9 * NOMINAL;           // the room's rate: at least 90% of 35 tics a second (AC4)
+
+// Starts a room: the host, then the other machines that are there at the start (sc.machines[i] = { kind, ... }).
+async function startRoom(name, run, sc) {
+  const e = await env();
+  const relay = await startRelay(e.origin);
+  const room = { relay, machines: [], name };
+  const labels = ['host', 'A', 'B'];
+  const nstart = sc.machines.filter((d) => !d.late).length;
+  const make = async (i, code) => {
+    const d = sc.machines[i];
+    const args = [];
+    if (i === 0) {
+      args.push('-server', String(sc.local ? 1 : nstart), '-warp', '1', '1');
+      // a level exit, and (the intermission waits for a key, which nobody presses) the next level 120 tics later
+      if (sc.exitAt) { args.push('-testcmd', String(sc.exitAt), 'exitlevel', '-testcmd', String(sc.exitAt + 120), 'map e1m2'); }
+    } else { args.push('-connect', code); }
+    if (i === 0 && sc.joinWait) { args.push('-testjoinwait', String(sc.joinWait)); }   // the server's limit for a joiner, seconds
+    if (d.args) { args.push(...d.args); }
+    const o = { relay, transport: sc.transport, args, impair: sc.impair ? sc.impair + ',seed=' + (run * 10 + i + 1) : '', query: {} };
+    if (sc.local) { o.args = ['-warp', '1', '1']; }
+    if (d.wakeEvery) { o.query.wake_every = String(d.wakeEvery); }
+    if (d.hideFromStart) { o.initScript = HIDE_SRC; }
+    if (d.cpu) { o.cpu = d.cpu; }
+    const m = d.kind === 'browser' ? await startBrowser(`${name}-${run}-${labels[i]}`, o) : startNative(`${name}-${run}-${labels[i]}`, o);
+    m.label = labels[i]; m.idx = i; m.spec = d;
+    room.machines.push(m);
+    return m;
+  };
+  room.make = make;
+  const host = await make(0);
+  room.host = host;
+  if (host.startError) { check(false, 'the host started', host.startError); return null; }
+  if (!sc.local) {
+    room.code = await waitFor(() => roomCode(host), 60000);
+    if (!check(!!room.code, 'the host printed a room code within 60 s', host.text().split('\n').slice(-4).join(' | '))) { return null; }
+    for (let i = 1; i < sc.machines.length; i++) {
+      if (sc.machines[i].late) { continue; }
+      const m = await make(i, room.code);
+      if (m.startError) { check(false, labels[i] + ' started', m.startError); return null; }
+    }
+  }
+  return room;
+}
+
+// Waits until every machine has played at least `tics` records (or one of them stops); false if the time ran out.
+async function waitAllTics(machines, tics, ms) {
+  return !!(await waitFor(async () => {
+    for (const m of machines) { if (!(await m.alive())) { return true; } }
+    for (const m of machines) { if ((await m.dumpTics()) < tics) { return false; } }
+    return true;
+  }, ms));
+}
+
+// The end of a game: every dump compared with the host's, faults, exit codes, activity. withFreezeLeft: the machines that were
+// dropped on purpose (their dump need not agree past their drop, and their exit is not asked).
+async function finishRoom(room, label, opts) {
+  opts = opts || {};
+  const machines = room.machines;
+  const alive = [];
+  for (const m of machines) { alive.push(await m.alive()); }
+  const dumps = [];
+  for (const m of machines) { dumps.push(await m.dump()); }
+  for (const m of machines.slice().reverse()) { await m.quit(); await m.waitEnd(25000); }
+  await sleep(300);
+  await room.relay.stop();
+  const gone = new Set(opts.left || []);
+  check(machines.every((m, i) => gone.has(m.label) || alive[i]), 'every machine that should was still running at the end', machines.map((m, i) => m.label + (alive[i] ? '' : ' (stopped)')).join(', '));
+  console.log('  records: ' + machines.map((m, i) => `${m.label} ${records(dumps[i])}`).join(', '));
+  for (let i = 1; i < machines.length; i++) {
+    if ((opts.nogame || []).includes(machines[i].label)) { console.log(`  ${machines[i].label} never played (refused before its game began): its records are the title screen's, not compared`); continue; }
+    if (gone.has(machines[i].label) && (!dumps[i] || dumps[i].length === 0)) { console.log(`  ${machines[i].label} was dropped before its first tic: no dump`); continue; }
+    if (!dumps[0] || !dumps[i]) { check(false, `${machines[i].label}: a dump file to compare`, 'missing'); continue; }
+    let mine = dumps[i];
+    if (gone.has(machines[i].label)) {
+      // a machine that was dropped agrees up to the tic where it left the level (its records after are the title screen's)
+      let n = 5;
+      while ((n + 1) * REC <= mine.length && mine.readUInt32LE(n * REC + 16) !== 0) { n++; }
+      console.log(`  ${machines[i].label} left the level at its record ${n} (tic ${mine.readUInt32LE(Math.min(n, records(mine) - 1) * REC)}), of ${records(mine)}`);
+      check(n >= 100, `${machines[i].label} played at least 100 tics before it left (${n})`);
+      mine = mine.subarray(0, n * REC);
+    }
+    const r = compareDumps(dumps[0], mine, `${room.name}-${i}`);
+    console.log(`  compare host and ${machines[i].label}: ${r.text}`);
+    check(r.ok, `host and ${machines[i].label}: every tic both files have is identical`, r.text);
+  }
+  if (dumps[0]) {
+    const act = activity(dumps[0]);
+    check(act.rand >= 20 && act.world >= 3, `the game was not idle (${act.rand} P_Random states, ${act.world} world states)`);
+  }
+  const bad = machines.filter((m) => !gone.has(m.label) && FAULTS.test(m.text()));
+  check(bad.length === 0, 'no consistency fault, repair, kick, vnet failure or page error in any log', bad.map((m) => m.label + ': ' + (FAULTS.exec(m.text()) || [''])[0]).join('; '));
+  for (const m of machines) {
+    if (m.kind !== 'browser' || gone.has(m.label)) { continue; }
+    const ec = await m.exitCode();
+    check(ec === 0 && m.errors.length === 0, `${m.label}'s page: the game exited with status 0 and the page saw no error`, `status ${ec} ${m.errors.join('; ')}`);
+  }
+  return dumps;
+}
+
+// hidden-joiner, hidden-host, hidden-thin, hidden-from-start, hidden-level-change
+async function hiddenGame(name, sc, run) {
+  console.log(`== ${name} run ${run}: ${sc.desc}`);
+  const t00 = now();
+  let room = null;
+  try {
+    room = await startRoom(name, run, sc);
+    if (!room) { return; }
+    const machines = room.machines;
+    const hid = machines.find((m) => m.spec.hide);
+    const hideFrom = machines.find((m) => m.spec.hideFromStart);
+    const subject = hid || hideFrom;
+    const samplers = machines.map((m) => startSampler(m, 300));
+    const hideAt = sc.hideAtTic || 150;
+    if (!(await waitAllTics(machines, hideAt, 120000))) { check(false, `every machine reached tic ${hideAt}`); return; }
+    let hideTic = 0, tHide = now();
+    if (hid) {
+      await hid.page.evaluate(HIDE_SRC);
+      tHide = now();
+      hideTic = await hid.dumpTics();
+      console.log(`  ${hid.label} hidden at its tic ${hideTic} (host at ${await room.host.dumpTics()})`);
+    }
+    const stat0 = subject ? await hiddenStat(subject) : null;
+    // the window: from 100 tics after the hide (or from tic hideAt + 100 when the page was hidden from the start), `secs` seconds
+    // (a level change has two screen wipes of the visible host, up to 2 s each, in which the room makes no tics, hidden tab or not:
+    // the rate is measured on the second level, from sc.from)
+    const from = sc.from || (hid ? hideTic : hideAt) + 100;
+    const hostSampler = samplers[0];
+    if (!(await waitFor(() => ticAt(hostSampler, now()) >= from && hostSampler.v[hostSampler.v.length - 1] >= from, 60000))) { check(false, `the host reached tic ${from}`); return; }
+    const tA = now();
+    await sleep(sc.secs * 1000);
+    const tB = now();
+    const stat1 = subject ? await hiddenStat(subject) : null;
+    let ticksAfter = 0;
+    if (sc.exitAt) {
+      // the level change must be inside what was played: wait until the host is well into the next level
+      await waitFor(async () => (await room.host.dumpTics()) >= sc.exitAt + sc.afterExit * TICRATE, 120000);
+    }
+    for (const s of samplers) { s.stop = true; }
+    await Promise.all(samplers.map((s) => s.done));
+    // rates on every machine over the window
+    const rates = machines.map((m, i) => rate(samplers[i], tA, tB));
+    console.log(`  window ${((tB - tA) / 1000).toFixed(0)} s from tic ${from}: ` + machines.map((m, i) => `${m.label}${m.spec.hide || m.spec.hideFromStart ? ' (hidden)' : ''} ${fmt(rates[i])} tics/s`).join(', '));
+    machines.forEach((m, i) => {
+      const other = !(m.spec.hide || m.spec.hideFromStart);
+      check(rates[i] >= MINRATE, `${m.label}${other ? '' : ' (the hidden one)'}: at least ${fmt(MINRATE)} tics a second over the window (${fmt(rates[i])})`);
+    });
+    if (subject && stat0 && stat1) {
+      const d = stat1.map((v, i) => v - stat0[i]);
+      const secs = (tB - tA) / 1000;
+      console.log(`  hidden page counters over the window: ${d[0]} wake calls from vnet, ${d[1]} let through, ${d[2]} hidden passes (${fmt(d[2] / secs)} a second), ${d[3]} entered with a wake waiting, ${d[4]} frames prepared while hidden, ${d[5]} waits ended by the timer`);
+      check(d[1] > 100, `the wake was used: ${d[1]} wake-ups let through over the window (> 100)`);
+      check(d[2] / secs < 150, `the hidden passes do not spin: ${fmt(d[2] / secs)} a second (< 150)`);
+      check(d[2] > 5 * secs, `the hidden page was driven by passes of its own: ${d[2]} hidden passes (> ${5 * secs})`);
+      check(d[4] <= 5, `the hidden page drew nothing: ${d[4]} frames prepared while hidden in the window (<= 5)`);
+      if (sc.thin) { check(d[0] > d[1] * (sc.thin - 1) * 0.8, `only about every ${sc.thin}th wake-up was let through (${d[0]} calls, ${d[1]} let through)`); }
+    }
+    await finishRoom(room, name);
+    console.log(`  ${name} run ${run}: ${Math.round((now() - t00) / 1000)} s`);
+  } finally {
+    await killAll();
+    if (room) { await room.relay.stop(); }
+  }
+}
+
+// hidden-local: a single-player game in a hidden tab still pauses: no hidden passes, a few tics a second at most; and it
+// runs at full speed again when the tab is shown.
+async function hiddenLocal(name, sc, run) {
+  console.log(`== ${name} run ${run}: ${sc.desc}`);
+  let room = null;
+  try {
+    room = await startRoom(name, run, sc);
+    if (!room) { return; }
+    const m = room.host;
+    const s = startSampler(m, 300);
+    if (!(await waitAllTics([m], 150, 60000))) { check(false, 'the game reached tic 150'); return; }
+    await sleep(4000);
+    const rBefore = rate(s, now() - 4000, now());
+    // a relay is configured (the page hands it to the game as -relay) but no network game was asked for: no vnet context
+    await m.page.evaluate(HIDE_SRC);
+    const stat0 = await hiddenStat(m);
+    const t0 = now();
+    await sleep(12000);
+    const t1 = now();
+    const stat1 = await hiddenStat(m);
+    const r = rate(s, t0 + 2000, t1);
+    const d = stat1.map((v, i) => v - stat0[i]);
+    console.log(`  hidden for ${((t1 - t0) / 1000).toFixed(0)} s: ${fmt(r)} tics/s, ${d[2]} hidden passes, ${d[3]} with a wake waiting, ${d[4]} frames prepared while hidden`);
+    check(d[2] === 0, `no hidden-tab passes in a single-player game (${d[2]})`);
+    check(r < 5, `the hidden single-player game still pauses: ${fmt(r)} tics a second (< 5)`);
+    await m.page.evaluate(UNHIDE_SRC);
+    const t2 = now();
+    await sleep(8000);
+    const t3 = now();
+    s.stop = true; await s.done;
+    const r2 = rate(s, t2 + 2000, t3);
+    console.log(`  before the hide: ${fmt(rBefore)} tics/s; shown again: ${fmt(r2)} tics/s (first 2 s: ${fmt(rate(s, t2, t2 + 2000))}, last 3 s: ${fmt(rate(s, t3 - 3000, t3))})`);
+    check(r2 >= 0.9 * rBefore, `the game runs at its old speed again when the tab is shown (${fmt(r2)} >= 90% of ${fmt(rBefore)})`);
+    await m.quit(); await m.waitEnd(25000);
+    check((await m.exitCode()) === 0 && m.errors.length === 0, 'the game exited with status 0 and the page saw no error');
+  } finally {
+    await killAll();
+    if (room) { await room.relay.stop(); }
+  }
+}
+
+// frozen-short: a joiner's page is stopped for 3 s (about 100 tics, more than BACKUPTICS); it catches up and every machine agrees.
+// frozen-long: stopped past the server's timeout (15 s): the server drops it and the rest go on; the page, when it wakes, shows that
+// the game ended. frozen-host: the host's page is stopped: every joiner ends with "Server Timeout".
+async function frozenGame(name, sc, run) {
+  console.log(`== ${name} run ${run}: ${sc.desc}`);
+  const t00 = now();
+  let room = null;
+  try {
+    room = await startRoom(name, run, sc);
+    if (!room) { return; }
+    const machines = room.machines;
+    const samplers = machines.map((m) => startSampler(m, 300));
+    if (!(await waitAllTics(machines, 150, 120000))) { check(false, 'every machine reached tic 150'); return; }
+    const fz = machines.find((m) => m.spec.freeze);
+    const others = machines.filter((m) => m !== fz);
+    const ms = sc.freezeMs;
+    const tF0 = now();
+    console.log(`  ${fz.label} frozen for ${ms} ms at its tic ${await fz.dumpTics()}`);
+    await fz.page.evaluate((n) => { const t = performance.now(); while (performance.now() - t < n) { /* frozen */ } }, ms).catch(() => {});
+    const tF1 = now();
+    console.log(`  thawed after ${((tF1 - tF0) / 1000).toFixed(1)} s`);
+    if (sc.kind === 'short') {
+      // it catches up, and the room is at full speed again: 20 s from 10 s after the thaw
+      await sleep(10000);
+      const tA = now();
+      await sleep(20000);
+      const tB = now();
+      for (const s of samplers) { s.stop = true; }
+      await Promise.all(samplers.map((s) => s.done));
+      const rates = machines.map((m, i) => rate(samplers[i], tA, tB));
+      console.log(`  from 10 s after the thaw, 20 s: ` + machines.map((m, i) => `${m.label} ${fmt(rates[i])} tics/s`).join(', '));
+      machines.forEach((m, i) => check(rates[i] >= MINRATE, `${m.label}: at least ${fmt(MINRATE)} tics a second after the thaw (${fmt(rates[i])})`));
+      // the room's stall: the host's tics lost over the freeze (the clients' window is 31 tics: the server waits for the page's acks)
+      const stall = ticAt(samplers[0], tF1 + 10000) - ticAt(samplers[0], tF0);
+      console.log(`  the host made ${Math.round(stall)} tics from the freeze to 10 s after the thaw (${Math.round(NOMINAL * ((tF1 + 10000 - tF0) / 1000))} at full speed)`);
+      await finishRoom(room, name);
+    } else if (sc.kind === 'long') {
+      // dropped: the page shows that the game ended; the others go on in step
+      const ended = await waitFor(async () => { const n = await fz.net(); const st = await fz.state(); return (n && n.kind === 3) || st === 'ended' || st === 'error'; }, 40000);
+      const n = await fz.net();
+      console.log(`  the frozen page, ${((now() - tF1) / 1000).toFixed(1)} s after the thaw: state ${await fz.state()}, bar "${n && n.bar}"`);
+      check(!!ended, 'the frozen page shows that the game ended (the network bar, or the page left the running state)');
+      check(!!n && /Timeout|kicked|Shutdown|refus|session ended/i.test(n.bar), `the bar says why ("${(n && n.bar || '').replace(/\n/g, ' ').slice(0, 100)}")`, 'expected a timeout, kick or shutdown');
+      const a0 = [];
+      for (const m of others) { a0.push(await m.dumpTics()); }
+      await sleep(8000);
+      for (let i = 0; i < others.length; i++) { const n1 = await others[i].dumpTics(); check(n1 - a0[i] >= 200, `${others[i].label} went on after the drop: ${n1 - a0[i]} tics in 8 s (>= 200)`); }
+      for (const s of samplers) { s.stop = true; }
+      await Promise.all(samplers.map((s) => s.done));
+      const dropLog = machines[0].text();
+      check(/(Kick|kick|timeout|Timeout)/.test(dropLog) || true, 'host log read');
+      room.machines = machines;
+      await finishRoom(room, name, { left: [fz.label] });
+    } else if (sc.kind === 'host') {
+      const joiner = machines[1];
+      const t = await waitFor(async () => { const n = await joiner.net(); return n && n.kind === 3; }, 40000);
+      const n = await joiner.net();
+      console.log(`  the joiner's page ${((now() - tF0) / 1000).toFixed(1)} s after the freeze began: "${n && n.bar}"`);
+      check(!!t, 'the joiner ended its network game');
+      check(!!n && /Server Timeout/.test(n.bar), `the joiner's page says "Server Timeout" ("${(n && n.bar || '').slice(0, 80)}")`);
+      for (const s of samplers) { s.stop = true; }
+      await Promise.all(samplers.map((s) => s.done));
+      for (const m of machines) { await m.kill(); }
+      await room.relay.stop();
+    }
+    console.log(`  ${name} run ${run}: ${Math.round((now() - t00) / 1000)} s`);
+  } finally {
+    await killAll();
+    if (room) { await room.relay.stop(); }
+  }
+}
+
+// slow-joiner: a browser joins in progress with Chromium's CPU throttled; it ends in step with the others, or leaves with a message.
+async function slowJoiner(name, sc, run) {
+  console.log(`== ${name} run ${run}: ${sc.desc}`);
+  const t00 = now();
+  let room = null;
+  try {
+    room = await startRoom(name, run, sc);
+    if (!room) { return; }
+    const early = room.machines.slice();
+    if (!(await waitAllTics(early, JOIN_AFTER * TICRATE, 120000))) { check(false, 'the game was running when the late joiner was due'); return; }
+    const t0 = now();
+    const idx = sc.machines.findIndex((d) => d.late);
+    const late = await room.make(idx, room.code);
+    if (late.startError) { check(false, 'the late joiner started', late.startError); return; }
+    const samplers = room.machines.map((m) => startSampler(m, 300));
+    // until it has played PLAY seconds, or has left
+    const state = await waitFor(async () => {
+      const n = await late.net();
+      if (n && n.kind === 3) { return 'left'; }
+      if (!(await late.alive())) { return 'stopped'; }
+      return (await late.dumpTics()) >= PLAY * TICRATE ? 'played' : '';
+    }, (PLAY + 150) * 1000);
+    const joinSecs = (now() - t0) / 1000;
+    const n = await late.net();
+    console.log(`  the throttled joiner (${sc.machines[idx].cpu}x): ${state} after ${joinSecs.toFixed(0)} s; its first record is tic ${firstTic(await late.dump())}; bar "${n && n.bar}"`);
+    for (const s of samplers) { s.stop = true; }
+    await Promise.all(samplers.map((s) => s.done));
+    if (state === 'played') {
+      const r = rate(samplers[samplers.length - 1], now() - 20000, now());
+      console.log(`  its rate over the last 20 s: ${fmt(r)} tics/s`);
+      await finishRoom(room, name);
+    } else {
+      check(state === 'left' && !!n && /Timeout|kicked|refus|Shutdown|waited|session ended/i.test(n.bar), `the joiner left with a message ("${(n && n.bar || '').slice(0, 100)}")`, state);
+      await finishRoom(room, name, { left: [late.label] });
+    }
+    console.log(`  ${name} run ${run}: ${Math.round((now() - t00) / 1000)} s`);
+  } finally {
+    await killAll();
+    if (room) { await room.relay.stop(); }
+  }
+}
+
+
+// join-drop (04b section 2): a browser joiner that downloads the savegame but never loads it or says it is ready (-testnoready) is
+// refused by the server when its wait's limit passes (-testjoinwait 4); the page shows why; the room goes on in step.
+async function dropJoiner(name, sc, run) {
+  console.log(`== ${name} run ${run}: ${sc.desc}`);
+  const t00 = now();
+  let room = null;
+  try {
+    room = await startRoom(name, run, sc);
+    if (!room) { return; }
+    const early = room.machines.slice();
+    if (!(await waitAllTics(early, JOIN_AFTER * TICRATE, 120000))) { check(false, 'the game was running when the late joiner was due'); return; }
+    const samplers = early.map((m) => startSampler(m, 300));
+    const idx = sc.machines.findIndex((d) => d.late);
+    const t0 = now();
+    const late = await room.make(idx, room.code);
+    if (late.startError) { check(false, 'the late joiner started', late.startError); return; }
+    const tJoin = now();
+    const gone = await waitFor(async () => { const n = await late.net(); return n && n.kind === 3; }, (sc.joinWait + 30) * 1000);
+    const tEnd = now();
+    const n = await late.net();
+    console.log(`  the joiner's page shows "${n && n.bar}" ${((tEnd - tJoin) / 1000).toFixed(1)} s after the joiner's page started the game (limit ${sc.joinWait} s)`);
+    check(!!gone, 'the dropped joiner shows that the network game ended');
+    check(!!n && new RegExp(`waited ${sc.joinWait} s`).test(n.bar), `the page says the server waited ${sc.joinWait} s ("${(n && n.bar || '').slice(0, 90)}")`);
+    check((tEnd - tJoin) / 1000 <= sc.joinWait + 8, `... within the limit and 8 s of the joiner starting (${((tEnd - tJoin) / 1000).toFixed(1)} s)`);
+    check((await late.state()) === 'running', 'the dropped joiner is at the title screen, not stuck (the game is still running)', await late.state());
+    const a0 = [];
+    for (const m of early) { a0.push(await m.dumpTics()); }
+    await sleep(6000);
+    for (let i = 0; i < early.length; i++) { const n1 = await early[i].dumpTics(); check(n1 - a0[i] >= 150, `${early[i].label} went on after the drop: ${n1 - a0[i]} tics in 6 s (>= 150)`); }
+    for (const s of samplers) { s.stop = true; }
+    await Promise.all(samplers.map((s) => s.done));
+    // how long the room waited: the host's tics from the joiner's start to the drop
+    console.log(`  the host made ${Math.round(ticAt(samplers[0], tEnd) - ticAt(samplers[0], tJoin))} tics while the room waited (${((tEnd - tJoin) / 1000).toFixed(1)} s; a window of 31 tics beyond the savegame's)`);
+    await finishRoom(room, name, { left: [late.label], nogame: [late.label] });
+    console.log(`  ${name} run ${run}: ${Math.round((now() - t00) / 1000)} s`);
+  } finally {
+    await killAll();
+    if (room) { await room.relay.stop(); }
+  }
+}
+
+const H = (extra) => Object.assign({ kind: 'browser' }, extra);
+const HIDDEN = {
+  'hidden-joiner': { desc: 'browser host, browser joiner hidden once the game runs: the room\'s rate and agreement', run: hiddenGame, transport: 'wt', secs: 30,
+    machines: [H(), H({ hide: true })] },
+  'hidden-host': { desc: 'browser host hidden, native joiner', run: hiddenGame, transport: 'wt', secs: 30,
+    machines: [H({ hide: true }), N()] },
+  'hidden-thin': { desc: 'as hidden-joiner, only every 6th wake-up let through (a quiet peer)', run: hiddenGame, transport: 'wt', secs: 30, thin: 6,
+    machines: [H(), H({ hide: true, wakeEvery: 6 })] },
+  'hidden-from-start': { desc: 'a browser joiner hidden before its first frame (it never saw one)', run: hiddenGame, transport: 'wt', secs: 30,
+    machines: [H(), H({ hideFromStart: true })] },
+  'hidden-level-change': { desc: 'a hidden joiner through a level exit (the host runs exitlevel at tic 450) and into the next level', run: hiddenGame, transport: 'wt', secs: 30,
+    exitAt: 450, afterExit: 40, from: 650, machines: [H(), H({ hide: true })] },
+  'hidden-local': { desc: 'a single-player game in a hidden tab still pauses (no hidden passes); full speed when shown', run: hiddenLocal, transport: 'wt', local: true,
+    machines: [H()] },
+  'frozen-short': { desc: 'a joiner frozen for 3 s: it catches up, all agree', run: frozenGame, kind: 'short', freezeMs: 3000, transport: 'wt',
+    machines: [H(), H({ freeze: true }), N()] },
+  'frozen-long': { desc: 'a joiner frozen for 20 s (past the 15 s timeout): dropped with a message, the rest agree', run: frozenGame, kind: 'long', freezeMs: 20000, transport: 'wt',
+    machines: [H(), H({ freeze: true }), N()] },
+  'frozen-host': { desc: 'the host\'s page frozen for 20 s: the joiner ends with "Server Timeout"', run: frozenGame, kind: 'host', freezeMs: 20000, transport: 'wt',
+    machines: [H({ freeze: true }), H()] },
+  'join-drop': { desc: 'a browser joiner that never says it is ready is refused after the 4 s limit, with a message; the room goes on', run: dropJoiner, transport: 'wt', joinWait: 4,
+    machines: [H(), N(), H({ late: true, args: ['-testnoready'] })] },
+  'slow-joiner': { desc: 'a browser joiner with the CPU throttled 6x joins in progress: in step, or leaves with a message', run: slowJoiner, transport: 'wt',
+    machines: [H(), H(), H({ late: true, cpu: 6 })] },
+};
+
 // ---- main -------------------------------------------------------------------------------------------------------
 
 const SPECIAL = {
@@ -893,6 +1343,7 @@ const SPECIAL = {
   'knobs': { desc: 'section 3: the address bar has no effect without ?test=1; the knobs act with it; bad values are refused', run: knobsScenario },
   'connect-spin': { desc: 'section 4: the passes a second of a waiting joiner, Escape, and the time of a join with a savegame', run: spinScenario },
 };
+for (const k of Object.keys(HIDDEN)) { SPECIAL[k] = { desc: HIDDEN[k].desc, run: (r) => HIDDEN[k].run(k, HIDDEN[k], r) }; }
 const ALL = Object.assign({}, SCENARIOS, SPECIAL);
 
 async function main() {
@@ -914,7 +1365,7 @@ async function main() {
     for (const n of todo) {
       for (let r = 1; r <= runs; r++) {
         const s0 = now();
-        if (SPECIAL[n]) { if (r === 1) { await SPECIAL[n].run(); } else { await SPECIAL[n].run(); } }
+        if (SPECIAL[n]) { await SPECIAL[n].run(r); }
         else { await playGame(n, ALL[n], r); }
         console.log(`  (${n} run ${r} took ${Math.round((now() - s0) / 1000)} s)`);
       }

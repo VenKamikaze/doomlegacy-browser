@@ -23,6 +23,9 @@ void I_Web_Sleep( unsigned int ms );  // I_Sleep
 void I_Web_MouseGrab( int on ); // the game wants the mouse (a level is playing): the page locks the pointer and sends the motion
 void I_Web_NetStatus( int kind, const char * text );  // tell the page about the network game (brief 04), kinds below
 int  I_Web_TestQuitAsked( void );  // test hook: the page asked the game to quit (brief 04)
+void I_Web_Wake( void * user ); // vnet's wake callback (brief 04b): a datagram came; ends a hidden pass's wait. Calls nothing of vnet.
+int  I_Web_Hidden_Net( void );  // the page is hidden and a vnet context exists: D_DoomLoop draws nothing and is driven by the network
+void I_Web_Hidden_Draw( void ); // a frame was prepared for a hidden page (counted for the tests)
 
 // Kinds of I_Web_NetStatus: what the page shows about the network game.
 #define NETSTAT_NONE        0   // nothing (not in a network game; the last notice is cleared)
@@ -40,6 +43,8 @@ int  I_Web_TestQuitAsked( void );  // test hook: the page asked the game to quit
 #define I_Web_MouseGrab(on) ((void)0)
 #define I_Web_NetStatus(kind,text) ((void)0)
 #define I_Web_TestQuitAsked() 0
+#define I_Web_Hidden_Net() 0
+#define I_Web_Hidden_Draw() ((void)0)
 
 #endif
 

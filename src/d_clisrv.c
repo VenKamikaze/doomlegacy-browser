@@ -6232,6 +6232,9 @@ static void SV_Send_Tic_Update( int count )
 }
 
 
+// Set by D_DoomLoop: this pass belongs to a hidden browser tab (it draws nothing; see NetUpdate).
+boolean net_hidden_pass = false;
+
 void NetUpdate(void)
 {
     static tic_t prev_netupdate_time=0;
@@ -6252,10 +6255,18 @@ void NetUpdate(void)
     }
     if( realtics > 5 )
     {
-        realtics = ( server )? 1 : 5;
+        if( server && net_hidden_pass )
+        {
+            // A hidden browser tab gets its passes from the network, not from the clock, and may be
+            // woken less than once for every tic: make the tics that are due (not just one), as far as
+            // the clients' window allows (SV_Send_Tic_Update).
+            if( realtics > BACKUPTICS/2 )  realtics = BACKUPTICS/2;
+        }
+        else
+            realtics = ( server )? 1 : 5;
     }
 
-    // Executed once per tic, with realtics = 1..5.
+    // Executed once per tic, with realtics = 1..5 (a hidden tab's server: up to BACKUPTICS/2).
     prev_netupdate_time = nowtime;
 
     if( !server )
