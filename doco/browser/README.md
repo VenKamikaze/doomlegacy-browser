@@ -27,7 +27,7 @@ The goal is Doom Legacy playable in a browser (Emscripten/WASM), **with its musi
 | 04 | [Browser netplay](04-browser-netplay.md): vnet in the wasm build (WebTransport, then WebSocket), browser and native players in every combination, a join in progress from and into the browser, impairment, failures shown on the page, the connect loop's spin (`bugs.md` L60) | done, 28 Nov 2026; play-test pending (L69 fixed, L71 a test fault; L70 to 04b) |
 | 04b | [Hidden and slow tabs, and the lossy join](04b-hidden-slow-tabs.md): a join that parts under loss (L70), the server's wait for a download (L64), a joiner far behind (L63, L29), a hidden tab (L59), a frozen tab | done, 29 Nov 2026; play-test pending (L70, L76 to L82 fixed; L73, L74 logged) |
 | 05 | [Host and join from the game](05-host-and-join.md): `?host` and `?join=CODE` on a normal page, start-screen buttons, a room panel with the invite link, the Multiplayer menu and `connect CODE` through the relay, plain-words failures (version, data; no WAD transfer) | done, 29 Nov 2026; play-test pending (steps in its Outcome) |
-| 06 | [Deployment guide](06-deployment-guide.md): `deploy.md` for Arch, Apache with TLS, the relay under systemd, native players; test mode off on a deployed page; checked end to end in the container | done, 29 Nov 2026; AC6 (the play step and the check with `?host` and the invite link) done, review pending; play-test pending |
+| 06 | [Deployment guide](06-deployment-guide.md): `deploy.md` for Arch, Apache with TLS, the relay under systemd, native players; test mode off on a deployed page; checked end to end in the container | done, 29 Nov 2026, AC6 included (the play step and the check with `?host` and the invite link); play-test pending |
 
 ## Settled decisions
 
