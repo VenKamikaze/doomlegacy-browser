@@ -125,3 +125,20 @@ Without the host's lag a native game shows it by luck: 3 of 6 runs of `--togethe
 - L116 is a real difference for a browser joining a bot game on the site's data; I did not trace it.
 - The fix zeroes the ticcmds of players that leave in a resend (L114); not seen.
 - `netplay.js` takes about 26 minutes a pass; AC3 is two passes and `lobby.js`.
+
+
+## Fix round 1
+
+Merged `origin/claudeai` twice (1f73163, then add3651): one conflict, in `tests/web/netplay.js` (both the walk option and M1's `music` option kept); the second merge had none. Every run below is under the shared CPU lock, with a build made after the merge of M1.
+
+1. **`tests/asan-known.txt`:** my move was wrong (a stale `build/asan`). Back to `g_game.c` 2209 and 2210. `asan-demos.sh --rebuild`: 53 sites, 53 known, 0 new. The "since `c9a2591`" note in AC4 above is wrong; ignore it.
+2. **The consistency check under `-testrunlag` is blind** (clients run ahead of the host's gametic and the server checks only tics it has run). `test-rejoin.sh` now labels its check of the logs that way; the file comparisons are what discriminate. `building.md` says so.
+3. **A host that stalls instead (`-teststall MS EVERY`, new):** sleeps MS ms after every EVERYth game tic from tic 20, so the host makes several tics at once. Without the fix (`test-hot-join.sh --together`, walking joiner, `DOOM1.WAD`, 5 runs each): `70 2` 3 of 5 differ, `140 3` 2 of 5, `100 1` 3 of 5, `100 4` 1 of 5; `test-rejoin.sh` with `100 2`: 2 of 3 differ. With the lag, 3 to 4 of 5 differ without the fix (4 of 5 first, 3 of 5 in the last pass) and 3 of 3 for `test-rejoin.sh`. The stall is not more reliable, so **`-testrunlag` stays**; the stall is kept as a second hook (`HOST_HOOK="-teststall 100 2" tests/net/test-rejoin.sh`; with the fix `-teststall 100 1`: 5 of 5 identical).
+4. **`bugs.md` L91** now says `playeringame`, the whole slot, and the lap reset.
+5. **L115** rewritten to the facts (`netwait_handler`, no gametic check, permanent and undetected).
+6. **Comments:** a bot's ticcmd is rewritten in the whole slot by `B_BuildTiccmd` (`GB_locked` is the only early return); the client now zeroes the whole slot, bots included, and `SV_Maketic` skips them only because `playeringame` is true for them. The mask version's failure in `savegame-portable.sh` checked: after `-testload` the mask is 0 with `playeringame[0]` true (a build that prints it: `mask 0 pig0 1` at maketic 2 to 6), so the human's ticcmd was zeroed every tic.
+7. **The ring after a reset (nit, done):** `netcmd_tic_hash` is 16 bits, `D_Clear_ticcmd` sets `NETCMD_HASH_NONE` (0x100), and `server_cfg_handler` resets all slots when a client takes the configuration. Proof: a new `-testservertics` case (a stale ticcmd of player 1 in slot 5, a packet naming player 0 only): `servertic-sections.sh` 11 cases pass; a build whose reset does nothing fails that case (`forwardmove 50`, want 0).
+8. **L116** rewritten with the reviewer's diagnosis; not fixed here.
+9. `tests/deploy/check-deploy.sh`: the comment on Freedoom now says L91 is fixed; the IWAD is unchanged.
+
+Re-run: `test-rejoin.sh` 5 of 5 (257 s); failure proofs 0 of 3 for both parts reverted, for `SV_Maketic` reverted and for the client's clearing reverted; `test-hot-join.sh --iwad doom1.wad --together` with the lag and a walking joiner: 5 of 5 (a build without the fix 2 of 5); `savegame-portable.sh --only bots` 22 passed, 0 failed; `demo-hash.sh` 11 of 11 (318 s); `netplay.js` with `DOOM1.WAD`, one run each: `wt` 13 passed, `hot-join-browser` 18, `wt-walk` 13, `hot-join-browser-walk` 18, `hot-join-native-walk` 14, none failed.
