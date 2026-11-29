@@ -4,7 +4,8 @@
 //
 // Renders SECONDS of the music lump LUMP (a MUS or MIDI lump of the loaded
 // WADs, for example D_E1M1) through the OPL player and the emulator, at
-// RATE Hz (default 44100) and music volume VOLUME (0 to 31, default 31), to
+// RATE Hz (default 44100) and music volume VOLUME (0 to 31 as the game's menu has
+// it, default 31; 32 to 127 is the player's own scale, DMX's, taken as it is), to
 // FILE as raw signed 16-bit little-endian stereo, with no audio device and
 // no wait: the song's clock advances by the samples rendered.  It prints one
 // line, "TEST: music ...", with the number of frames, how many samples are
@@ -66,7 +67,7 @@ void Test_RenderMusic( void )
                 prelude = atoi( myargv[p + 6] );
         }
     }
-    if( seconds < 1 || rate < 8000 || rate > 192000 || volume < 0 || volume > 31 )
+    if( seconds < 1 || rate < 8000 || rate > 192000 || volume < 0 || volume > 127 )
     {
         fprintf( stderr, "-testmusic: bad SECONDS, RATE or VOLUME\n" );
         exit( 2 );
@@ -95,7 +96,7 @@ void Test_RenderMusic( void )
         fprintf( stderr, "-testmusic: %s is not a song\n", lump );
         exit( 2 );
     }
-    I_OPL_SetMusicVolume( volume * 127 / 31 );
+    I_OPL_SetMusicVolume( volume > 31 ? volume : volume * 127 / 31 );
     OPL_SDL_SetSilent( volume == 0 );
     while( prelude > 0 )
     {
