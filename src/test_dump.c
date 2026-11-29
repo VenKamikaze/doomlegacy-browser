@@ -29,6 +29,9 @@
 //   -testwalk FROM TO     the local player (the first one) walks forward, running, with
 //                         this machine's ticcmds built for game tics FROM to TO: a human
 //                         who is moving at the join, with no input device
+//   -testrunlag N         (F5, server) this machine runs its own game tics N tics behind the
+//                         ones it has made, as a host does after a stall: it makes tics past
+//                         the one that adds a joining player (bugs.md L91)
 //   -testconnectpasses    (brief 04) every 2 s, while CL_ConnectToServer or the repair download
 //                         loop runs, print how many passes it made: "TEST: connect passes: ..."
 //   -testcensus           print how many thinkers of each kind the level has,
@@ -1273,6 +1276,21 @@ void TestImpair_Report( void )
             impair_n_total, impair_n_lost, impair_n_dup, impair_n_reordered, impair_n_sent );
     fflush( stdout );
     impair_on = 0;  // once
+}
+
+// -testrunlag N: how many tics the server's own game runs behind the tics it has made.
+int TestDump_RunLag( void )
+{
+    static int  lag = -1;
+    int i;
+    if( lag < 0 )
+    {
+        lag = 0;
+        i = M_CheckParm( "-testrunlag" );
+        if( i && M_IsNextParm() )  lag = atoi( M_GetNextParm() );
+        if( lag < 0 )  lag = 0;
+    }
+    return lag;
 }
 
 // -testwalk: called at the end of G_BuildTiccmd for the local player.

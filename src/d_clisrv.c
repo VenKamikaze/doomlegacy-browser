@@ -6467,6 +6467,9 @@ static void SV_Send_Tic_Update( int count )
 
     // The server is a client too, but does not send cmdtic packets to itself.
     cl_need_tic=maketic;
+    // Test-only (-testrunlag): its own game runs behind the tics it has made.
+    if( TestDump_RunLag() )
+        cl_need_tic = ( maketic > gametic + TestDump_RunLag() )? maketic - TestDump_RunLag() : gametic;
 }
 
 

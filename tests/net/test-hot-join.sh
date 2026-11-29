@@ -10,6 +10,7 @@
 #   tests/net/test-hot-join.sh --no-force      # natural join timing: no -testunpausedelay, no applied-pause check (not in the default run; run it too)
 #   tests/net/test-hot-join.sh --bots          # also add two bots with long names (bugs.md L23, L24): the join must carry them
 #   tests/net/test-hot-join.sh --state N       # also write the text state (-teststate N) of tic N on both machines
+#   tests/net/test-hot-join.sh --iwad NAME     # another IWAD of testdata/ (default freedoom1.wad); F5: doom1.wad (the start faces 90 degrees)
 #   tests/net/test-hot-join.sh --join-after N  # seconds of play before the client starts (default 10)
 #   tests/net/test-hot-join.sh --play N        # seconds of game time to compare after the join (default 40)
 #   tests/net/test-hot-join.sh --walk FROM TO  # the host's player walks (runs forward) for game tics FROM..TO (-testwalk): a human
@@ -75,6 +76,7 @@ while [ $# -gt 0 ]; do
         --bots) bots=(+botgen 1 +botrandseed 136 -testaddbots 10 2); shift ;;
         --no-force) force=0; shift ;;
         --state) state=(-teststate ${2:?}); shift 2 ;;  # "N" or "FROM TO"
+        --iwad) iwad="$root/testdata/${2:?}"; shift 2 ;;
         --join-after) join_after="${2:?}"; shift 2 ;;
         --play) play="${2:?}"; shift 2 ;;
         --walk) walk=(-testwalk ${2:?} ${3:?}); shift 3 ;;

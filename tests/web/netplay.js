@@ -304,6 +304,11 @@ const SCENARIOS = {
   'hot-join-into-browser': { desc: 'browser host, a native joins in progress, WebTransport', transport: 'wt', machines: [B(), N({ late: true })] },
   'impaired': { desc: 'browser host, browser, native (late), ' + IMPAIR + ', WebTransport', transport: 'wt', impair: IMPAIR, machines: [B(), B(), N({ late: true })] },
   'impaired-ws': { desc: 'the same over the WebSocket', transport: 'ws', impair: IMPAIR, machines: [B(), B(), N({ late: true })] },
+  // F5 (bugs.md L91): the joiner walks from its first ticcmd, so a tic that the host runs with it and the others without it shows
+  'wt-walk': { desc: 'browser host, browser joiner at the start that walks from its first tic, WebTransport', transport: 'wt', machines: [B({ runlag: 4 }), B({ walk: [0, 100000] })] },
+  'native-walk': { desc: 'browser host, native joiner at the start that walks from its first tic, WebTransport', transport: 'wt', machines: [B({ runlag: 4 }), N({ walk: [0, 100000] })] },
+  'hot-join-browser-walk': { desc: 'browser host and joiner, a second browser that walks joins in progress, WebTransport', transport: 'wt', machines: [B({ runlag: 4 }), B(), B({ late: true, walk: [0, 100000] })] },
+  'hot-join-native-walk': { desc: 'browser host, a native that walks joins in progress, WebTransport', transport: 'wt', machines: [B({ runlag: 4 }), N({ late: true, walk: [0, 100000] })] },
   'bots': { desc: 'browser host with two bots, a browser joins in progress, WebTransport', transport: 'wt', bots: true, machines: [B(), B({ late: true })] },
 };
 
@@ -325,8 +330,11 @@ async function playGame(name, sc, run) {
       const args = [];
       if (i === 0) {
         args.push('-server', String(startersAtStart), '-warp', '1', '1');
+        if (d.runlag) { args.push('-testrunlag', String(d.runlag)); }   // F5: the host has made tics past the one that adds a joiner (L91)
         if (sc.bots) { args.push('+botgen', '1', '+botrandseed', '136', '-testaddbots', '10', '2'); }
       } else { args.push('-connect', code); }
+      // F5: a joiner that is already moving: its ticcmds, from the first one it sends, are not empty (L91)
+      if (d.walk) { args.push('-testwalk', String(d.walk[0]), String(d.walk[1])); }
       const o = { relay, transport: sc.transport, args, impair: spec(i) };
       const m = d.kind === 'browser' ? await startBrowser(mname, o) : startNative(mname, o);
       m.label = labels[i]; m.late = !!d.late;
