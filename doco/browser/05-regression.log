@@ -2,3 +2,4 @@ PASS	901	node tests/web/lobby.js --runs 3	exit 0: lobby: 568 passed, 4 failed
 PASS	763	node tests/web/netplay.js	exit 0: netplay: 337 passed, 0 failed
 PASS	140	node tests/web/netplay.js --runs 3 impaired	exit 0: netplay: 57 passed, 0 failed
 PASS	33	node tests/web/smoke.js	exit 0: smoke: 36 passed, 0 failed
+PASS	86	node tests/web/demo-page.js	exit 0: demo-page: 11 passed, 0 failed
