@@ -3747,6 +3747,10 @@ void CL_Reset (void)
     }
     D_CloseConnection();         // netgame=false
     cl_servernode = 0;  // preset client to server on self, but not connected
+    // No player of this machine is in the game any more (only CL_RemovePlayer cleared these): a process that
+    // played one game and joins a room next must not take its old player for the one in the room
+    // (server_refuse_handler, bugs.md L82).
+    localplayer[0] = localplayer[1] = 255;
     cl_error_status = 0;
 
     // Enable self server
@@ -5690,7 +5694,17 @@ static void servertic_handler( byte nnode )
 
     // Only advance to the next tic when all packet extensions are received.
     if( start_slot_ok? ( netseq[ BTIC_INDEX(start_tic) ] == 0xFF ) : ( seqbits == 0xFF ) )
+    {
         cl_need_tic = end_tic;
+        // A packet cut at the window (end_tic < start + numtics) did not bring all its tics: its start slot
+        // must not stay complete, or the first section alone of a resend of it takes it for whole, later,
+        // when the window has moved (bugs.md L81).
+        if( end_tic < start_tic + netbuffer->u.serverpak.numtics && start_slot_ok )
+        {
+            netseq[ BTIC_INDEX(start_tic) ] = 0;
+            netseq_numtics[ BTIC_INDEX(start_tic) ] = 0;
+        }
+    }
 
     return;
 
@@ -6669,6 +6683,20 @@ int CL_TestServerTics( void )
     gametic = 101;
     st_section( 100, 30, 0, 2, 0 ); st_section( 100, 30, 1, 2, 0 );
     fails += st_check( "a packet that starts a tic before gametic in two sections", 101, 130, 130 );
+
+    // (bugs.md L81) the client holds tics it has not run (gametic 100, tics to 101): (102, 31) arrives cut at
+    // gametic + 32 = 132, and is complete as far as it goes (cl_need_tic 132). Then the client has run to 132 and
+    // the first section only of a resend of (102, 31) arrives: it must not find the start slot complete and take
+    // tic 132 (which it does not carry) for whole. cl_need_tic must stay at 132.
+    cases++; st_reset( 100 ); st_section( 100, 2, 0, 1, 0 );
+    st_section( 102, 31, 0, 2, 0 ); st_section( 102, 31, 1, 2, 0 );
+    gametic = 132; memset( &netcmds[BTIC_INDEX(132)], 0, sizeof(netcmds[0]) );
+    st_section( 102, 31, 0, 2, 0 );
+    {
+        int bad = ( cl_need_tic != 132 );
+        printf( "TEST: servertics the first section of a resend of a cut packet does not complete tic 132: cl_need_tic %u (want 132): %s\n", (unsigned) cl_need_tic, bad? "FAIL" : "ok" );
+        fails += bad;
+    }
 
     netbuffer = save_nb;
     cl_need_tic = save_need; maketic = save_make; gametic = save_game;
