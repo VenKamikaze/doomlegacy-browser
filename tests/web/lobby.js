@@ -714,6 +714,12 @@ async function firstRecordOfLastRun(m) {
   return first;
 }
 
+function closedStats(text) {
+  const c = /vnet: closed \(([^,]+), room ([A-Z2-9-]+)\): sent (\d+) datagrams/.exec(text);
+  const l = /largest datagram sent (\d+) bytes \(packet type (\d+)\)/.exec(text);
+  return { closed: !!c, largest: l ? +l[1] : 0, type: l ? +l[2] : -1 };
+}
+
 // ---- the failures of section D ------------------------------------------------------------------------------------
 
 // Waits for the page of m to show a network game that ended (kind 3); returns { secs, net } or null. The line must hold `raw` (the
@@ -877,7 +883,7 @@ SCENARIOS['failures'] = { desc: 'every failure of section D: its game line and i
   {
     // a native host that plays with a PWAD: a browser has none, and never takes one from the host
     const pwad = path.join(tmpRoot, 'tiny.wad');
-    const lump = Buffer.alloc(64, 7);
+    const lump = Buffer.alloc(6000, 7);   // big enough that a transfer shows as 1,100-byte file fragments
     const head = Buffer.alloc(12); head.write('PWAD', 0); head.writeInt32LE(1, 4); head.writeInt32LE(12 + lump.length, 8);
     const entry = Buffer.alloc(16); entry.writeInt32LE(12, 0); entry.writeInt32LE(lump.length, 4); entry.write('TESTLMP1', 8);
     fs.writeFileSync(pwad, Buffer.concat([head, lump, entry]));
@@ -890,6 +896,11 @@ SCENARIOS['failures'] = { desc: 'every failure of section D: its game line and i
       await expectEnd(B, 'other game data (the host has a PWAD)', /Different game data: the host has game files this browser does not have/, /Different game data: the host has game files this browser does not have.*never sent between players/, 20);
       check(/A browser never downloads game files/.test(B.text()), 'a PWAD: the joiner\'s log says it never downloads game files');
       check(!/Sending file|Requested file/.test(N.text()), 'a PWAD: the host was never asked for the file and sent none (no "Sending file" in its verbose log)', (/Sending file[^\n]*/.exec(N.text()) || [''])[0]);
+      await sleep(1500);
+      await N.quit();
+      await N.waitEnd(10000);
+      const cs = closedStats(N.text());
+      check(cs.closed && cs.largest > 0 && cs.largest < 1000, `a PWAD: the host's largest datagram was ${cs.largest} bytes: no 1,100-byte file fragment of the 6,000-byte file left it`, N.text().split('\n').slice(-3).join(' | '));
     }
     await w.close();
   }
