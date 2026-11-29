@@ -18,6 +18,12 @@
 //   NETPLAY_SABOTAGE=nogate    (testmode) page.js is served with its test-mode gate taken out: the "does nothing" checks must fail
 //   NETPLAY_SABOTAGE=noerrpage (errors) the page's network bar is not read: the "failure visible on the page" checks must fail
 //
+// A deployed site (brief 06, tests/deploy/check-deploy.sh): with NETPLAY_SITE=https://game.example.org/games/doom-test/ (a test-mode
+// copy of the site: config.js with testMode: true) the scenario `site` plays pages from that URL (NETPLAY_SITE_MACHINES, default bb), through the relay the site's
+// config.js names, and a native game over the relay's UDP address NETPLAY_SITE_UDP (HOST:PORT); NETPLAY_SITE_TRANSPORT=wt|ws is the
+// transport the pages must log, NETPLAY_CHROMIUM_ARGS a JSON array of Chromium flags (a host-resolver rule, a certificate, ...),
+// NETPLAY_SITE_IWAD the native player's IWAD (default testdata/doom1.wad, the one the site serves). No local server or relay.
+//
 // Needs build/wasm/bin (scripts/build-wasm.sh), the native build/native/bin/doomlegacy (scripts/build-native.sh),
 // testdata/freedoom1.wad (scripts/fetch-test-data.sh) and the relay (scripts/build-relay.sh, built here if it is
 // missing). Run one scenario at a time on a machine that is not busy: the games run in real time and each takes a core.
@@ -43,7 +49,9 @@ const L = require('./lib.js');
 const root = L.root;
 const GAME = process.env.NETPLAY_GAME || path.join(root, 'build', 'native', 'bin', 'doomlegacy');
 const RELAY_BIN = process.env.NETPLAY_RELAY || path.join(root, 'build', 'relay', 'vnet-relay');
-const IWAD = L.IWAD;
+const SITE = process.env.NETPLAY_SITE || '';
+const IWAD_NAME = process.env.NETPLAY_IWAD || 'freedoom1.wad';      // another IWAD of testdata/ for the local scenarios (brief 06: doom1.wad)
+const IWAD = SITE ? (process.env.NETPLAY_SITE_IWAD || path.join(root, 'testdata', 'doom1.wad')) : path.join(root, 'testdata', IWAD_NAME);
 const DIFF = path.join(root, 'tests', 'tools', 'testdump-diff.py');
 const REC = 28;                       // bytes per tic in a -testdump file
 const TICRATE = 35;
@@ -110,6 +118,13 @@ async function startRelay(origin, extra) {
 let envState = null;    // { server, browser, base, origin }
 async function env() {
   if (!envState) {
+    if (SITE) {
+      if (!fs.existsSync(IWAD)) { throw new Error(IWAD + ' not found: run scripts/fetch-test-data.sh --only doom1'); }
+      const u = new URL(SITE);
+      const browser = await chromium.launch({ args: JSON.parse(process.env.NETPLAY_CHROMIUM_ARGS || '[]') });
+      envState = { server: null, browser, base: new URL('index.html', SITE).href, origin: u.host };
+      return envState;
+    }
     if (!fs.existsSync(path.join(L.BUILD, 'doomlegacy.wasm'))) { throw new Error(L.BUILD + '/doomlegacy.wasm not found: run scripts/build-wasm.sh'); }
     if (!fs.existsSync(IWAD)) { throw new Error(IWAD + ' not found: run scripts/fetch-test-data.sh'); }
     const server = await serve(L.BUILD, {}, 0);
@@ -122,7 +137,7 @@ async function env() {
 async function closeEnv() {
   if (!envState) { return; }
   try { await envState.browser.close(); } catch (e) { /* gone */ }
-  await new Promise((r) => envState.server.close(r));
+  if (envState.server) { await new Promise((r) => envState.server.close(r)); }
   envState = null;
 }
 
@@ -139,11 +154,12 @@ async function startBrowser(name, o) {
   const e = await env();
   const m = { name, kind: 'browser', lines: [], errors: [], dumpName: name + '.bin', ended: false };
   const q = new URLSearchParams({
-    test: '1', persist: '0', home: '/work', audio: 'dummy', raw: '1', iwad: '/freedoom1.wad',
+    test: '1', persist: '0', home: '/work', audio: 'dummy', raw: '1', iwad: '/' + IWAD_NAME,
     relay: o.relay ? o.relay.ws : '', args: JSON.stringify(['-nosound', '-skill', '3'].concat(o.args, ['-testdump', m.dumpName])),
   });
   if (!o.relay) { q.delete('relay'); }
-  if (o.transport === 'wt' && SABOTAGE !== 'nowt') { q.set('relay_wt', o.relay.wt); q.set('relay_cert', o.relay.cert); }
+  if (SITE) { for (const k of ['raw', 'iwad', 'relay']) { q.delete(k); } }      // the site's own config.js gives the data and the relay
+  else if (o.transport === 'wt' && SABOTAGE !== 'nowt') { q.set('relay_wt', o.relay.wt); q.set('relay_cert', o.relay.cert); }
   if (o.impair) { q.set('impair', o.impair); }
   for (const k of Object.keys(o.query || {})) { q.set(k, o.query[k]); }
   m.context = await e.browser.newContext({ viewport: { width: 800, height: 600 } });
@@ -244,6 +260,7 @@ function roomCode(m) { const r = /vnet: room code ([A-Z2-9]{6}) /.exec(m.text())
 function compareDumps(a, b, tag) {
   const fa = path.join(tmpRoot, tag + '-a.bin'), fb = path.join(tmpRoot, tag + '-b.bin');
   fs.writeFileSync(fa, a); fs.writeFileSync(fb, b);
+  if (process.env.NETPLAY_KEEP_DUMPS) { fs.copyFileSync(fa, path.join(process.env.NETPLAY_KEEP_DUMPS, tag + '-a.bin')); fs.copyFileSync(fb, path.join(process.env.NETPLAY_KEEP_DUMPS, tag + '-b.bin')); }
   const r = spawnSync('python3', ['-I', DIFF, '--common', fa, fb], { encoding: 'utf8' });
   fs.rmSync(fa, { force: true }); fs.rmSync(fb, { force: true });
   return { ok: r.status === 0, text: (r.stdout + r.stderr).trim().split('\n')[0] };
@@ -274,6 +291,10 @@ function closedStats(text) {
 
 const B = (extra) => Object.assign({ kind: 'browser' }, extra), N = (extra) => Object.assign({ kind: 'native' }, extra);
 const SCENARIOS = {
+  // brief 06: only with NETPLAY_SITE (above); the host and a browser from the site's page, a native player over the relay's UDP port
+  // NETPLAY_SITE_MACHINES: b = a browser, n = a native player, the host first, all at the start (default bb; bbn is three machines, see bugs.md L91)
+  ...(SITE ? { 'site': { desc: 'a deployed site: machines ' + (process.env.NETPLAY_SITE_MACHINES || 'bb') + ' (b browser, n native; the host first) at the start, ' + (process.env.NETPLAY_SITE_TRANSPORT === 'wt' ? 'WebTransport' : 'WebSocket'),
+    transport: process.env.NETPLAY_SITE_TRANSPORT === 'wt' ? 'wt' : 'ws', machines: (process.env.NETPLAY_SITE_MACHINES || 'bb').split('').map((c) => (c === 'n' ? N() : B())) } } : {}),
   'ws': { desc: 'browser host, browser joiner at the start, WebSocket', transport: 'ws', machines: [B(), B()] },
   'wt': { desc: 'browser host, browser joiner at the start, WebTransport', transport: 'wt', machines: [B(), B()] },
   'browser-host-native': { desc: 'browser host, native joiner at the start, WebTransport', transport: 'wt', machines: [B(), N()] },
@@ -291,7 +312,7 @@ async function playGame(name, sc, run) {
   const e = await env();
   const t0 = now();
   console.log(`== ${name} run ${run}: ${sc.desc}`);
-  const relay = await startRelay(e.origin);
+  const relay = SITE ? { udp: process.env.NETPLAY_SITE_UDP || '', ws: '', wt: '', cert: '', log: () => '', stop: async () => {} } : await startRelay(e.origin);
   const machines = [];
   const labels = ['host', 'A', 'B'];
   const startAt = {};
@@ -362,6 +383,7 @@ async function playGame(name, sc, run) {
       await m.waitEnd(25000);
     }
     await sleep(300);
+    if (process.env.NETPLAY_KEEP_DUMPS) { for (const m of machines) { fs.writeFileSync(path.join(process.env.NETPLAY_KEEP_DUMPS, m.name + '.log'), m.text()); } }
     await relay.stop();
     const secs = Math.round((now() - t0) / 1000);
 
@@ -905,6 +927,35 @@ async function testModeScenario() {
   await new Promise((r) => serverOn.close(r));
 }
 
+// ---- site-page (brief 06): the deployed page itself, NETPLAY_SITE_PUBLIC=https://game.example.org/games/doom/ ---------------------
+// The page of a real deployment: it downloads and checks the data from the site, ignores ?test=1 (testMode: false) and starts a normal game.
+async function sitePageScenario() {
+  const e = await env();
+  const pub = process.env.NETPLAY_SITE_PUBLIC;
+  if (!pub) { throw new Error('site-page needs NETPLAY_SITE_PUBLIC (the page\'s directory URL)'); }
+  const ctx = await e.browser.newContext({ viewport: { width: 800, height: 600 } });
+  const page = await ctx.newPage();
+  const lines = [];
+  page.on('console', (msg) => lines.push(msg.text()));
+  page.on('pageerror', (err) => lines.push('pageerror: ' + err.message));
+  console.log('== site-page: ' + pub + '?test=1&args=-warp 1 3');
+  await page.goto(new URL('index.html', pub).href + '?' + new URLSearchParams({ test: '1', args: '-nosound -warp 1 3 -skill 1', persist: '0' }));
+  const st = await L.waitState(page, ['ready', 'nodata', 'error'], 120000);
+  check(st === 'ready', 'the page downloaded the IWAD from the site, checked it and is ready', st + ': ' + (await page.evaluate(() => document.getElementById('status').textContent)));
+  check(await page.evaluate(() => typeof window.dlTest === 'undefined' && document.getElementById('testinfo').hidden), '?test=1 gave no test hooks (no window.dlTest, no "test mode" line)');
+  await page.evaluate(() => { const o = window.Module.callMain; window.Module.callMain = function (a) { window.dlTestArgs = a.slice(); return o.apply(this, arguments); }; });
+  await page.click('#start');
+  await sleep(4000);
+  const r = await page.evaluate(() => ({ state: window.dlState, args: window.dlTestArgs || null, relay: window.DL_CONFIG.relay, testMode: window.DL_CONFIG.testMode }));
+  check(r.state === 'running', 'the game started and runs', r.state);
+  check(r.args && !r.args.includes('-warp') && !r.args.includes('-nosound') && r.args.includes('-iwad'), 'the game got only the page\'s own arguments, not args= (it starts at the title screen)', JSON.stringify(r.args));
+  check(r.testMode === false, 'config.js: testMode is false');
+  check(lines.filter((l) => /\?test=1 is ignored/.test(l)).length === 1, 'the console says once that ?test=1 is ignored');
+  check(!lines.some((l) => /^pageerror/.test(l)), 'no page error');
+  console.log('  relay in config.js: ' + r.relay);
+  await ctx.close();
+}
+
 async function spinScenario() {
   const e = await env();
   const relay = await startRelay(e.origin);
@@ -1442,6 +1493,7 @@ const HIDDEN = {
 // ---- main -------------------------------------------------------------------------------------------------------
 
 const SPECIAL = {
+  ...(SITE ? { 'site-page': { desc: 'brief 06: the deployed page (NETPLAY_SITE_PUBLIC): data downloaded, ?test=1 ignored, the game starts', run: sitePageScenario } } : {}),
   'errors': { desc: 'section 5: relay unreachable, no such room, room full, relay lost, member dropped, host gone, bad -relay', run: errorsScenario },
   'knobs': { desc: 'section 3: the address bar has no effect without ?test=1; the knobs act with it; bad values are refused', run: knobsScenario },
   'testmode': { desc: 'brief 06: ?test=1 does nothing on a deployed page unless config.js has testMode: true (fakehost=example.org); on this machine it acts', run: testModeScenario },

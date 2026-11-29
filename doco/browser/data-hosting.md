@@ -1,6 +1,6 @@
 # Hosting the game data
 
-The browser build does not contain the game. The page (`web/data.js`) downloads one file, the Doom shareware IWAD `DOOM1.WAD` (version 1.9), from a URL you choose, checks it, and keeps it in the visitor's browser. This page says what to put on the server. It is about the data file; the whole deployment (Apache with TLS, the relay, desktop players) is brief 06's.
+The browser build does not contain the game. The page (`web/data.js`) downloads one file, the Doom shareware IWAD `DOOM1.WAD` (version 1.9), from a URL you choose, checks it, and keeps it in the visitor's browser. This page says what to put on the server. It is about the data file; the whole deployment (Apache with TLS, the relay, desktop players) is in [`deploy.md`](deploy.md).
 
 Only the **shareware** `DOOM1.WAD` is offered for public download (decisions D9 and D14). A person who owns the registered `DOOM.WAD`, `DOOM2.WAD` or another IWAD can pick it in the page ("Use your own copy..."); it stays on their machine and is never uploaded.
 
@@ -16,7 +16,7 @@ Freedoom 0.13.0 (BSD-3-Clause) can be served instead or as well (`freedoom1.wad`
 
 ## Telling the page where it is: `config.js`
 
-`config.js` sits next to `index.html`. Edit the copy in the folder you serve, not the one in `build/wasm/bin` (a rebuild overwrites that one):
+`config.js` sits next to `index.html`. Edit the copy in the folder you serve, not the one in `build/wasm/bin` (a rebuild overwrites that one whenever `web/config.js` is newer; `deploy.md` keeps the operator's copy outside the build):
 
 ```js
 window.DL_CONFIG = { data: {
@@ -75,7 +75,7 @@ The page asks the browser to keep the data (`navigator.storage.persist()`, once,
 
 If you replace the file on the server and want visitors to get it, change the file's URL (`doom1-v2.wad`) and `config.js`, or turn `revalidate` on. For a file that never changes there is nothing to do.
 
-Still send good cache headers for other clients (a proxy, `curl`): `Cache-Control: public, max-age=86400` and an `ETag` (Apache sends one for static files). For the page's own files (`index.html`, `config.js`, `iwads.js`, `data.js`, `page.js`, `page.css`, `doomlegacy.js`, `doomlegacy.wasm`) use `no-cache`, so that a new build reaches every browser on its next load and the files stay of one build.
+Still send good cache headers for other clients (a proxy, `curl`): `Cache-Control: public, max-age=86400` and an `ETag` (Apache sends one for static files). For the page's own files (`index.html`, `config.js`, `iwads.js`, `data.js`, `page.js`, `page.css`, `doomlegacy.js`, `doomlegacy.wasm`, `legacy.wad`) use `no-cache`, so that a new build reaches every browser on its next load and the files stay of one build.
 
 ## CORS
 
@@ -115,14 +115,14 @@ Modules: `mod_mime`, `mod_filter` (for `AddOutputFilterByType` in 2.4), `mod_def
         AddType application/wasm .wasm
         AddOutputFilterByType DEFLATE application/octet-stream application/wasm text/html text/css text/javascript application/javascript
 
-        # The page keeps its own copy of the data, so this matters for other clients only.
-        <FilesMatch "\.wad$">
+        # The page, its scripts, the wasm and legacy.wad (the build's own resources: a .wad too) change with each
+        # deployment and must be of one build.
+        Header set Cache-Control "no-cache"
+        # The page keeps its own copy of the data, so this matters for other clients only. Name the data file: a rule
+        # for every *.wad would also catch legacy.wad.
+        <Files "doom1.wad">
             Header set Cache-Control "public, max-age=86400"
-        </FilesMatch>
-        # The page, its scripts and the wasm change with each deployment and must be of one build.
-        <FilesMatch "\.(html|js|css|wasm)$">
-            Header set Cache-Control "no-cache"
-        </FilesMatch>
+        </Files>
     </Directory>
 </VirtualHost>
 ```
@@ -163,8 +163,8 @@ Modules: `mod_mime`, `mod_filter` (for `AddOutputFilterByType` in 2.4), `mod_def
 
 ## The relay for network games (brief 04)
 
-`web/config.js` has one more entry, `relay`, next to `data`. It is the vnet relay's WebSocket URL: `ws://HOST:PORT/vnet` for a trial, `wss://HOST/vnet` behind TLS in production. The default is `''`: the page offers no network game, and the game refuses `-relay` with a message. Brief 06 writes the deployment (the relay behind Caddy or nginx, the WebTransport port, certificates); until then:
+`web/config.js` has one more entry, `relay`, next to `data`. It is the vnet relay's WebSocket URL: `ws://HOST:PORT/vnet` for a trial, `wss://HOST/vnet` behind TLS in production. The default is `''`: the page offers no network game, and the game refuses `-relay` with a message. [`deploy.md`](deploy.md) is the deployment (Apache in front of the relay, the WebTransport port, certificates, the relay's limits). What the page does with it:
 
 - The page passes `relay` to the game, which asks vnet for `VNET_BACKEND_RELAY_AUTO`: with a `wss://` URL it also tries WebTransport at `https://` + the same host, port and path (3 s), and falls back to the WebSocket. The relay needs `-wt ADDR` with `-wt-cert` and `-wt-key` for that (`ext/vnet/relay/README.md`); the WebSocket endpoint stays up as the fallback. The game logs which one it got (`vnet: transport relay-wt` or `relay-ws`).
 - `-origins HOST[:PORT]` on the relay must be the page's host (and port, if not the default).
-- The relay is `config.js`'s. When it names one, nothing in the address changes it, not even with `?test=1` (any page accepts `?test=1`, so a link could otherwise send visitors to another relay): `relay=`, `relay_wt=` and `relay_cert=` are ignored (the console says so). Only a page whose `config.js` names no relay **and** that is served from this machine (`localhost`, `127.x.x.x`, `::1`) takes them, with `?test=1`; on any other host they are ignored too, so a deployed page with no relay in `config.js` offers no network game whatever its address says. `impair=` and `args=` are unchanged: (a deployed page with a relay still runs `?test=1&args=-server%202`, which is how a game is started until brief 05). The scheme must be in lower case (`ws://`, `wss://`, `https://`: vnet compares it case-sensitively) and the relay URL at most 159 characters. There is no menu or lobby yet (brief 05): a game is started with test arguments (`?test=1&args=-server%202`).
+- The relay is `config.js`'s. When it names one, nothing in the address changes it, not even with `?test=1` (any page accepts `?test=1`, so a link could otherwise send visitors to another relay): `relay=`, `relay_wt=` and `relay_cert=` are ignored (the console says so). Only a page whose `config.js` names no relay **and** that is served from this machine (`localhost`, `127.x.x.x`, `::1`) takes them, with `?test=1`; on any other host they are ignored too, so a deployed page with no relay in `config.js` offers no network game whatever its address says. **`?test=1` itself acts on a deployed page only when `config.js` has `testMode: true`** (brief 06; the default is `false`, and a public site must keep it): `args=` (any game argument), `impair=`, `files=`, `persist=`, `home=`, `fast=` and the other hooks of `web/page.js` are test hooks, and a link must not be able to hand a visitor's game command-line arguments. With `testMode: false`, `?test=1` does nothing on a deployed page and the console says so once; on a page served from this machine (`localhost`, `127.x.x.x`, `::1`: `scripts/serve-wasm.sh` and the tests) it acts as before. `relay=`, `relay_wt=` and `relay_cert=` never act on a deployed page, whatever `testMode` says. The scheme must be in lower case (`ws://`, `wss://`, `https://`: vnet compares it case-sensitively) and the relay URL at most 159 characters. A game is started from the page's start screen, with the entry points of brief 05 (`?host`, `?join=CODE`); while that brief is not merged, with test arguments on a local page (`?test=1&args=-server%202`).
