@@ -9,7 +9,7 @@ You work **one chunk at a time**. For each chunk you write a brief, have it impl
 
 ## 0. Where things stand (hand-off: update this after every merge)
 
-**29 Nov 2026.** The set-up, F1, **brief 00**, **brief 01**, **F2**, **F3**, **brief 02**, **brief 03**, **F4**, **brief 04**, **brief 04b**, **brief 05**, **brief 06** and **M1** are done and merged into `claudeai` (each by a `--no-ff` merge of its `browser/NN-*` or `browser/Fn-*` branch; the user is play-testing the network game; fixes from it so far: L84, L110, L111, L112). Queued, the user's word (29 Nov 2026): F5 (L91, the join race), now that 05 is merged; then 07 (PWADs: the host loads them in the page, joiners are offered them; never an IWAD).
+**29 Nov 2026.** The set-up, F1, **brief 00**, **brief 01**, **F2**, **F3**, **brief 02**, **brief 03**, **F4**, **brief 04**, **brief 04b**, **brief 05**, **brief 06**, **M1** and **F5** are done and merged into `claudeai` (each by a `--no-ff` merge of its `browser/NN-*` or `browser/Fn-*` branch; the user is play-testing the network game; fixes from it so far: L84, L110, L111, L112). Queued, the user's word (29 Nov 2026): 07 (PWADs: the host loads them in the page, joiners are offered them; never an IWAD).
 
 - The repository is tidied into upstream's SVN trunk layout (r1749). `main` keeps the pristine extract of the release archives (`b1daf91`).
 - vnet is at `ext/vnet` (`v0.5.0`, `8572c74`). Its datagrams are unordered (`ext/vnet/README.md:17`).
@@ -46,7 +46,7 @@ You work **one chunk at a time**. For each chunk you write a brief, have it impl
   - test data is Freedoom and `DOOM1.WAD`;
   - the git model is `claudeai`, `browser/NN-*` and `fix/*`.
 - **Not checked yet:** whether upstream SVN has fixed L1, L13, L15, L21 or L22, and whether its maintainer accepts patches. SourceForge can't be read from the cloud container; the user can check (F1's Outcome has the command).
-- **Next:** F5 (in its fix round), then 07 (above). 06's AC6 is done (29 Nov 2026): the guide's play step and `check-deploy.sh` use `?host` and the invite link (`tests/web/site-play.js`). M1 is done (29 Nov 2026). 05 is done (29 Nov 2026). 04b is done (29 Nov 2026). 04 is done (28 Nov 2026). F4 is done (28 Nov 2026). Briefs 02 and 03 are done (27 and 28 Nov 2026); their play-test steps are in their Outcomes. 03's default data is the shareware `DOOM1.WAD` (D14).
+- **Next:** 07 (above), and a fix chunk for L116 (a bot's pointer to a removed thing parts a browser joining a bot game on `DOOM1.WAD`). F5 is done (29 Nov 2026): a tic made before a player was in the game runs an empty ticcmd for that player on every machine (`SV_Maketic`, `servertic_handler`), and a client's ring is reset when it takes a server's configuration; `-testrunlag`, `-teststall`, `tests/net/test-rejoin.sh`. 06's AC6 is done (29 Nov 2026): the guide's play step and `check-deploy.sh` use `?host` and the invite link (`tests/web/site-play.js`). M1 is done (29 Nov 2026). 05 is done (29 Nov 2026). 04b is done (29 Nov 2026). 04 is done (28 Nov 2026). F4 is done (28 Nov 2026). Briefs 02 and 03 are done (27 and 28 Nov 2026); their play-test steps are in their Outcomes. 03's default data is the shareware `DOOM1.WAD` (D14).
 
 ## 1. Read first, in this order
 

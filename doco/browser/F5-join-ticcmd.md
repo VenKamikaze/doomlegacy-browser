@@ -85,7 +85,7 @@ The shareware `DOOM1.WAD`, the page's default data (D14), shows it as one tic of
 
 ## Outcome
 
-Status: **done by the implementer, 29 Nov 2026 (review pending)**. Branch `browser/F5-join-ticcmd`; commits `6a78d15` (tests first), `4ac8ab0` (the fix), `f633c6a` (fix round: bots, the mask), and the records.
+Status: **done, 29 Nov 2026** (an independent review, one fix round, a re-review, verified by the coordinator and merged into `claudeai`; L115 and L116 are recorded, not fixed). Branch `browser/F5-join-ticcmd`; commits `6a78d15` (tests first), `4ac8ab0` (the fix), `f633c6a` (fix round: bots, the mask), and the records.
 
 ### The fix and the choice
 
@@ -142,3 +142,25 @@ Merged `origin/claudeai` twice (1f73163, then add3651): one conflict, in `tests/
 9. `tests/deploy/check-deploy.sh`: the comment on Freedoom now says L91 is fixed; the IWAD is unchanged.
 
 Re-run: `test-rejoin.sh` 5 of 5 (257 s); failure proofs 0 of 3 for both parts reverted, for `SV_Maketic` reverted and for the client's clearing reverted; `test-hot-join.sh --iwad doom1.wad --together` with the lag and a walking joiner: 5 of 5 (a build without the fix 2 of 5); `savegame-portable.sh --only bots` 22 passed, 0 failed; `demo-hash.sh` 11 of 11 (318 s); `netplay.js` with `DOOM1.WAD`, one run each: `wt` 13 passed, `hot-join-browser` 18, `wt-walk` 13, `hot-join-browser-walk` 18, `hot-join-native-walk` 14, none failed.
+
+### Re-review and coordinator verification (29 Nov 2026, at `aea3cd0`)
+
+**Re-review of fix round 1:** every finding fixed or dealt with; no new engine bug. On the two engine changes: a bot's ticcmd never comes from the server's packet (bots are not in the mask; every machine's `G_Ticker` builds it into the whole slot, `g_game.c:1767`, after the client's zeroing), and the 16-bit lap hash is read and written only in `d_clisrv.c`, never saved or sent; `NETCMD_HASH_NONE` (0x100) matches no lap. Three nits: two in `building.md` (the `-testrunlag` row's L115 sentence, no row for `-teststall`), fixed by the coordinator; and the new `-testservertics` case calls `CL_Reset_tic_ring()` itself, so no test fails if the call in `server_cfg_handler` is taken out (left as it is: the reset is one line, read in review). The re-review also ran `bots-native-wasm.sh` (identical, 2,800 records), the whole `savegame-portable.sh` (117 passed, 0 failed), `NETPLAY_IWAD=doom1.wad netplay.js wt` (13 passed) and `bots` (the L116 failure as before, at the joiner's first record, during the join's pause), and the reset proof (a build whose reset does nothing fails the new case).
+
+**Coordinator:** a clean native, wasm and relay build, then each test alone:
+
+| Test | Result |
+|---|---|
+| `tests/net/servertic-sections.sh` | 11 cases, 0 failures |
+| `tests/net/test-rejoin.sh` | PASS |
+| `test-hot-join.sh` plain, `--bots` | PASS, PASS |
+| `test-hot-join.sh --together --iwad doom1.wad`, host `-testrunlag 4`, joiner `-testwalk 0 100000` | PASS |
+| `tests/net/test-relay.sh` (impaired) | PASS |
+| `NETPLAY_IWAD=doom1.wad netplay.js wt hot-join-browser wt-walk hot-join-browser-walk hot-join-native-walk` | 76 passed, 0 failed |
+| `netplay.js ws hidden-joiner` (Freedoom) | 26 passed, 0 failed |
+| `lobby.js` | 239 passed, 0 failed |
+| `demo-hash.sh` | 11 of 11 |
+| `asan-demos.sh --rebuild` | 53 sites, 53 known, 0 new; hot-join PASS |
+| Fresh clone, empty `EM_CACHE` | native and wasm build with no download; `servertic-sections.sh` 11 cases |
+
+Open after F5: L116 (a bot's pointer to a removed thing at a join: the joiner is repaired, then kicked; a fix chunk), L115 (the `PT_NETWAIT` random state without a gametic check; reachable without the hook only by reordering), L117 (timing flakes with `DOOM1.WAD`), L114.
