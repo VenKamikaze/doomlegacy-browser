@@ -887,7 +887,7 @@ SCENARIOS['failures'] = { desc: 'every failure of section D: its game line and i
     }
     await w.close();
   }
-  // ---- other game data: Freedoom 1 against DOOM1.WAD, then a PWAD; no file is ever sent
+  // ---- other game data: Freedoom 1 against DOOM1.WAD (no file is sent), then a native host with a PWAD (brief 07: a browser takes PWADs)
   {
     const w = await newWorld();
     const A = await openPage(w, 'A', { query: 'host', args: ['-v'] });
@@ -903,30 +903,35 @@ SCENARIOS['failures'] = { desc: 'every failure of section D: its game line and i
     await w.close();
   }
   {
-    // a native host that plays with a PWAD: a browser has none, and never takes one from the host
+    // a native host that plays with a PWAD: a browser joiner has none and (since brief 07) takes it from the host, and only it
     const pwad = path.join(tmpRoot, 'tiny.wad');
     const lump = Buffer.alloc(6000, 7);   // big enough that a transfer shows as 1,100-byte file fragments
     const head = Buffer.alloc(12); head.write('PWAD', 0); head.writeInt32LE(1, 4); head.writeInt32LE(12 + lump.length, 8);
     const entry = Buffer.alloc(16); entry.writeInt32LE(12, 0); entry.writeInt32LE(lump.length, 4); entry.write('TESTLMP1', 8);
     fs.writeFileSync(pwad, Buffer.concat([head, lump, entry]));
     const w = await newWorld();
-    const N = startNative(w, 'Npwad', { args: ['-v', '-file', pwad, '-server', '1', '-warp', '1', '1'] });
+    const N = startNative(w, 'Npwad', { args: ['-v', '+showmessages', '4', '-file', pwad, '-server', '1', '-warp', '1', '1'] });
     const code = await waitFor(async () => logCode(N), 60000);
     if (check(!!code, 'a PWAD: the native host has a room', N.text().slice(-300))) {
       const B = await openPage(w, 'B', { query: 'join=' + code });
       await clickStart(B);
-      await expectEnd(B, 'other game data (the host has a PWAD)', /Different game data: the host has game files this browser does not have/, /You cannot join this game: the host uses game files that this browser does not have.*never sent between players/, 20);
-      check(/A browser never downloads game files/.test(B.text()), 'a PWAD: the joiner\'s log says it never downloads game files');
-      check(!/Sending file|Requested file/.test(N.text()), 'a PWAD: the host was never asked for the file and sent none (no "Sending file" in its verbose log)', (/Sending file[^\n]*/.exec(N.text()) || [''])[0]);
+      const inRoom = await waitPlayers(B, 2, 60000);
+      check(!!inRoom, 'a PWAD: the browser joiner, which has none, takes it from the host and is in the room', JSON.stringify(await B.net()));
+      const fileSize = await B.page.evaluate(() => { const b = window.dlTest.readFile('/work/DOWNLOAD/tiny.wad'); return b ? b.length : -1; });
+      check(fileSize === 6000 + 12 + 16, 'a PWAD: tiny.wad arrived whole in the joiner\'s DOWNLOAD directory', String(fileSize));
+      const got = await B.page.evaluate(() => { const b = window.dlTest.readFile('/work/DOWNLOAD/tiny.wad'); return b ? Array.from(b.subarray(0, 4)).map((c) => String.fromCharCode(c)).join('') + ':' + b.length : ''; });
+      check(got === 'PWAD:6028', 'a PWAD: the file is the host\'s (it starts with PWAD, 6,028 bytes)', got);
+      const dl = await B.page.evaluate(() => window.dlTest.listFiles('/work/DOWNLOAD'));
+      check(JSON.stringify(dl) === JSON.stringify(['tiny.wad']), 'a PWAD: and tiny.wad is all that came (no IWAD, no other file)', JSON.stringify(dl));
       await sleep(1500);
       await N.quit();
       await N.waitEnd(10000);
       const cs = closedStats(N.text());
-      check(cs.closed && cs.largest > 0 && cs.largest < 1000, `a PWAD: the host's largest datagram was ${cs.largest} bytes: no 1,100-byte file fragment of the 6,000-byte file left it`, N.text().split('\n').slice(-3).join(' | '));
+      check(cs.closed && cs.largest === 1100, `a PWAD: the host's largest datagram was ${cs.largest} bytes: the 6,000-byte file left as 1,100-byte fragments`, N.text().split('\n').slice(-3).join(' | '));
     }
     await w.close();
   }
-  // ---- a native client whose legacy.wad is not the page's (one byte added): it asks the browser host for the file, and is answered
+  // ---- a native client whose legacy.wad is not the page's (one byte added): it asks the browser host for the file (a PWAD by its header), which never sends legacy.wad; it is answered
   {
     const dir = path.join(tmpRoot, 'modified');
     fs.mkdirSync(dir, { recursive: true });
@@ -939,7 +944,7 @@ SCENARIOS['failures'] = { desc: 'every failure of section D: its game line and i
     const p = await waitPlayers(A, 1, 60000) || await waitPanel(A, 60000);
     const M = startNative(w, 'M', { game: path.join(dir, 'doomlegacy'), args: ['-connect', p.code] });
     const t0 = now();
-    const got = await waitFor(async () => /refuses connection: This host sends no files: you need the same legacy\.wad/.test(M.text()), 30000);
+    const got = await waitFor(async () => /refuses connection: The host does not send legacy\.wad: use the same version of the game/.test(M.text()), 30000);
     check(!!got, `a client with a different legacy.wad is answered, with the reason, not left waiting (${((now() - t0) / 1000).toFixed(1)} s)`, M.text().split('\n').slice(-4).join(' | '));
     check(await M.alive(), 'and its game is still running, at its title screen');
     check(((await A.panel()) || {}).room && (await A.panel()).room.names.length === 1, 'and the browser host still has one player');
@@ -951,7 +956,7 @@ SCENARIOS['failures'] = { desc: 'every failure of section D: its game line and i
     const HOSTILE = path.join(root, 'build', 'native-hostile', 'bin', 'doomlegacy');
     // files the client was sent: everything in its home but its own config and log
     const received = (m, name) => { try { return execFileSync('find', [m.dir, '-name', name, '-size', '+0'], { encoding: 'utf8' }).trim(); } catch (e) { return ''; } };
-    // 1. a browser host: nothing at all leaves it
+    // 1. a browser host: the IWAD never leaves it
     {
       const w = await newWorld();
       const A = await openPage(w, 'A', { query: 'host', args: ['-v'] });
@@ -962,7 +967,7 @@ SCENARIOS['failures'] = { desc: 'every failure of section D: its game line and i
       await sleep(12000);
       check(!received(H, 'doom1.wad'), 'a hostile client asks a browser host for the IWAD: it received no doom1.wad', received(H, 'doom1.wad'));
       check(!/Sending file/.test(A.text()), 'and the browser host never started to send a file (no "Sending file" in its verbose log)');
-      check(/refuses connection: This host sends no files: you need the same doom1\.wad and the same game version/.test(H.text()), 'and the client was answered, with the reason (not left waiting)', (/refuses[^\n]*/.exec(H.text()) || [''])[0]);
+      check(/refuses connection: The host does not send the IWAD doom1\.wad: use your own copy/.test(H.text()), 'and the client was answered, with the reason (not left waiting)', (/refuses[^\n]*/.exec(H.text()) || [''])[0]);
       await H.quit(); await H.waitEnd(10000);
       const cs = closedStats(H.text());
       check(cs.closed && cs.received > 0 && cs.received < 3000, `and the client received only ${cs.received} datagrams in all (a 4 MB IWAD is about 3,800 fragments of 1,100 bytes)`, H.text().split('\n').slice(-3).join(' | '));

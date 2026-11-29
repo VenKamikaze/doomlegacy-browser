@@ -63,6 +63,7 @@ The site needs exactly these files, and nothing else from `build/wasm/bin`:
 | `config.js` | the site's settings: **your own copy**, see [section 2](#2-configjs-for-the-site) |
 | `iwads.js`, `data.js` | the game data download, check and cache |
 | `page.js` | the page's glue: start-up, keys, the pointer, the network line |
+| `pwads.js` | PWADs: the list, `.zip` unpacking, the browser's store, what a joiner is sent (brief 07) |
 | `lobby.js` | host and join from the page: the buttons, `?host` and `?join=CODE`, the room panel and the invite link (brief 05) |
 | `doomlegacy.js` | Emscripten's loader |
 | `doomlegacy.wasm` | the game, 2.9 MB (about 1 MB with gzip) |
@@ -77,7 +78,7 @@ Copy them to the server, with your `config.js` (section 2) instead of the build'
 ```bash
 ssh -t you@game.example.org 'sudo install -d -o you /srv/http/games/doom'   # once (-t: sudo can ask for your password)
 rsync -av --delay-updates \
-    build/wasm/bin/{index.html,page.css,iwads.js,data.js,page.js,lobby.js,doomlegacy.js,doomlegacy.wasm,legacy.wad} \
+    build/wasm/bin/{index.html,page.css,iwads.js,data.js,pwads.js,page.js,lobby.js,doomlegacy.js,doomlegacy.wasm,legacy.wad} \
     ~/doom-site/config.js testdata/doom1.wad \
     you@game.example.org:/srv/http/games/doom/
 ```

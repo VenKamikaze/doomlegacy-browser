@@ -952,6 +952,19 @@ static boolean SV_SendFile(byte to_node, char *filename, char fileid)
                 SV_Send_Refuse( to_node, text );
                 return true;
             }
+#ifdef __EMSCRIPTEN__
+            if( i == 1 && strcasecmp( wadfilename, "legacy.wad" ) == 0 )
+            {
+                // The build's own resource file is part of the game version, not game data to hand round (brief 07)
+                char  text[120];
+                GenPrintf( EMSG_warn, "Client %d asked for legacy.wad: not sent\n", to_node );
+                snprintf( text, sizeof(text), "The host does not send legacy.wad: use the same version of the game" );
+                free(tx_filename);
+                free(p);
+                SV_Send_Refuse( to_node, text );
+                return true;
+            }
+#endif
             // Only PWADs leave a host, judged by the file's own bytes and not by its slot or its name: a PWAD slot can hold
             // a renamed IWAD (brief 07, bugs.md L96).  (A native host also sends the DEH and BEX files that it loaded.)
             {

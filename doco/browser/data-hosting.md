@@ -75,7 +75,7 @@ The page asks the browser to keep the data (`navigator.storage.persist()`, once,
 
 If you replace the file on the server and want visitors to get it, change the file's URL (`doom1-v2.wad`) and `config.js`, or turn `revalidate` on. For a file that never changes there is nothing to do.
 
-Still send good cache headers for other clients (a proxy, `curl`): `Cache-Control: public, max-age=86400` and an `ETag` (Apache sends one for static files). For the page's own files (`index.html`, `config.js`, `iwads.js`, `data.js`, `page.js`, `lobby.js`, `page.css`, `doomlegacy.js`, `doomlegacy.wasm`, `legacy.wad`) use `no-cache`, so that a new build reaches every browser on its next load and the files stay of one build.
+Still send good cache headers for other clients (a proxy, `curl`): `Cache-Control: public, max-age=86400` and an `ETag` (Apache sends one for static files). For the page's own files (`index.html`, `config.js`, `iwads.js`, `data.js`, `pwads.js`, `page.js`, `lobby.js`, `page.css`, `doomlegacy.js`, `doomlegacy.wasm`, `legacy.wad`) use `no-cache`, so that a new build reaches every browser on its next load and the files stay of one build.
 
 ## CORS
 
@@ -99,7 +99,7 @@ Modules: `mod_mime`, `mod_filter` (for `AddOutputFilterByType` in 2.4), `mod_def
 <VirtualHost *:443>
     ServerName game.example.org
     DocumentRoot /srv/http/games/doom
-    # index.html, config.js, iwads.js, data.js, page.js, lobby.js, page.css, doomlegacy.js, doomlegacy.wasm,
+    # index.html, config.js, iwads.js, data.js, pwads.js, page.js, lobby.js, page.css, doomlegacy.js, doomlegacy.wasm,
     # legacy.wad and doom1.wad
 
     # Only matters when config.js has revalidate: true. mod_deflate rewrites the ETag of a compressed
