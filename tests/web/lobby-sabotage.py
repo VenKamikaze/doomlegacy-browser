@@ -48,8 +48,10 @@ M = {
                    'failures', True, 'a browser host ignores a file request (the client waits for the file for ever)'),
   'iwad-refusal': ('src/d_netfil.c', "                SV_Send_Refuse( to_node, text );\n                return true;", "                (void) text;\n                return true;",
                    'failures', True, 'a native host that will not send its IWAD says nothing (the client waits)'),
-  'connect-restore': ('src/d_clisrv.c', "    server = was_server;\n    multiplayer = was_multiplayer;\n    cl_servernode = was_servernode;\n", "",
+  'connect-restore': ('src/d_clisrv.c', "        server = was_server;\n        multiplayer = was_multiplayer;\n        cl_servernode = was_servernode;\n", "",
                       'connect-fails-in-game', True, 'a failed connect leaves a single-player level stalled'),
+  'slot-zero': ('src/g_game.c', "    if( ! playeringame[playernum] && p->mo == NULL )\n        memset( p, 0, sizeof(*p) );\n", "",
+                'panel', True, 'L86 undone: a new player is put in a slot that kept the last player\'s struct (the players\' hash differs)'),
   'console-room': ('src/d_clisrv.c', "        address = \"room-host\";\n    }\n    // A demo that is playing", "    }\n    // A demo that is playing",
                    'console-connect', True, '"connect CODE" does not take the code as a room'),
 }

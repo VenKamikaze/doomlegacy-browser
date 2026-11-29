@@ -212,6 +212,11 @@ Merged first: `claudeai` at `e82c615` (04b, 06 with `testMode`, the GCC 15 `-std
 
 **Re-runs (one at a time, on the tree that was committed):** `failures` 84/0, `panel` 26/0, `join-at-title` 13/0, `connect-fails-in-game` 3/0, `test-hot-join.sh` PASS, `demo-hash.sh` 11 of 11.
 
+### Fix round 3 (the verification of `b815e08`)
+
+1. **L86's zeroing crashed `relay-dies` under ASan** (`bugs.md` L104). The network end runs from `I_VNet_Poll` between tics while the level is still drawn, so a zeroed `players[displayplayer]` (no mobj) was drawn. The zeroing is now in `G_AddPlayer` (a slot that is not in the game, with no mobj, when a player is added to it); `SV_ResetServer` and `CL_RemovePlayer` do not zero. The ASan SEGV (`r_main.c:1669`) is not deterministic: `relay-dies` on `build/asan` (halt_on_error=0): before the fix 5 of 16 runs, after it 0 of 13. L86's evidence is kept: `panel` 26/0 and `join-at-title` 13/0, proof `slot-zero`.
+2. **Round 2's restore after a failed `connect` stalled a `-connect` start** (L105; `netplay.js errors` "vnet_create fails (a joiner)" failed 3 of 3 on `b815e08`). The restore is now only for a running level; otherwise the title starts. `netplay.js errors` 123/0.
+
 ### Acceptance criteria
 
 | AC | Result |

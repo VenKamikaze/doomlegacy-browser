@@ -3719,14 +3719,20 @@ void Command_connect(void)
 close_connection:
     D_CloseConnection();
     network_state = NETS_idle;
-    // A connect that could not be made leaves things as they were: a single-player game that was running (this machine its own
-    // server) goes on, instead of waiting for a server tic that never comes (brief 05, bugs.md L101)
-    server = was_server;
-    multiplayer = was_multiplayer;
-    cl_servernode = was_servernode;
-    // Only when a demo was stopped above: a game that is running (a single-player level) stays as it is
-    if( had_demo )
+    if( had_demo || gamestate != GS_LEVEL )
+    {
+        // A demo was stopped above, or no level is running (a game that started with "-connect"): the title starts again,
+        // nothing else would after a failure.
         D_StartTitle();
+    }
+    else
+    {
+        // A level is running (a single-player game, this machine its own server): it goes on as it was, instead of waiting
+        // for a server tic that never comes (brief 05, bugs.md L102).
+        server = was_server;
+        multiplayer = was_multiplayer;
+        cl_servernode = was_servernode;
+    }
     return;
 }
 
@@ -3850,11 +3856,8 @@ static void CL_RemovePlayer( byte playernum )
    
     B_Destroy_Bot( player );
 
-    // Nothing of the player stays in the slot, on any machine: one that joins later loads a savegame, which holds
-    // nothing of a player who is not in the game, and so has this slot all zero.  A host that kept the old struct
-    // (autoaim, skin and the like, which the new player's config only overwrites some tics after it is added) differed
-    // from such a joiner on every re-join of the slot, in the players' hash of the test dump (brief 05, bugs.md L86).
-    memset( player, 0, sizeof(*player) );
+    // The slot is not zeroed here: displayplayer or consoleplayer_ptr may still point at it, and the next frame draws it.
+    // G_AddPlayer zeroes a slot when a new player is put in it (brief 05, bugs.md L86 and L104).
 }
 
 // By Client and non-specific code, to reset client connect.
@@ -4118,12 +4121,7 @@ void SV_ResetServer( void )
         playeringame[i]=false;
         player_state[i] = PS_unused;
         player_to_nnode[i] = 255;
-        // A new game starts with every slot as a machine that joins it later has it: all zero (a savegame holds
-        // nothing of a player who is not in the game).  A slot that kept the struct of the last game's player
-        // differed from that joiner's, in the players' hash of the test dump, until the new player's config
-        // arrived (brief 05, bugs.md L86).
         B_Destroy_Bot( &players[i] );
-        memset( &players[i], 0, sizeof(players[i]) );
     }
 
     cl_nnode=0;
