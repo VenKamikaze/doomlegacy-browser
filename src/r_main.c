@@ -1665,6 +1665,20 @@ void R_RenderPlayerView( byte pind, player_t* player )
         R_DrawPlayerSprites ();
 
     // Check for new console commands.
+#ifdef DL_TEST_EXIT_IN_POLL
+    // A throwaway test build (tests/web/build-test-variant.sh exitpoll): the network game ends here, as a relay's death
+    // ends it from the NetUpdate that follows (the driver's poll), while the frame is still being drawn: the code after
+    // it uses player->mo (brief 05, bugs.md L104).
+    {
+        static boolean  test_done = false;
+        if( netgame && ! test_done && gametic > 140 )
+        {
+            test_done = true;
+            printf("vnet: test: ending the network game from the poll\n");  fflush(stdout);
+            Command_ExitGame_f();
+        }
+    }
+#endif
     NetUpdate ();
     player->mo->flags &= ~MF_NOSECTOR; // don't show self (uninit) clientprediction code
 }

@@ -170,6 +170,7 @@
     fullscreenBtn.hidden = true;
     if (document.fullscreenElement) { document.exitFullscreen().catch(function () {}); }
     dataUi(false);
+    if (window.DlLobby) { DlLobby.ended(); }
     showStatus(message, isError);
     reloadBtn.hidden = false;
     reloadBtn.focus();
@@ -243,7 +244,9 @@
     netBar.textContent = text;
     netBar.className = kind === 3 ? 'ended' : '';
     netBar.hidden = !(kind > 0 && text);
+    if (window.DlLobby) { DlLobby.netStatus(kind, text); }      // the plain line, the room panel (web/lobby.js)
   };
+  Module.dlNetRoom = function (text) { if (window.DlLobby) { DlLobby.netRoom(text); } };
   if (TEST) {
     if (params.get('fast') === '1') {
       Module.dlFast = 1;
@@ -477,6 +480,7 @@
     dataUi();
     startBtn.hidden = false;
     startBtn.focus();
+    if (window.DlLobby) { DlLobby.dataReady(FS, WORK_DIR + '/' + r.name); }
     if (testInfoEl && !testInfoEl.hidden) { testInfoEl.textContent = 'test mode: args=' + JSON.stringify(gameArgs()) + ' persist=' + PERSIST + ' fast=' + !!Module.dlFast; }
   }
 
@@ -557,6 +561,7 @@
         // the game is told where the file would be; it is not there
         dataName = urlFileName(OVERRIDE || CONFIG.url);
         setState('ready'); progressEl.hidden = true; showStatus(storageNote); startBtn.hidden = false; startBtn.focus();
+        if (window.DlLobby) { DlLobby.dataReady(FS, WORK_DIR + '/' + dataName); }
         return;
       }
       if (TEST && params.get('raw') === '1' && OVERRIDE) {
@@ -566,6 +571,7 @@
           FS.writeFile(WORK_DIR + '/' + dataName, b);
           window.dlData = { source: 'raw', name: dataName, size: b.length };
           setState('ready'); progressEl.hidden = true; showStatus(storageNote); startBtn.hidden = false; startBtn.focus();
+          if (window.DlLobby) { DlLobby.dataReady(FS, WORK_DIR + '/' + dataName); }
         });
       }
       return loadData();
@@ -579,6 +585,7 @@
     // browser window, and that is a different (and large) picture for every window.
     var a = ['-home', HOME_DIR, '-iwad', WORK_DIR + '/' + dataName, '-noendtext'];
     if (NET.relay) { a.push('-relay', NET.relay); }
+    if (window.DlLobby) { a = a.concat(DlLobby.args()); }       // host, join, the player's name (web/lobby.js)
     if (!(TEST && params.get('video') === 'native')) { a.push('-window', '-width', '640', '-height', '480'); }
     if (!TEST) { return a; }
     var extra = params.get('args') || '';
@@ -634,7 +641,13 @@
     var w = canvas.width, h = canvas.height;
     if (!w || !h) { return; }
     var shapeH = Math.abs(w / h - 1.6) < 0.01 ? w * 3 / 4 : h;
-    var helpH = helpEl.hidden ? 0 : helpEl.offsetHeight + 10;
+    // everything under the picture: the help line, the room panel, the network lines (brief 05), the test line
+    var helpH = 0;
+    Array.prototype.forEach.call(document.body.children, function (el) {
+      if (el.id === 'stage' || el.tagName === 'SCRIPT' || el.hidden) { return; }
+      var cs = getComputedStyle(el);
+      helpH += el.offsetHeight + (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
+    });
     var availW = document.documentElement.clientWidth - 32;
     var availH = window.innerHeight - helpH - 32;
     if (document.fullscreenElement === stageEl) {            // the game alone on the screen: all of it
@@ -799,6 +812,12 @@
       syncNow: syncNow,
       quit: function () { Module.dlQuitNow = true; }
     };
+  }
+
+  // ---- Hosting and joining (web/lobby.js) ---------------------------------------------------------------
+
+  if (window.DlLobby) {
+    DlLobby.init({ relay: NET.relay, note: NET.note, start: start, started: function () { return running; } });
   }
 
   // ---- Load the game ----------------------------------------------------------------------------------

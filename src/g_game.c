@@ -2437,6 +2437,13 @@ void G_AddPlayer( int playernum )
 {
     player_t *p=&players[playernum];
 
+    // A new player starts from a slot of all zero, as a machine that joins later has it (its savegame holds nothing of a
+    // player who is not in the game).  A slot that kept the struct of the last game's player differed from that joiner's,
+    // in the players' hash of the test dump, until the new player's config arrived (brief 05, bugs.md L86).  Done here, not
+    // when the player leaves or the server resets: until a player is added the slot may still be drawn (L104).
+    if( ! playeringame[playernum] && p->mo == NULL )
+        memset( p, 0, sizeof(*p) );
+
     p->playerstate = PST_REBORN;
     memset(p->inventory, 0, sizeof( p->inventory ));
     p->inventorySlotNum = 0;

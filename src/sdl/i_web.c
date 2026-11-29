@@ -28,10 +28,18 @@
 #ifdef __EMSCRIPTEN__
 
 // The game's headers first: doomtype.h declares its own true and false, which <stdbool.h> (in emscripten.h) redefines.
+#include <stdlib.h>
+#include <string.h>
 #include "doomincl.h"
+#include "i_system.h"
 #include "d_event.h"
 #include "d_main.h"
 #include "g_input.h"
+#include "doomstat.h"
+#include "command.h"
+#include "g_game.h"
+#include "d_clisrv.h"
+#include "d_netcmd.h"
 #include "i_web.h"
 #include "i_vnet.h"
 #include <emscripten.h>
@@ -66,9 +74,88 @@ void dl_mouse_motion( int dx, int dy )
 EM_JS_DEPS(dl_net_deps, "$UTF8ToString")
 EM_JS(void, dl_net_status, (int kind, const char * text), { if (Module.dlNetStatus) { Module.dlNetStatus(kind, UTF8ToString(text)); } });
 
+static char  net_room_last[1200];   // the room panel's last line (I_Web_NetRoom)
+
 void I_Web_NetStatus( int kind, const char * text )
 {
+    // Out of a room: the next room's first line must be sent even if it equals this one's (a rejoin of the same room)
+    if( kind != NETSTAT_READY )
+        net_room_last[0] = '\0';
     dl_net_status( kind, text ? text : "" );
+}
+
+// The room panel (brief 05): what the page shows of the game's room: its code, who is in, the game's settings.
+// Module.dlNetRoom(text) gets one line of tab-separated fields, only when it changed:
+//   code, joining (1 on a joiner), the most players, the map ("E1M2", "" before a level), skill 1-5, deathmatch (0 co-op, else a
+//   deathmatch mode), the host's name, then each
+//   player's name, in the player order.  A name's control characters are spaces; the page shows it as text.
+EM_JS(void, dl_net_room, (const char * text), { if (Module.dlNetRoom) { Module.dlNetRoom(UTF8ToString(text)); } });
+
+extern byte  serverplayer;   // d_clisrv.c
+
+void I_Web_NetRoom( const char * code, int joining, int max_players )
+{
+    static unsigned long  last_tic;
+    char  buf[1200];
+    char  map[16] = "";
+    int   i, n = 0;
+    unsigned long  now = I_GetTime();
+
+    if( now == last_tic )  return;   // at most once a tic
+    last_tic = now;
+    if( gamestate == GS_LEVEL )
+    {
+        if( gamemode == doom2_commercial )
+            snprintf( map, sizeof(map), "MAP%02d", gamemap );
+        else
+            snprintf( map, sizeof(map), "E%dM%d", gameepisode, gamemap );
+    }
+    {
+        // the host's name: the server's own player ("" for a dedicated server)
+        char host[MAXPLAYERNAME] = "";
+        if( serverplayer < MAXPLAYERS && playeringame[serverplayer] )
+        {
+            for( i=0; i<MAXPLAYERNAME-1 && player_names[serverplayer][i]; i++ )
+                host[i] = ((unsigned char)player_names[serverplayer][i] < ' ')? ' ' : player_names[serverplayer][i];
+            host[i] = '\0';
+        }
+        n = snprintf( buf, sizeof(buf), "%s\t%d\t%d\t%s\t%d\t%d\t%s", code, joining? 1 : 0, max_players, map,
+                      (int) gameskill + 1, (int) deathmatch, host );
+    }
+    for( i=0; i<MAXPLAYERS; i++ )
+    {
+        const char * p;
+        if( ! playeringame[i] )  continue;
+        if( n >= (int) sizeof(buf) - MAXPLAYERNAME - 3 )  break;
+        buf[n++] = '\t';
+        for( p=player_names[i]; p < player_names[i] + MAXPLAYERNAME && *p; p++ )
+            buf[n++] = ((unsigned char)*p < ' ' || *p == 127)? ' ' : *p;
+        buf[n] = '\0';
+    }
+    if( strcmp( buf, net_room_last ) == 0 )  return;
+    memcpy( net_room_last, buf, n + 1 );
+    dl_net_room( buf );
+}
+
+// Commands from the page (brief 05): the page's Host and Join buttons start a network game in the game that is
+// already running (after "Leave game"): Module.dlCommands holds console lines.  They are taken at the end of a pass
+// of the main loop, which is where the game can safely queue a command.
+EM_JS_DEPS(dl_cmd_deps, "$stringToNewUTF8")
+EM_JS(char *, dl_next_command, (void), {
+    var q = Module.dlCommands;
+    if (!q || !q.length) { return 0; }
+    return stringToNewUTF8(String(q.shift()).slice(0, 300));
+});
+
+static void run_page_commands( void )
+{
+    char * cmd;
+    while( (cmd = dl_next_command()) != NULL )
+    {
+        COM_BufAddText( cmd );
+        COM_BufAddText( "\n" );
+        free( cmd );
+    }
 }
 
 // Test hook: the page asks the game to end now (Module.dlQuitNow, set by window.dlTest.quit()). The game
@@ -282,6 +369,7 @@ void I_Web_Poll( void )
 
 void I_Web_PassEnd( void )
 {
+    run_page_commands();
     if( I_Web_Hidden_Net() )
     {
         web_wait_hidden();  // driven by the network, not by frames or timers

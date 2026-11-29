@@ -83,3 +83,30 @@ button:focus-visible { outline: 3px solid var(--fg); outline-offset: 2px; }
 #stage:fullscreen #canvas { max-width: none; }
 #netbar { margin: 8px 16px 0; max-width: 42em; text-align: center; font-size: 0.9rem; color: var(--muted); white-space: pre-line; }
 #netbar.ended { color: var(--bad); font-weight: 600; }
+
+/* The online game (brief 05): the start screen's choices, the room panel, the plain line under the picture */
+#online { display: flex; flex-direction: column; gap: 8px; align-items: center; margin-top: 6px; }
+.onlinerow { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: center; }
+.onlinerow label { font-size: 0.85rem; color: #c8c2b6; display: inline-flex; gap: 6px; align-items: center; }
+select, input[type=text] {
+  font: inherit; font-size: 0.9rem; padding: 6px 8px; border-radius: 6px; border: 1px solid #8a8478; background: #1b1b1b; color: #e8e4dc;
+}
+#codefield { width: min(22em, 80vw); text-transform: none; }
+#onlinemsg { margin: 0; max-width: 40em; font-size: 0.9rem; white-space: pre-line; }
+#onlinemsg.error { color: #ff7a70; }
+#plainlink { text-decoration: none; }
+#room { margin: 8px 16px 0; max-width: 46em; width: calc(100% - 32px); text-align: center; font-size: 0.9rem; color: var(--fg); }
+#room p { margin: 2px 0; }
+#roomcode { font: 700 1.2rem/1.2 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: 0.12em; }
+#roomlink { width: min(30em, 70vw); }
+#room button { padding: 4px 12px; font-size: 0.85rem; }
+#roomnames, #roomgame { color: var(--muted); }
+#netrow { display: flex; flex-direction: column; align-items: center; }
+#netsay { margin: 8px 16px 0; max-width: 42em; text-align: center; font-weight: 600; color: var(--bad); }
+#netbar.detail { font-size: 0.78rem; margin-top: 2px; }
+#playagain { margin-top: 6px; padding: 4px 12px; font-size: 0.85rem; }
+@media (max-width: 480px) {
+  #room, #netsay, #netbar { margin-left: 8px; margin-right: 8px; }
+  .onlinerow { gap: 6px 8px; }
+}
+#room button.secondary, #playagain { color: var(--fg); border-color: var(--muted); }
