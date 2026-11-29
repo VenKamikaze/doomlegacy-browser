@@ -1618,6 +1618,10 @@ byte detect_music_type( lumpnum_t music_ln, byte can_play_adm )
 }
 
 
+#ifdef OPL_MUSIC
+boolean I_Music_Is_OPL(void);   // sdl/i_sound.c: the OPL player is playing the music
+#endif
+
 void S_ChangeMusic(int music_num, byte looping)
 {
     musicinfo_t * music;
@@ -1638,6 +1642,16 @@ void S_ChangeMusic(int music_num, byte looping)
     }
     else
         music = &S_music[music_num];
+
+#ifdef OPL_MUSIC
+    // DOS Doom and Chocolate Doom play D_INTROA, the OPL arrangement, for the title on an OPL device (brief M1).
+    if (music_num == mus_intro && I_Music_Is_OPL()
+        && VALID_LUMP(W_CheckNumForName("D_INTROA")))
+    {
+        music_num = mus_introa;
+        music = &S_music[music_num];
+    }
+#endif
 
 #ifdef MUSIC_SOURCE_CONTROL
     if((mus_playing == music)

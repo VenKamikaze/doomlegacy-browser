@@ -16,6 +16,7 @@
 //   NETPLAY_SABOTAGE=flip      one byte of the last machine's dump is changed before the comparison: it must see the difference
 //   NETPLAY_SABOTAGE=short     the last machine's dump is cut to its first half: the length check must fail
 //   NETPLAY_SABOTAGE=nogate    (testmode) page.js is served with its test-mode gate taken out: the "does nothing" checks must fail
+//   NETPLAY_SABOTAGE=nomusic   (ws-music) the pages get -nomusic: the "played with real audio and music" checks must fail
 //   NETPLAY_SABOTAGE=noerrpage (errors) the page's network bar is not read: the "failure visible on the page" checks must fail
 //
 // A deployed site (brief 06, tests/deploy/check-deploy.sh): with NETPLAY_SITE=https://game.example.org/games/doom-test/ (a test-mode
@@ -150,12 +151,26 @@ process.on('exit', () => { try { fs.rmSync(tmpRoot, { recursive: true, force: tr
 const everyMachine = new Set();
 
 // o.relay: the relay; o.transport: 'wt' or 'ws'; o.args: the game's arguments; o.impair: a spec or ''; o.query: more page knobs
+// brief M1: counts the audio output buffers of a page and those with sound in them (a sample above 0.003 of full scale)
+const MUSIC_PROBE = `(function () {
+  window.__aud = { buffers: 0, audible: 0 };
+  var real = AudioContext.prototype.createScriptProcessor;
+  AudioContext.prototype.createScriptProcessor = function () {
+    var node = real.apply(this, arguments);
+    var set = Object.getOwnPropertyDescriptor(ScriptProcessorNode.prototype, 'onaudioprocess').set, h = null;
+    Object.defineProperty(node, 'onaudioprocess', { get: function () { return h; }, set: function (f) { h = f; set.call(node, function (e) {
+      var r = f ? f.call(this, e) : undefined, d = e.outputBuffer.getChannelData(0), a = false;
+      for (var i = 0; i < d.length; i++) { if (Math.abs(d[i]) > 0.003) { a = true; break; } }
+      window.__aud.buffers++; if (a) { window.__aud.audible++; } return r; }); } });
+    return node; };
+})();`;
+
 async function startBrowser(name, o) {
   const e = await env();
   const m = { name, kind: 'browser', lines: [], errors: [], dumpName: name + '.bin', ended: false };
   const q = new URLSearchParams({
-    test: '1', persist: '0', home: '/work', audio: 'dummy', raw: '1', iwad: '/' + IWAD_NAME,
-    relay: o.relay ? o.relay.ws : '', args: JSON.stringify(['-nosound', '-skill', '3'].concat(o.args, ['-testdump', m.dumpName])),
+    test: '1', persist: '0', home: '/work', ...(o.music ? {} : { audio: 'dummy' }), raw: '1', iwad: '/' + IWAD_NAME,
+    relay: o.relay ? o.relay.ws : '', args: JSON.stringify((o.music ? (SABOTAGE === 'nomusic' ? ['-nomusic'] : []) : ['-nosound']).concat(['-skill', '3'], o.args, ['-testdump', m.dumpName])),
   });
   if (!o.relay) { q.delete('relay'); }
   if (SITE) { for (const k of ['raw', 'iwad', 'relay']) { q.delete(k); } }      // the site's own config.js gives the data and the relay
@@ -164,6 +179,7 @@ async function startBrowser(name, o) {
   for (const k of Object.keys(o.query || {})) { q.set(k, o.query[k]); }
   m.context = await e.browser.newContext({ viewport: { width: 800, height: 600 } });
   m.page = await m.context.newPage();
+  if (o.music) { await m.page.addInitScript(MUSIC_PROBE); m.music = true; }   // brief M1: real audio and music on this page
   if (o.initScript) { await m.page.addInitScript(o.initScript); }     // brief 04b: a page that is hidden before its first frame
   if (o.cpu) {                                                        // brief 04b: a slow page (Chromium's CPU throttling, through CDP)
     m.cdp = await m.context.newCDPSession(m.page);
@@ -296,6 +312,7 @@ const SCENARIOS = {
   ...(SITE ? { 'site': { desc: 'a deployed site: machines ' + (process.env.NETPLAY_SITE_MACHINES || 'bb') + ' (b browser, n native; the host first) at the start, ' + (process.env.NETPLAY_SITE_TRANSPORT === 'wt' ? 'WebTransport' : 'WebSocket'),
     transport: process.env.NETPLAY_SITE_TRANSPORT === 'wt' ? 'wt' : 'ws', machines: (process.env.NETPLAY_SITE_MACHINES || 'bb').split('').map((c) => (c === 'n' ? N() : B())) } } : {}),
   'ws': { desc: 'browser host, browser joiner at the start, WebSocket', transport: 'ws', machines: [B(), B()] },
+  'ws-music': { desc: 'browser host and joiner at the start, WebSocket, with real audio and music on the host and the joiner (brief M1)', transport: 'ws', machines: [B({ music: true }), B({ music: true })] },
   'wt': { desc: 'browser host, browser joiner at the start, WebTransport', transport: 'wt', machines: [B(), B()] },
   'browser-host-native': { desc: 'browser host, native joiner at the start, WebTransport', transport: 'wt', machines: [B(), N()] },
   'native-host': { desc: 'native host, browser joiner at the start, WebTransport', transport: 'wt', machines: [N(), B()] },
@@ -335,7 +352,7 @@ async function playGame(name, sc, run) {
       } else { args.push('-connect', code); }
       // F5: a joiner that is already moving: its ticcmds, from the first one it sends, are not empty (L91)
       if (d.walk) { args.push('-testwalk', String(d.walk[0]), String(d.walk[1])); }
-      const o = { relay, transport: sc.transport, args, impair: spec(i) };
+      const o = { relay, transport: sc.transport, args, impair: spec(i), music: !!d.music };
       const m = d.kind === 'browser' ? await startBrowser(mname, o) : startNative(mname, o);
       m.label = labels[i]; m.late = !!d.late;
       machines.push(m);
@@ -419,6 +436,12 @@ async function playGame(name, sc, run) {
       const r = compareDumps(dumps[0], dumps[i], `${name}-${run}-${i}`);
       console.log(`  compare host and ${machines[i].label}: ${r.text}`);
       check(r.ok, `host and ${machines[i].label}: every tic both files have is identical`, r.text);
+    }
+    for (const m of machines) {
+      if (!m.music) { continue; }
+      const a = await m.page.evaluate(() => window.__aud).catch(() => null);
+      check(!!a && a.buffers > 100 && a.audible >= a.buffers * 0.5,
+        `${m.label} played with real audio and music on: ${a ? a.audible : '?'} of ${a ? a.buffers : '?'} output buffers had sound in them`);
     }
     if (dumps[machines.length - 1]) {
       const act = activity(dumps[machines.length - 1]);

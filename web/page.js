@@ -583,7 +583,7 @@
   function gameArgs() {
     // A 640x480 window: the game's default is "fullscreen", which SDL turns into a canvas the size of the
     // browser window, and that is a different (and large) picture for every window.
-    var a = ['-home', HOME_DIR, '-iwad', WORK_DIR + '/' + dataName, '-nomusic', '-noendtext'];
+    var a = ['-home', HOME_DIR, '-iwad', WORK_DIR + '/' + dataName, '-noendtext'];
     if (NET.relay) { a.push('-relay', NET.relay); }
     if (window.DlLobby) { a = a.concat(DlLobby.args()); }       // host, join, the player's name (web/lobby.js)
     if (!(TEST && params.get('video') === 'native')) { a.push('-window', '-width', '640', '-height', '480'); }
