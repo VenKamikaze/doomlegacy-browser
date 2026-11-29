@@ -30,6 +30,7 @@
 'use strict';
 const { chromium } = require('playwright');
 const { spawn } = require('child_process');
+const readline = require('readline');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -111,16 +112,22 @@ function startNative(name, args) {
   m.text = () => m.buf;
   m.alive = () => m.child.exitCode === null && m.child.signalCode === null;
   // What the game was doing: the header line of each tic of its -teststate text ("tic N gamestate=1 leveltime=L map=1 episode=1").
-  m.heads = () => {
+  // Read as a stream, only the header lines: the text is about 120 KB a tic (200 KB in a title demo), never held whole.
+  m.heads = async () => {
     const f = m.dumpPath + '.state';
-    if (!fs.existsSync(f)) { return []; }
     const out = [];
-    for (const line of fs.readFileSync(f, 'latin1').split('\n')) {
+    if (!fs.existsSync(f)) { return out; }
+    const rl = readline.createInterface({ input: fs.createReadStream(f, { encoding: 'latin1' }), crlfDelay: Infinity });
+    for await (const line of rl) {
+      if (line.charCodeAt(0) !== 116) { continue; }      // "t": only "tic N ..." lines are parsed
       const r = /^tic (\d+) gamestate=(-?\d+) leveltime=(\d+) map=(\d+) episode=(\d+)/.exec(line);
       if (r) { out.push({ tic: +r[1], state: +r[2], level: +r[3], map: +r[4], episode: +r[5] }); }
     }
     return out;
   };
+  m.stateBytes = () => { try { return fs.statSync(m.dumpPath + '.state').size; } catch (e) { return 0; } };
+  // a native game that failed to join (its log says so), or whose state text is past 150 MB without the room being complete, is stopped
+  m.failed = () => /vnet: ending|vnet: (cannot|the relay session ended)/.test(m.buf) || !m.alive();
   m.kill = async () => { try { process.kill(-m.child.pid, 'SIGKILL'); } catch (e) { /* gone */ } };
   machines.add(m);
   return m;
@@ -172,18 +179,19 @@ async function game(run) {
   // C: a native player with the code
   const nativeCode = SABOTAGE === 'nativecode' ? wrong(code) : code;
   const C = startNative('C', ['-connect', nativeCode]);
-  const three = await waitFor(async () => { const a = await A.panel(), b = await B.panel(); return listed(a, ['Alice', 'Bob']) && listed(b, ['Alice', 'Bob']) && /Players: 3 of/.test(a.count) && /Players: 3 of/.test(b.count) ? [a, b] : null; }, 60000);
-  check(!!three, `${label}: both pages list three players after the native player joined with the code`, 'A ' + JSON.stringify(await A.panel()) + ' B ' + JSON.stringify(await B.panel()) + ' | C: ' + C.text().split('\n').slice(-5).join(' | '));
+  const three = await waitFor(async () => { const a = await A.panel(), b = await B.panel(); return listed(a, ['Alice', 'Bob']) && listed(b, ['Alice', 'Bob']) && /Players: 3 of/.test(a.count) && /Players: 3 of/.test(b.count) ? [a, b] : (C.failed() || C.stateBytes() > 150e6 ? 'stop' : null); }, 60000);
+  if (three === 'stop' || !three) { await C.kill(); }      // it did not join: stop it now, so its state text stops growing (the run writes at most about 150 MB)
+  check(Array.isArray(three), `${label}: both pages list three players after the native player joined with the code`, 'A ' + JSON.stringify(await A.panel()) + ' B ' + JSON.stringify(await B.panel()) + ' | C: ' + C.text().split('\n').slice(-5).join(' | '));
   check(C.text().includes('vnet: joined room ' + nativeCode + ' '), `${label}: the native player's log says it joined room ${nativeCode}`, C.text().split('\n').slice(-5).join(' | '));
-  if (three) {
+  if (Array.isArray(three)) {
     const set = (t) => t.split(', ').map((x) => x.replace(/ \(host\)$/, '')).sort().join(',');
     check(set(three[0].names).split(',').length === 3 && set(three[0].names) === set(three[1].names), `${label}: the two pages list the same three players (${three[0].names})`, three[0].names + ' / ' + three[1].names);
   }
 
   // they stay in one game and play: nobody drops, the native game is in the level (E1M1) and its level time rises, no fault in any log
-  const h0 = C.heads().filter((x) => x.state === 1 && x.map === 1 && x.episode === 1).length;
-  await sleep(10000);
-  const hs = C.heads();
+  const h0 = (await C.heads()).filter((x) => x.state === 1 && x.map === 1 && x.episode === 1).length;
+  if (Array.isArray(three)) { await sleep(10000); }
+  const hs = await C.heads();
   const inLevel = hs.filter((x) => x.state === 1 && x.map === 1 && x.episode === 1);
   const rise = inLevel.length ? inLevel[inLevel.length - 1].level - inLevel[0].level : 0;
   const ended = /vnet: ending|vnet: (cannot|the relay session ended)/.exec(C.text());
