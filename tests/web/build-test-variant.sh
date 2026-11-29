@@ -14,7 +14,8 @@ case "${1:-}" in
   *) echo "usage: $0 version|hostile" >&2; exit 2 ;;
 esac
 bin=$out/bin/doomlegacy
-if [[ -x $bin && $bin -nt src/d_clisrv.c && $bin -nt src/d_netfil.c && $bin -nt src/i_vnet.c ]]; then
+# up to date only when no file under src/ is newer than the binary
+if [[ -x $bin && -z $(find src -type f -newer "$bin" -print -quit) ]]; then
   echo "$bin is up to date"; exit 0
 fi
 LOG=$(mktemp)

@@ -175,7 +175,7 @@ static fileneed_t cl_fileneed[MAX_WADFILES];
 
 const char * downloaddir = "DOWNLOAD";
 
-static void SV_SendFile(byte to_node, char *filename, char fileid);
+static boolean SV_SendFile(byte to_node, char *filename, char fileid);  // true: refused, and the node was told
 
 static
 void update_download_done( void )
@@ -510,7 +510,8 @@ void Got_RequestFilePak(byte nnode)
     // The requester determines a fileid for each filename.
     while((byte)*p!=0xFF)  // fileid
     {
-        SV_SendFile(nnode, p+1, *p);
+        if( SV_SendFile(nnode, p+1, *p) )
+            break;   // refused: the node was answered (netbuffer is the answer now), the rest of the packet is not read
         p++; // skip fileid
         SKIPSTRING(p);
     }
@@ -655,7 +656,7 @@ void  append_to_txlist( byte to_node, filetx_t * ftp )
 //   to_node : the client node.
 //   filename : wad file to send
 //   fileid : fileid from PT_REQUESTFILE
-static void SV_SendFile(byte to_node, char *filename, char fileid)
+static boolean SV_SendFile(byte to_node, char *filename, char fileid)
 {
     filetx_t *p;
     int i;
@@ -686,10 +687,14 @@ static void SV_SendFile(byte to_node, char *filename, char fileid)
             {
                 // The IWAD (the game's own data, which is commercial) is never sent to a client, whatever
                 // sv_download_files says: a room makes a host reachable by a code (brief 05, bugs.md L96).
+                char  text[120];
                 GenPrintf( EMSG_warn, "Client %d asked for the IWAD, %s: not sent\n", to_node, filename );
+                // answer it, or it waits for the file for ever; no other request in this packet is looked at
+                snprintf( text, sizeof(text), "The host does not send the IWAD %.28s: use your own copy", wadfilename );
                 free(tx_filename);
                 free(p);
-                return;
+                SV_Send_Refuse( to_node, text );
+                return true;
             }
             // copy filename with full path
             dl_strncpy(tx_filename, wadfiles[i]->filename, MAX_WADPATH);
@@ -710,7 +715,7 @@ static void SV_SendFile(byte to_node, char *filename, char fileid)
         free(tx_filename);
         free(p);
     }
-    return;
+    return false;
 
     // Found the file.
 send_found:   
@@ -725,10 +730,11 @@ send_found:
     p->next=NULL; // end of list
     append_to_txlist( to_node, p );
 
-    return;
+    return false;
  
 memory_err:
     I_Error("SendFile: cannot allocate file buffer.\n");
+    return false;
 }
 
 // By Server.

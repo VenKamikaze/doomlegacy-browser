@@ -163,8 +163,10 @@
     if (/no such room/i.test(t)) { return 'There is no room with that code. Check the code, and that the host is still in the game.'; }
     if (/room is full/i.test(t)) { return 'The room is full: no more players can join.'; }
     if (/Incompatible client/i.test(t)) { return 'Different game version: your game and the host\'s are not the same version, so they cannot play together. Ask for the same version.'; }
-    if ((m = /Different game data: the host plays (\S+) and you have (\S+?)\.\s+Both/i.exec(t))) { return 'You cannot join this game: the host plays ' + m[1] + ' and you have ' + m[2] + '. Both players need the same game file.'; }
+    if ((m = /Different game data: the host plays (.+?) and you have (.+?)\.\s+Both players/i.exec(t))) { return 'You cannot join this game: the host plays ' + m[1] + ' and you have ' + m[2] + '. Both players need the same game file.'; }
     if (/Different game data/i.test(t)) { return 'You cannot join this game: the host uses game files that this browser does not have. Game files are never sent between players, so both players need the same ones.'; }
+    if ((m = /This host sends no files: you need the same (.+?) and the same game version/i.exec(t))) { return 'The host sends no files, and your ' + m[1] + ' is not the host\'s. Use the same version of the game as the host.'; }
+    if ((m = /The host does not send the IWAD (.+?): use your own copy/i.exec(t))) { return 'The host does not send the game file ' + m[1] + ': use your own copy of it.'; }
     if ((m = /Maximum players reached \(max:(\d+)\)/i.exec(t))) { return 'The game is full: it allows at most ' + m[1] + (m[1] === '1' ? ' player.' : ' players.'); }
     if (/refuses connection/i.test(t)) { return 'The host refused you: ' + t.replace(/^Server \d+ refuses connection:\s*/i, '').replace(/\s+/g, ' ') + '.'; }
     if (/kicked/i.test(t)) { return 'The host removed you from the game.'; }

@@ -188,8 +188,8 @@ function startNative(w, name, o) {
   const m = { name, kind: 'native', world: w, dir, buf: '', dumpPath: path.join(dir, name + '.bin') };
   const env = Object.assign({}, process.env, { SDL_VIDEODRIVER: 'dummy', SDL_AUDIODRIVER: 'dummy' });
   delete env.VNET_IMPAIR;
-  const args = ['-home', dir, '-iwad', o.iwad || DOOM1, '-nosound', '-nomusic', '-noendtext', '-skill', '3', '-relay', (o.relayUdp || w.relay.udp)]
-    .concat(o.args || [], ['-testdump', m.dumpPath]);
+  const args = ['-home', dir, '-iwad', o.iwad || DOOM1, '-nosound', '-nomusic', '-noendtext', '-skill', '3']
+    .concat(o.noRelay ? [] : ['-relay', (o.relayUdp || w.relay.udp)], o.args || [], ['-testdump', m.dumpPath]);
   m.child = spawn(o.game || GAME, args, { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
   m.child.stdout.on('data', (d) => { m.buf += d; });
   m.child.stderr.on('data', (d) => { m.buf += d; });
@@ -657,6 +657,7 @@ SCENARIOS['panel'] = { desc: 'the panel follows a join and a leave; Leave game r
   await waitFor(async () => (await B.dumpTics()) > 5 * TICRATE, 60000);
   // B leaves with the panel's button
   const t0 = now();
+  const leaveCount = await B.dumpTics();     // B's records when it leaves: what B played before the click
   await B.page.click('#leavebtn');
   const leftB = await B.page.evaluate(() => ({ overlay: !document.getElementById('overlay').hidden, online: !document.getElementById('online').hidden, host: document.getElementById('hostbtn').getBoundingClientRect().width > 0,
     start: !document.getElementById('start').hidden, status: document.getElementById('status').textContent, room: !document.getElementById('room').hidden, state: window.dlState }));
@@ -679,11 +680,12 @@ SCENARIOS['panel'] = { desc: 'the panel follows a join and a leave; Leave game r
   {
     // B's first session (its first join to its leave) against A over the tics both have
     const dA = await A.dump(), dB = await B.dump();
-    // up to 8 tics before B's last record: the tics of the leave itself are the game tearing down (bugs.md L65), not play
+    // B's first session: its first join up to its records when Leave was clicked. (The run in the file goes on into B's title screen
+    // after the leave, which the host knows nothing of, so it is cut there.)
     const first = runsOfTics(dB)[0];
-    const end = first[1] - 8;
+    const end = Math.min(first[1], leaveCount);
     const r = compareDumps(dA, dB.subarray(first[0] * REC, end * REC), 'panel-first');
-    console.log(`  compare A and B's first session (${end - first[0]} records, the last 8 tics before the leave left out): ${r.text}`);
+    console.log(`  compare A and B's first session (${end - first[0]} records, up to B's records at the click on Leave): ${r.text}`);
     check(end - first[0] > 3 * TICRATE && r.ok, 'panel (B\'s first session): A and B are identical over the tics they share', r.text);
   }
   // A leaves; B is told; A hosts a second game in the same page; B joins it from the start screen
@@ -924,6 +926,25 @@ SCENARIOS['failures'] = { desc: 'every failure of section D: its game line and i
     }
     await w.close();
   }
+  // ---- a native client whose legacy.wad is not the page's (one byte added): it asks the browser host for the file, and is answered
+  {
+    const dir = path.join(tmpRoot, 'modified');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.copyFileSync(GAME, path.join(dir, 'doomlegacy'));
+    fs.chmodSync(path.join(dir, 'doomlegacy'), 0o755);
+    fs.writeFileSync(path.join(dir, 'legacy.wad'), Buffer.concat([fs.readFileSync(path.join(path.dirname(GAME), 'legacy.wad')), Buffer.from([0])]));
+    const w = await newWorld();
+    const A = await openPage(w, 'A', { query: 'host' });
+    await clickStart(A);
+    const p = await waitPlayers(A, 1, 60000) || await waitPanel(A, 60000);
+    const M = startNative(w, 'M', { game: path.join(dir, 'doomlegacy'), args: ['-connect', p.code] });
+    const t0 = now();
+    const got = await waitFor(async () => /refuses connection: This host sends no files: you need the same legacy\.wad/.test(M.text()), 30000);
+    check(!!got, `a client with a different legacy.wad is answered, with the reason, not left waiting (${((now() - t0) / 1000).toFixed(1)} s)`, M.text().split('\n').slice(-4).join(' | '));
+    check(await M.alive(), 'and its game is still running, at its title screen');
+    check(((await A.panel()) || {}).room && (await A.panel()).room.names.length === 1, 'and the browser host still has one player');
+    await w.close();
+  }
   // ---- a hostile client asks a host for the IWAD (a throwaway build: DL_TEST_ASK_FOR_IWAD): no host may send it
   {
     execFileSync(path.join(root, 'tests', 'web', 'build-test-variant.sh'), ['hostile'], { stdio: ['ignore', 'inherit', 'inherit'] });
@@ -941,6 +962,7 @@ SCENARIOS['failures'] = { desc: 'every failure of section D: its game line and i
       await sleep(12000);
       check(!received(H, 'doom1.wad'), 'a hostile client asks a browser host for the IWAD: it received no doom1.wad', received(H, 'doom1.wad'));
       check(!/Sending file/.test(A.text()), 'and the browser host never started to send a file (no "Sending file" in its verbose log)');
+      check(/refuses connection: This host sends no files: you need the same doom1\.wad and the same game version/.test(H.text()), 'and the client was answered, with the reason (not left waiting)', (/refuses[^\n]*/.exec(H.text()) || [''])[0]);
       await H.quit(); await H.waitEnd(10000);
       const cs = closedStats(H.text());
       check(cs.closed && cs.received > 0 && cs.received < 3000, `and the client received only ${cs.received} datagrams in all (a 4 MB IWAD is about 3,800 fragments of 1,100 bytes)`, H.text().split('\n').slice(-3).join(' | '));
@@ -958,13 +980,18 @@ SCENARIOS['failures'] = { desc: 'every failure of section D: its game line and i
       const N = startNative(w, 'Nh', { args: ['-v', '-file', pwad, '-server', '1', '-warp', '1', '1'] });
       const code = await waitFor(async () => logCode(N), 60000);
       if (check(!!code, 'a native host with a PWAD has a room', N.text().slice(-300))) {
+        // the hostile client asks for the IWAD: refused, with the reason, and it gets no doom1.wad
         const H = startNative(w, 'Hn', { game: HOSTILE, args: ['-connect', code] });
-        await waitFor(async () => /vnet: joined room/.test(H.text()), 60000);
-        await waitFor(async () => received(H, 'tiny2.wad'), 40000);
-        await sleep(3000);
-        check(!!received(H, 'tiny2.wad'), 'a native host serves its PWAD as upstream does (tiny2.wad arrived)', received(H, 'tiny2.wad'));
-        check(!received(H, 'doom1.wad'), 'and refuses the IWAD whatever sv_download_files says: the client has no doom1.wad', received(H, 'doom1.wad'));
+        await waitFor(async () => /refuses connection: The host does not send the IWAD/.test(H.text()), 40000);
+        check(/refuses connection: The host does not send the IWAD doom1\.wad: use your own copy/.test(H.text()), 'a native host refuses the IWAD whatever sv_download_files says, and the client is answered with the reason', (/refuses[^\n]*/.exec(H.text()) || [''])[0]);
+        check(!received(H, 'doom1.wad'), 'and the client has no doom1.wad', received(H, 'doom1.wad'));
         check(/asked for the IWAD, doom1\.wad: not sent/i.test(N.text()), 'and the host\'s log says it refused', (/Client[^\n]*IWAD[^\n]*/.exec(N.text()) || [''])[0]);
+        // an ordinary client that lacks the PWAD is sent it, as upstream does
+        const L = startNative(w, 'Ln', { args: ['-connect', code] });
+        await waitFor(async () => received(L, 'tiny2.wad'), 40000);
+        await sleep(2000);
+        check(!!received(L, 'tiny2.wad'), 'a native host serves its PWAD to a client that lacks it, as upstream does (tiny2.wad arrived)', received(L, 'tiny2.wad'));
+        check(!received(L, 'doom1.wad'), 'and that client got no IWAD');
       }
       await w.close();
     }
@@ -1084,6 +1111,28 @@ SCENARIOS['host-bad-map'] = { desc: 'the console\'s host with a map that does no
   await typeText(A, 'host coop 3 e1m2'); await down(A, 'Enter');
   const p = await waitFor(async () => { const q = await A.panel(); return q && q.shown && q.room && q.room.map === 'E1M2' ? q : null; }, 60000);
   check(!!p, 'the next host (E1M2) works: it made a room on E1M2', JSON.stringify(await A.panel()));
+  await w.close();
+} };
+
+// Fix round 2, item 2: `connect` that fails must leave a running single-player game as it is (native; -testcmd types the command).
+SCENARIOS['connect-fails-in-game'] = { desc: 'a connect to an address the driver cannot make, typed in a single-player level, leaves the level running (native)', run: async () => {
+  const w = await newWorld();
+  // with a relay "connect node" is an address the driver cannot make (the failure is in Command_connect, not in the room)
+  const N = startNative(w, 'N', { noRelay: true, args: ['-warp', '1', '1', '-testcmd', '60', 'connect 256.1.1.1'] });
+  const findAt = (d) => { if (!d) { return -1; } for (let i = 0; (i + 1) * REC <= d.length; i++) { if (d.readUInt32LE(i * REC) === 60) { return i; } } return -1; };
+  // the dump starts with the title screen's records: wait for 12 s of records after the command's tic
+  await waitFor(async () => { const d = await N.dump(); const a = findAt(d); return a > 0 && records(d) - a > 12 * TICRATE; }, 90000);
+  const d = await N.dump();
+  const at = findAt(d);
+  check(at > 0, 'the game ran past tic 60, where the command is typed');
+  console.log('  (dump: ' + records(d) + ' records, tic 60 at ' + at + ')');
+  const after = d.subarray(at * REC);
+  let levelRecords = 0;
+  for (let i = 0; i + REC <= after.length; i += REC) { if (after.readUInt32LE(i + 20) !== 0) { levelRecords++; } }     // world word: 0 outside a level
+  check(records(after) > 8 * TICRATE && levelRecords === records(after), `all ${records(after)} records after the command are in the level (${levelRecords} with a world state): the level was not ended`, String(levelRecords));
+  console.log('  (N log: ' + N.text().split('\n').slice(-8).join(' / ').slice(-500) + ')');
+  check(await N.alive(), 'and the game is still running');
+  await N.quit();
   await w.close();
 } };
 

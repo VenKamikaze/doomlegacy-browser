@@ -1293,7 +1293,7 @@ static void CL_Rebase_Pending_Pause( void );
 static int16_t  Consistency(void);
 static void Net_Packet_Handler(void);
 static void SV_Reset_NetNode(byte nnode);
-static void SV_Send_Refuse(int to_node, char *reason);
+void SV_Send_Refuse(int to_node, char *reason);   // also called by d_netfil.c (a refused file request)
 static boolean SV_Add_Join_Waiting(void);
 static void SV_Send_player_desc( player_desc_t * pdesc, byte desc_flags, byte pn, byte to_node );
 static void CL_init_playerdesc_receive( uint32_t r_gametic );
@@ -3619,6 +3619,10 @@ reset_to_title_exit:
 void Command_connect(void)
 {
     const char * address;
+    boolean  had_demo;   // a demo was playing (and has been stopped)
+    boolean  was_server; // as it was before this command
+    boolean  was_multiplayer;
+    int      was_servernode;
 
     if( COM_Argc()<2 )
     {
@@ -3647,6 +3651,10 @@ void Command_connect(void)
     // A demo that is playing (the title screen's) must be stopped before the join: the savegame load only clears
     // demoplayback, and the demo's settings would stay (the joiner then differs from the room 12 to 20 tics after the
     // join, silently).  Also keeps the sequence from starting another over the game (brief 05, bugs.md L97).
+    had_demo = demoplayback;
+    was_server = server;
+    was_multiplayer = multiplayer;
+    was_servernode = cl_servernode;
     D_DisableDemo();
     server = false;
     quit_netgame_status = 0;
@@ -3711,7 +3719,14 @@ void Command_connect(void)
 close_connection:
     D_CloseConnection();
     network_state = NETS_idle;
-    D_StartTitle();   // the demo sequence was stopped above
+    // A connect that could not be made leaves things as they were: a single-player game that was running (this machine its own
+    // server) goes on, instead of waiting for a server tic that never comes (brief 05, bugs.md L101)
+    server = was_server;
+    multiplayer = was_multiplayer;
+    cl_servernode = was_servernode;
+    // Only when a demo was stopped above: a game that is running (a single-player level) stays as it is
+    if( had_demo )
+        D_StartTitle();
     return;
 }
 
@@ -4819,7 +4834,7 @@ void SV_StartSinglePlayerServer(void)
 
 // By Server.
 // Called by client_join_handler.
-static void SV_Send_Refuse(int to_node, char *reason)
+void SV_Send_Refuse(int to_node, char *reason)
 {
     dl_strncpy(netbuffer->u.stringpak.str, reason, MAX_STRINGPAK_LEN);
 
@@ -5046,10 +5061,13 @@ static void server_refuse_handler( byte nnode )
     // A client that is connected only gets a refusal for that reason (the server drops it and answers
     // its PT_CLIENTREADY and ticcmds with it, see Net_Packet_Handler).
     if( cl_mode == CLM_wait_join_response
+        || cl_mode == CLM_download_req || cl_mode == CLM_download_files   // a file request the server will not answer (brief 05)
         || cl_mode == CLM_download_savegame || cl_mode == CLM_download_done
         || ( cl_mode == CLM_connected && ! server
              && ( localplayer[0] >= MAXPLAYERS || ! playeringame[localplayer[0]] ) ) )  // its player not added yet
     {
+        if( cl_mode == CLM_download_req || cl_mode == CLM_download_files )
+            Close_NetFile();   // stop waiting for the files
         if( netfile_download )
             CL_Cancel_download_savegame();
 #ifdef __EMSCRIPTEN__
@@ -5997,7 +6015,15 @@ static void Net_Packet_Handler(void)
 #ifdef __EMSCRIPTEN__
                 // A browser serves no files at all, whoever asks and whatever sv_download_files says: the game's own
                 // IWAD must not leave a page (brief 05, bugs.md L96).  Savegames go by SV_SendData, not by this.
-                GenPrintf(EMSG_ver, "RequestFile: Blocked, a browser serves no files\n" );
+                {
+                    // Answer the node, or it waits for the file for ever (a refusal ends its join with the reason)
+                    char  name[32], text[120];
+                    const char * req = (const char *) netbuffer->u.bytepak.b + 1;   // after the file id
+                    dl_strncpy( name, req, sizeof(name) );
+                    snprintf( text, sizeof(text), "This host sends no files: you need the same %.28s and the same game version", name );
+                    GenPrintf(EMSG_warn, "RequestFile: refused, a browser serves no files (asked for %s)\n", name );
+                    SV_Send_Refuse( nnode, text );
+                }
                 continue;
 #endif
                 if( cv_SV_download_files.EV == 0 )
