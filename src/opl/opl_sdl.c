@@ -84,6 +84,10 @@ void (*OPL_SDL_PreMix)(void) = NULL;
 
 static int opl_sdl_silent = 0;
 
+// Samples rendered since the song was paused.
+
+static unsigned int paused_run = 0;
+
 // Doom Legacy: a render to a file, with no audio device, at this rate (0: the
 // mixer's device).
 
@@ -183,14 +187,32 @@ static void FillBuffer(uint8_t *buffer, unsigned int nsamples)
     // SDL mix buffer.
     assert(nsamples < mixing_freq);
 
+    // Doom Legacy: nothing is generated while the music volume is 0, or once a
+    // paused song's voices have had half a second to die away; the song's
+    // clock (AdvanceTime) runs on, so the song resumes in time.  (The chip
+    // stands still meanwhile: a note that was sounding goes on from there.)
+    if (opl_sdl_silent)
+    {
+        return;
+    }
+    if (opl_sdl_paused)
+    {
+        paused_run += nsamples;
+        if (paused_run > mixing_freq / 2)
+        {
+            return;
+        }
+    }
+    else
+    {
+        paused_run = 0;
+    }
+
     // OPL output is generated into temporary buffer and then mixed
     // (to avoid overflows etc.)
     OPL3_GenerateStream(&opl_chip, (int16_t *) mix_buffer, nsamples);
-    if (!opl_sdl_silent)
-    {
-        SDL_MixAudioFormat(buffer, mix_buffer, AUDIO_S16SYS, nsamples * 4,
-                           SDL_MIX_MAXVOLUME);
-    }
+    SDL_MixAudioFormat(buffer, mix_buffer, AUDIO_S16SYS, nsamples * 4,
+                       SDL_MIX_MAXVOLUME);
 }
 
 // Callback function to fill a new sound buffer:
@@ -488,6 +510,7 @@ static void OPL_SDL_Unlock(void)
 static void OPL_SDL_SetPaused(int paused)
 {
     opl_sdl_paused = paused;
+    paused_run = 0;
 }
 
 static void OPL_SDL_AdjustCallbacks(float factor)

@@ -358,12 +358,13 @@ static boolean opl_stereo_correct = false;
 // replaces the IWAD's; genmidi_lump says which one the table is from.
 
 static lumpnum_t genmidi_lump = NO_LUMP;
+static lumpnum_t FindGenmidi(void);
 
 static boolean LoadInstrumentTable(void)
 {
     byte *lump;
 
-    genmidi_lump = W_CheckNumForName("GENMIDI");
+    genmidi_lump = FindGenmidi();
     lump = W_CacheLumpNum(genmidi_lump, PU_STATIC);
 
     // DMX does not check header
@@ -1613,7 +1614,7 @@ void I_OPL_UnRegisterSong(void *handle)
 // (IsMid, ConvertMus, I_OPL_RegisterSong, the init and shutdown functions,
 // the music_module_t table and the development messages).  The song is read
 // from memory, with no temporary file, and the module table is gone: the
-// functions are called from dl_opl.c.
+// functions are called from sdl/i_sound.c.
 
 // The size of a GENMIDI lump: the header, then 175 instruments (128 melodic
 // and 47 percussion) of 36 bytes, then 175 names of 32 bytes.
@@ -1621,11 +1622,23 @@ void I_OPL_UnRegisterSong(void *handle)
 #define GENMIDI_LUMP_SIZE \
     (8 + 175 * (sizeof(genmidi_instr_t) + 32))
 
+// The last GENMIDI of the loaded WADs if it is long enough, else the first (the IWAD's):
+// a PWAD with a broken one does not turn the music off.
+static lumpnum_t FindGenmidi(void)
+{
+    lumpnum_t g = W_CheckNumForName("GENMIDI");
+
+    if (VALID_LUMP(g) && W_LumpLength(g) >= GENMIDI_LUMP_SIZE)
+        return g;
+    g = W_CheckNumForNameFirst("GENMIDI");
+    if (VALID_LUMP(g) && W_LumpLength(g) >= GENMIDI_LUMP_SIZE)
+        return g;
+    return NO_LUMP;
+}
+
 static boolean GenmidiUsable(void)
 {
-    lumpnum_t genmidi = W_CheckNumForName("GENMIDI");
-
-    return VALID_LUMP(genmidi) && W_LumpLength(genmidi) >= GENMIDI_LUMP_SIZE;
+    return VALID_LUMP(FindGenmidi());
 }
 
 // Determine whether memory block is a .mid file
@@ -1675,7 +1688,7 @@ void *I_OPL_RegisterSong(void *data, int len)
     // A WAD loaded since the start (the console's addfile) may have brought
     // another GENMIDI.  No song is playing: the old one has been stopped.
 
-    if (W_CheckNumForName("GENMIDI") != genmidi_lump
+    if (FindGenmidi() != genmidi_lump
         && num_tracks == 0 && GenmidiUsable())
     {
         LoadInstrumentTable();

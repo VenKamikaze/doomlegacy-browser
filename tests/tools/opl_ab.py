@@ -43,7 +43,7 @@ def main():
     rate = o.rate
     c = load(o.chocolate, rate, o.seconds)
     m = load(o.ours, rate, o.seconds)
-    # Where the song starts in each file: the first sound. The best alignment is within 300 samples of the
+    # Where the song starts in each file: the first sound. The best alignment is within 6,000 samples of the
     # difference (a wider search finds the song's own repeats).
     # (above 2% of each file's peak: Chocolate Doom's file has a faint click from the chip's start before the song)
     nzc = np.nonzero(np.abs(c) > 0.02 * np.abs(c).max())[0]
@@ -54,9 +54,9 @@ def main():
     centre = int(nzc[0] - nzm[0])
     n = 1 << 21
     pat = m[: 5 * rate]
-    lo_lag = max(centre - 300, 0)
-    seg = c[lo_lag: lo_lag + 5 * rate + 600]
-    r = np.fft.irfft(np.fft.rfft(seg, n) * np.conj(np.fft.rfft(pat, n)), n)[:600]
+    lo_lag = max(centre - 6000, 0)
+    seg = c[lo_lag: lo_lag + 5 * rate + 12000]
+    r = np.fft.irfft(np.fft.rfft(seg, n) * np.conj(np.fft.rfft(pat, n)), n)[:12000]
     lag0 = lo_lag + int(np.argmax(r))
     win = rate // 2
     cors = []

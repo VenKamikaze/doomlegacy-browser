@@ -794,6 +794,13 @@ static void free_music_rwop( void )
 #endif
 
 
+#ifdef OPL_MUSIC
+boolean I_Music_Is_OPL(void)
+{
+  return opl_active;
+}
+#endif
+
 void I_PlaySong(int handle, byte looping)
 {
 #ifdef HAVE_MIXER
@@ -1228,6 +1235,7 @@ void I_StartupSound(void)
           if (strcmp(mode, "mixer") == 0)
           {
               CONS_Printf(" Music: SDL_mixer's MIDI player.\n");
+              fprintf(stderr, "Music: SDL_mixer's MIDI player (-musicmode mixer)\n");
           }
           else
           {
@@ -1241,6 +1249,7 @@ void I_StartupSound(void)
                   OPL_SDL_PreMix = opl_hidden_hold;
 #  endif
                   CONS_Printf(" Music: OPL3 emulation, GENMIDI instruments.\n");
+                  fprintf(stderr, "Music: OPL3 emulation, GENMIDI instruments\n");   // (for the tests: the console is not on stdout)
               }
               else
               {
@@ -1287,6 +1296,8 @@ void I_ShutdownSound(void)
 #ifdef OPL_MUSIC
   if (opl_active)
   {
+      if (opl_song)
+          I_OPL_UnRegisterSong(opl_song);   // the song is freed before the player goes
       I_OPL_ShutdownMusic();   // before the mixer closes: it takes its effect out
       opl_active = false;
       opl_song = NULL;

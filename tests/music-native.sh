@@ -77,5 +77,8 @@ if [ "$3" = 0 ] && [ "$4" -le 100 ]; then ok "with -nomusic the output is silent
 run mixer 8 -musicmode mixer
 rc=$?
 if [ "$rc" = 124 ]; then ok "-musicmode mixer starts and the game runs until the timeout"; else bad "-musicmode mixer: the game exited with status $rc"; fi
+grep -q "Music: SDL_mixer's MIDI player" "$work/mixer/out.txt" && ok "-musicmode mixer: the game says SDL_mixer's player was chosen" || bad "-musicmode mixer: the game does not say SDL_mixer's player was chosen"
+grep -q "Music: OPL3 emulation" "$work/music/out.txt" && ok "the default: the game says the OPL player is on" || bad "the default: the game does not say the OPL player is on"
+! grep -q "Music: OPL3 emulation" "$work/mixer/out.txt" && ok "-musicmode mixer does not start the OPL player" || bad "-musicmode mixer started the OPL player"
 echo "music-native: $pass passed, $fail failed"
 [ "$fail" = 0 ]

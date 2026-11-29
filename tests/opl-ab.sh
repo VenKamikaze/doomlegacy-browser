@@ -14,7 +14,7 @@
 # and pass /tmp/choc-build/src/chocolate-doom. Needs python3 with numpy (pacman -S python-numpy), the native build
 # of this repository and DOOM1.WAD in testdata/.
 #
-# For each song (D_E1M1, D_E1M2, D_E1M3 and D_E1M5 with -warp; D_INTRO at the title screen, with no -warp or -skill, its first 5 s, is reported but not counted) Chocolate Doom runs
+# For each song (D_E1M1, D_E1M2, D_E1M3 and D_E1M5 with -warp; D_INTROA, the title screen's song on an OPL device, with no -warp or -skill, its first 4 s) Chocolate Doom runs
 # with SDL's "disk" audio driver, which writes what the game sends to the sound device to sdlaudio.raw: its OPL
 # music alone (-nosfx, effects volume 0, music volume at its top, 44,100 Hz). Doom Legacy renders the same
 # lump with -testmusic at 44,100 Hz and the same volume (DMX's 120). tests/tools/opl_ab.py compares the two (it explains what
@@ -64,7 +64,7 @@ capture() {
     (cd "$d" && SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy "$bin" -iwad "$iwad" -home "$d" -nosound -noendtext \
         -testmusic "$lump" "$secs" "$d/ours.raw" 44100 120 > "$d/ours.log" 2>&1)
 }
-for song in "D_E1M1 20 -warp 1 1 -skill 4 -nomonsters" "D_E1M2 20 -warp 1 2 -skill 4 -nomonsters" "D_E1M3 20 -warp 1 3 -skill 4 -nomonsters" "D_E1M5 20 -warp 1 5 -skill 4 -nomonsters" "D_INTRO 5"; do
+for song in "D_E1M1 20 -warp 1 1 -skill 4 -nomonsters" "D_E1M2 20 -warp 1 2 -skill 4 -nomonsters" "D_E1M3 20 -warp 1 3 -skill 4 -nomonsters" "D_E1M5 20 -warp 1 5 -skill 4 -nomonsters" "D_INTROA 4"; do
     set -- $song
     lump="$1"; secs="$2"; shift 2
     capture "$lump" "$secs" "$@"
@@ -72,13 +72,10 @@ for song in "D_E1M1 20 -warp 1 1 -skill 4 -nomonsters" "D_E1M2 20 -warp 1 2 -ski
     secs_of[$lump]="$secs"
     out="$(python3 -I "$root/tests/tools/opl_ab.py" "$work/$lump/choc.raw" "$work/$lump/ours.raw" --seconds "$secs")"
     rc=$?
-    if [ "$lump" = D_INTRO ]; then
-        # The title screen's song matches less well (see the brief's Outcome): reported, not counted.
-        echo "INFO  $lump (not counted): $out"
-    elif [ $rc = 0 ]; then ok "$lump: $out"; else bad "$lump: $out"; fi
+    if [ $rc = 0 ]; then ok "$lump: $out"; else bad "$lump: $out"; fi
 done
 # the proof that it can fail: each song against another one
-for pair in "D_E1M1 D_E1M2" "D_E1M2 D_E1M5" "D_E1M5 D_E1M3" "D_E1M3 D_E1M1"; do
+for pair in "D_E1M1 D_E1M2" "D_E1M2 D_E1M5" "D_E1M5 D_E1M3" "D_E1M3 D_E1M1" "D_INTROA D_E1M2"; do
     set -- $pair
     out="$(python3 -I "$root/tests/tools/opl_ab.py" "$work/$1/choc.raw" "$work/$2/ours.raw" --seconds "$(( ${secs_of[$1]:-5} < ${secs_of[$2]:-5} ? ${secs_of[$1]:-5} : ${secs_of[$2]:-5} ))" --expect fail)"
     if [ $? = 0 ]; then ok "Chocolate Doom's $1 is not our $2: $out"; else bad "Chocolate Doom's $1 matches our $2 ($out)"; fi

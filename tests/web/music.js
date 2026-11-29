@@ -93,7 +93,7 @@ function bestSimilarity(cap, ref, rate) {
 }
 
 // Which of the shareware's songs a capture is: the best match among them all, and how it compares with the runner-up.
-const SONGS = ['D_E1M1', 'D_E1M2', 'D_E1M3', 'D_E1M4', 'D_E1M5', 'D_E1M6', 'D_E1M7', 'D_E1M8', 'D_E1M9', 'D_INTER', 'D_INTRO'];
+const SONGS = ['D_E1M1', 'D_E1M2', 'D_E1M3', 'D_E1M4', 'D_E1M5', 'D_E1M6', 'D_E1M7', 'D_E1M8', 'D_E1M9', 'D_INTER', 'D_INTRO', 'D_INTROA'];
 function identify(cap, rate) {
   const scores = SONGS.map((l) => [l, bestSimilarity(cap, reference(l, 90, rate), rate)]).sort((a, b) => b[1] - a[1]);
   return { best: scores[0][0], score: scores[0][1], next: scores[1][0], nextScore: scores[1][1] };
@@ -309,6 +309,18 @@ async function scenarioLevelChange(env) {
   await g.context.close();
 }
 
+// The title screen: on an OPL device DOS Doom plays D_INTROA, the OPL arrangement, not D_INTRO (brief M1 fix round).
+async function scenarioTitle(env) {
+  console.log('-- the title screen');
+  const rate = 44100;
+  const g = await game(env, rate, []);
+  const cap = await capture(g, 3200);
+  const id = identify(cap, rate);
+  t.check(id.best === 'D_INTROA' && id.score > id.nextScore + 0.01,
+    `the title plays D_INTROA, the OPL arrangement (best match ${id.best} ${id.score.toFixed(4)}, then ${id.next} ${id.nextScore.toFixed(4)})`);
+  await g.context.close();
+}
+
 async function scenarioVolume(env) {
   console.log("-- the menu's music volume");
   const g = await game(env, 44100, BASE_ARGS);
@@ -444,15 +456,21 @@ async function scenarioCpu(env) {
   t.check(extra < 40, `music costs under 40 ms of the game's time per second of sound (${extra.toFixed(2)} ms: ${(extra / 10).toFixed(2)}% of one core; Nuked OPL3 measured 17 ms here)`);
   const r4 = rows.find((r) => r.throttle === 4);
   t.check(r4.on.fps > r4.off.fps * 0.9, `on a CPU 4 times slower the music takes no more than a tenth of the pace (${r4.on.fps.toFixed(1)} against ${r4.off.fps.toFixed(1)} frames a second)`);
+  // music volume 0 costs nothing (nothing is generated): the fill time at volume 0 against music off, at 6 times slower
+  const v0 = await pacing(env, ['+musicvolume', '0'].concat(BASE_ARGS), 6);
+  const off6 = rows.find((r) => r.throttle === 6).off, on6 = rows.find((r) => r.throttle === 6).on;
+  console.log(`  info CPU 6x slower: at music volume 0 the game fills the output in ${v0.fillPerSecond.toFixed(2)} ms per second of sound (music off ${off6.fillPerSecond.toFixed(2)}, music on ${on6.fillPerSecond.toFixed(2)}); ${v0.fps.toFixed(1)} frames a second (${off6.fps.toFixed(1)} off, ${on6.fps.toFixed(1)} on)`);
+  t.check(v0.fillPerSecond < off6.fillPerSecond + 10, `music volume 0 costs next to nothing: ${v0.fillPerSecond.toFixed(1)} ms per second of sound against ${off6.fillPerSecond.toFixed(1)} with music off and ${on6.fillPerSecond.toFixed(1)} with it on`);
   // 6 times slower is information (the game alone is near its limit there), see the brief's Outcome
 }
 
 async function main() {
   const env = await t.start();
-  const only = (process.env.MUSIC_ONLY || '').split(',').filter(Boolean);   // for development: rate, level, volume, pause, hidden, nomusic, mixer, cpu
+  const only = (process.env.MUSIC_ONLY || '').split(',').filter(Boolean);   // for development: rate, title, level, volume, pause, hidden, nomusic, mixer, cpu
   const want = (n) => only.length === 0 || only.indexOf(n) >= 0;
   try {
     if (want('rate')) for (const rate of RATES) await scenarioRate(env, rate);
+    if (want('title')) await scenarioTitle(env);
     if (want('level')) await scenarioLevelChange(env);
     if (want('volume')) await scenarioVolume(env);
     if (want('pause')) await scenarioPause(env);
