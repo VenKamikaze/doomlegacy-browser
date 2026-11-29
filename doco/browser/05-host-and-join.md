@@ -174,13 +174,79 @@ Each scenario compares every machine's `-testdump` where there is a game, as 04 
 
 ## Outcome
 
-Status: **in progress** (implementation and tests done; the regression run and the 04b merge are still to do). Progress is recorded so that a container restart loses little.
+Status: **done by the implementer, 29 Nov 2026 (review pending)**. Branch `browser/05-host-and-join`, from `claudeai` at `3133ea3`; `claudeai` with 04b (`1e58b40`) is merged in.
 
-### State and how to resume (29 Nov 2026)
+### What landed
 
-- Everything done is committed and pushed on `browser/05-host-and-join`. Engine: `connect CODE`, `host`, the room panel's data, page commands, failure texts, the menu entries. Page: `web/lobby.js`. Tests: `tests/web/lobby.js` (10 scenarios, `failures` 69 checks), `tests/web/lobby-sabotage.py` (9 failure proofs, all fail as they should), `tests/web/build-other-version.sh`. Docs: `playing-online.md`, `building.md` 14, `code-facts.md` 13, `bugs.md` L85 to L89 and L95.
-- **The regression** is `tests/regress-05.sh`: every test of `tests/`, one at a time; each result is one line of `doco/browser/05-regression.log`, committed and pushed after each test; a test that has a PASS line is skipped on the next run. After a restart: the set-up of `building.md` (setup.sh, setup-emsdk.sh --with-ports, fetch-test-data.sh, build-relay.sh, build-native.sh, build-wasm.sh), then `tests/regress-05.sh`.
-- **Still to do:** the regression (above); the 04b merge when the coordinator says `claudeai` has it (`git fetch origin claudeai && git merge origin/claudeai`; a trial merge showed two small conflicts: the README row, and `I_Web_PassEnd` in `src/sdl/i_web.c`, where both sides' first lines stay: `run_page_commands();` then 04b's hidden branch), then 04's and 04b's `netplay.js` scenarios once and `impaired` three times; a fresh clone with an empty `EM_CACHE`; this Outcome's numbers, the play-test steps, the README row; the report to the coordinator.
+- **Engine** (small, upstream-style; `#ifdef __EMSCRIPTEN__` where it is the browser's): `connect CODE` in a running game (`I_VNet_Join_Room`, `Command_connect`); a `host [coop|deathmatch|altdeath] [skill 1-5] [map]` command and `disconnect`; `D_No_Relay_Here` (browser without a relay); the Multiplayer menu's Connect Server shows a room-code field when a relay is in use (browser, or native with `-relay`), Create Server does not wait for players and shows the room code in a box; `I_Web_NetRoom` pushes the room's data to the page; `Module.dlCommands` lets the page send console lines; failure texts for other game data and a PWAD (`net_end_notice`), and in the browser `Send_RequestFile` never requests a file. `code-facts.md` section 13 has all of it.
+- **Page:** `web/lobby.js` (new), small hooks in `page.js` (separate blocks), `index.html`, `page.css`, `config.js` (comment only). Start screen: "Host an online game" with game, skill and map choices (the map list is read from the IWAD's directory), "Join with a code" with a code field (a pasted invite link works), "Your name"; `?host`, `?join=CODE`, `?map=`; the room panel (code, invite link and Copy, who is in, the game's settings, Leave game); plain-words failures with the game's own line under them.
+- **Docs:** [`playing-online.md`](playing-online.md) (how to host and join, native players, what each message means), `building.md` section 14, `code-facts.md` section 13, `bugs.md` L85 to L89 and L95, `config.js` comments.
+- **Decisions.** (1) Hosting from the page starts the game at once (`-server 1`): Doom Legacy joins in progress, so there is no lobby and no "Start now". (2) After "Leave game" the page sends `exitgame` and then `host ...` or `connect CODE` to the game that is still running (`Module.dlCommands`), so a second game in the same page needs no reload; the first game uses arguments (`-server 1 -warp ...`, `-connect CODE`). (3) With a relay, Connect Server shows the room-code field *instead of* the LAN or Internet search (a relay cannot be searched); natively without `-relay` the menu is unchanged. (4) The plain page lines are made in the page (`DlLobby.plain`), the game's own text stays in the game and under the plain line. (5) The IWAD is compared by file name only (upstream; L95). (6) The panel's buttons need the mouse back from the game's pointer lock (Esc; L88); a hint says so. (7) `?test=1&relay=` on a loopback page with no relay in `config.js` still names a relay: that is 04's test knob, and a deployed page ignores it (brief 06 is changing the gate); a link cannot choose a relay on any page whose `config.js` names one, and without `?test=1` on any page.
+
+### Acceptance criteria
+
+| AC | Result |
+|---|---|
+| 1 the page | `page-host-link` (21 checks), `buttons` (22 or so), `host-options`: 3 of 3 in `lobby.js --runs 3` |
+| 2 menus and console | `menu-host`, `menu-join`, `console-connect`: 3 of 3 (native joiner into a menu-made room; a join in progress through the menu's field; `connect code` typed into the console) |
+| 3 the panel | `panel`: 3 of 3, including a second game in the same page as a joiner and as a host (new room code, skill 2); dumps identical after each |
+| 4 failures | `failures`: 69 checks, 3 of 3. Bounds: no relay at once; relay unreachable 4.3 to 5.7 s (bound 15); no such room 0.4 s (10); room full 0.4 s (10); the host quits 0.8 s (10); kicked 0.2 s (15); the most players 0.4 s (15); the host's tab closes 15.2 s (40); the relay stops 0.0 s (30); other version 1.4 s (15); other data 0.8 s and 1.4 s (20). **No WAD is ever sent:** the browser refuses before it requests (no `PT_REQUESTFILE`); the test reads the native host's verbose log (no "Sending file") and its largest datagram (159 bytes, against 1,100-byte fragments of a 6,000-byte PWAD when the refusal is removed) |
+| 5 no relay | `no-relay`: 3 of 3 (no buttons; `?host` and `?join=` with and without `&relay=ws://...` start nothing and no page opens a WebSocket; with a relay in `config.js`, `?join=CODE&relay=other` used only config.js's) |
+| 6 failure proofs | 10 mutations, each fails its scenario, then the file is restored (`tests/web/lobby-sabotage.py`): invite link built wrongly (`page-host-link`, 3 failed); room-code check removed (`buttons`, stopped); host's map not passed (`host-options`, 1 failed); panel not updated on a leave (`panel`, 4 failed); no-relay page offering buttons (`no-relay`, 5 failed); WAD refusal removed (`failures`, 3 failed: the joiner stays "In room", its log, and the host's datagram size); Connect Server without its room-code entry (`menu-join`, 5 failed); Create Server without its box (`menu-host`, 1 failed); `connect CODE` not taking a code (`console-connect`, 4 failed); 04b's L82 undone (`refused-after-game`, hangs "In room"). The test's own checks: `LOBBY_SABOTAGE=flip` changes one byte of a dump. No test was loosened. |
+| 7 nothing else breaks | below |
+| 8 docs and play-test | `playing-online.md`; play-test steps below |
+
+### Tests (4 shared cores, one at a time)
+
+**On this branch before the merge** (full run, `tests/regress-05.sh`): `lobby.js --runs 3` 573 passed 0 failed (that run overlapped a leftover earlier run for a few minutes; the clean one is below); `netplay.js` (all but the slow ones) 337/0; `impaired` ×3 57/0; `smoke` 36/0; `demo-page` 11/0; `persist` 12/0; `exits` 18/0; `data` 159/0; `iwad-table` 40/0; `tests/net`: `test-hot-join`, `test-relay`, `test-relay-errors`, `pause-order` (285), `servertic-sections` (5), `test-drone`, `test-two-joiners` all PASS; `sprite-column-oob` 6/6; `draw-independence` PASS; **`demo-hash` 11 of 11**; `savegame-old` 12/0; `savegame-f3` 10/0; `savegame-malformed` 8/0; `bots-level-start` PASS; `bots-native-wasm` identical (2,800 records); `savegame-portable` 117/0. The native build has 11 warnings and a fresh clone builds with an empty private `EM_CACHE` (seeded by `EM_CACHE=DIR scripts/setup-emsdk.sh --with-ports`: without it the SDL port download answers 403 here) in 24 s for wasm and 8 s for native.
+
+**After merging `claudeai` with 04b** (the user asked to skip most of the repeat; only what the merge could change was re-run): `lobby.js --runs 3` **594 passed, 0 failed** (all 11 scenarios, three times, alone: 950 s); `netplay.js hidden-joiner frozen-short join-drop join-late-ready hot-join-browser errors knobs` 242/0; `impaired` ×3 57/0; `test-join-wait.sh` PASS (with `--late-ready`); `smoke` 36/0; **`demo-hash` 11 of 11**. `tests/regress-05.sh` and `doco/browser/05-regression.log` have each result.
+
+**Not re-run after the merge:** the full `netplay.js`, `demo-page`, `persist`, `exits`, `data`, the other `tests/net` scripts, the `savegame-*` and `bots-*` tests (the merge touched none of the savegame or bot code). `asan-demos.sh` was not run in this brief. The native console and the native menus were not driven (a headless game takes no keys and `-testcmd` does not fire at the title screen); native `-relay` hosting and `-connect` are covered by `tests/net/test-relay.sh` and the lobby scenarios' native players, and the console and menu commands are the same code as the browser's.
+
+### 04b's L82, joining from a game that is already running
+
+`refused-after-game`: a page plays a single-player game (`map e1m1`), leaves it, joins a native host with `-testjoinwait 1` through `lat=600`; it ends on the page in 5.7 s with the host's own words ("The server waited 1 s for your game to load, and the others could not wait longer"; the page: "The host refused you: ..."), the page is alive, the host goes on. Without 04b's `localplayer[]` reset it hangs "In room".
+
+### Bugs
+
+L85: a join from the menu started a title-screen demo over the joined game (fixed here: the end of `CL_ConnectToServer` turns the demo sequence off). L86: a vacated player slot kept the last player's struct on the host, so a re-join of the slot, and every second game in the same process, differed from a later joiner in the players' hash for 1 to 3 tics (fixed: the slot is zeroed in `CL_RemovePlayer` and `SV_ResetServer`). L87: a joiner learns the others' names late (not fixed). L88: the panel's buttons need the mouse back from pointer lock (design limit). L89: the console key toggled twice in a row is unreliable (test only). L95: the IWAD is compared by file name only. L85 and L86 were found by the tests of this brief (`menu-join`, `panel`) and are engine changes that touch every game: `demo-hash` 11 of 11, `test-hot-join`, `test-relay` and the savegame tests passed with them.
+
+### Play-test (the user; Arch Linux)
+
+1. Build and a local relay (one command per block):
+
+   ```bash
+   sudo pacman -S --needed base-devel git python go sdl2 libvorbis libogg mesa glu chromium nodejs npm
+   ```
+
+   ```bash
+   git fetch origin && git checkout browser/05-host-and-join && git submodule update --init && scripts/setup.sh && scripts/setup-emsdk.sh --with-ports && scripts/fetch-test-data.sh && scripts/build-relay.sh && scripts/build-native.sh && scripts/build-wasm.sh
+   ```
+
+   ```bash
+   build/relay/vnet-relay -udp 127.0.0.1:7777 -http 127.0.0.1:7778 -origins 127.0.0.1:8000 -v
+   ```
+
+   In a second terminal: `sed -i "s|relay: ''|relay: 'ws://127.0.0.1:7778/vnet'|" build/wasm/bin/config.js && scripts/serve-wasm.sh` (only `build/wasm/bin/config.js`; `web/config.js` stays empty). Open `http://127.0.0.1:8000/`.
+2. **Two browsers.** In the first: type a name, press "Host an online game". The room panel shows the room code, the invite link and "Players: 1 of 8". Press Esc (the game has the mouse), then Copy invite link, Esc again. Open the link in a second browser window (a private window, or Firefox), type a name, click "Click to join room ...". Both panels say "Players: 2 of 8" and the names. Walk about together.
+3. **Leave and a second game.** In the second window press Esc, then "Leave game": it shows the start screen. Type the code (or paste the link) into the code field, Join: you are back in the first game. Then leave in the first window and host again (the panel has a new code); join it from the second.
+4. **The menus and the console.** In a window that has only started the game: Esc, New Game, Multiplayer, Connect Server: type the code, Down, Enter. In another: the console key (the one under Esc), `connect CODE`, or `host deathmatch 4 e1m2`.
+5. **Failures.** Open `http://127.0.0.1:8000/?join=ABC234` and join: "There is no room with that code". Stop the relay (Ctrl+C) during a game: "The connection to the relay was lost". Close the host's tab: the other says the host stopped answering after about 15 s.
+6. **A browser with a native player.**
+
+   ```bash
+   build/native/bin/doomlegacy -iwad testdata/doom1.wad -relay 127.0.0.1:7777 -connect ABC234
+   ```
+
+   (the code from the browser's panel), or host natively with `-relay 127.0.0.1:7777 -server 1 -warp 1 1` and join from the browser with the link `http://127.0.0.1:8000/?join=CODE` (the native game prints the code).
+
+### Not done, concerns
+
+- Not tested: the Windows and macOS native menus, the native console and menus by key presses (see above), a real phone (the panel was checked at 1000 px wide in the tests; the CSS has a rule for narrow widths, not tested), music (out of scope).
+- A joiner sees the default names ("Player 1") of the players already in the game until their config is sent again (L87).
+- The room code of a page that was hidden from the start is not special: 04b's hidden pass applies as it does to any game.
+- Merge: `claudeai` (04b, `1e58b40`) merged in `831a2ad`; the conflicts were the README row, `bugs.md`, `building.md` (both sides kept) and `I_Web_PassEnd` in `src/sdl/i_web.c` (`run_page_commands();` first, then 04b's hidden branch).
 
 ### Proposed next chunk: PWADs and zips (the user, 29 Nov 2026)
 
