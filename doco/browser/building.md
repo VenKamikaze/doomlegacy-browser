@@ -342,7 +342,7 @@ New options of `test-hot-join.sh`: `--slowtics MS COUNT`, `--server-args "ARGS"`
 
 The rate is read from the dumps of every machine every 300 ms, over 30 s starting 100 tics after the hide; the bound is 90% of 35. The hidden page's counters are `Module.dlHidden.stat` (`code-facts.md` §6). Failure proofs of the source changes are builds with the change reverted (`scripts/build-wasm.sh BUILD=build/wasm-sab`, then `WASM_DIR=build/wasm-sab/bin node tests/web/netplay.js ...`); the Outcome of the brief lists them.
 
-## 14. Hosting and joining from the page (brief 05)
+## 15. Hosting and joining from the page (brief 05)
 
 How a person uses it is [`playing-online.md`](playing-online.md). What is new for the build and the tests:
 
