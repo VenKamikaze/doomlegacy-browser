@@ -213,6 +213,7 @@
 
 #include "d_net.h"
 #include "d_clisrv.h"
+#include "i_vnet.h"
   // server1, server2, server3
 #include "mserv.h"
 #include "p_inter.h"
@@ -1266,14 +1267,63 @@ menu_t  Connectdef =
     0
 };
 
+// With a relay (-relay HOST:PORT, or a browser page with one) the servers are rooms, found by their code: a LAN or
+// Internet search can find none (brief 05).
+consvar_t cv_roomcode = {"roomcode", "", CV_HIDEN, NULL};
+
+static void M_ConnectRoom( int choice )
+{
+    const char * code = cv_roomcode.string;
+    char  err[200];
+
+    // The same checks as "connect CODE", with the answer in a box
+    if( ! I_VNet_Join_Room( code, err, sizeof(err) ) )
+    {
+        M_SimpleMessage( va("Cannot join:\n%s", err) );
+        return;
+    }
+    M_Clear_Menus(false);
+    COM_BufAddText( va("connect \"%s\"\n", code) );
+    setup_net_savegame();
+}
+
+menuitem_t  ConnectRoomMenu[] =
+{
+    {IT_STRING | IT_CVAR | IT_CV_STRING,0,"Room code"  ,&cv_roomcode    ,0},
+    {IT_WHITESTRING | IT_CALL | IT_YOFFSET,
+                         0,"Join the room"  ,M_ConnectRoom  ,40},
+};
+
+menu_t  ConnectRoomdef =
+{
+    "M_CONNEC", // in legacy.wad
+    "Connect Server",
+    ConnectRoomMenu,
+    M_DrawGenericMenu,
+    NULL,
+    sizeof(ConnectRoomMenu)/sizeof(menuitem_t),
+    27,40,
+    0
+};
+
 // Select Connect Menu
 void M_ConnectMenu(int choice)
 {
     if( M_already_playing(0) )  return;
+    if( D_No_Relay_Here() )
+    {
+        M_SimpleMessage( "This page offers no online games:\nno relay is set up for it." );
+        return;
+    }
 
     // Restore user settings
     D_End_commandline();
-   
+
+    if( I_VNet_Requested() )
+    {
+        Push_Setup_Menu(&ConnectRoomdef);
+        return;
+    }
     Push_Setup_Menu(&Connectdef);
     M_Refresh(0);
 }
@@ -1343,6 +1393,7 @@ CV_PossibleValue_t wait_timeout_cons_t[]=   {{0,"MIN"}, {5,"INC"}, {244,"MAX"}, 
 consvar_t cv_wait_timeout = {"wait_timeout" ,"0",CV_HIDEN,wait_timeout_cons_t};
 
 static boolean StartSplitScreenGame = false;
+static boolean relay_wait_set = false;   // the Create Server menu's "Wait Players" was set to 1 for a relay (brief 05)
 
 // Called from ServerMenu
 void M_StartServer( int choice )
@@ -1365,6 +1416,7 @@ void M_StartServer( int choice )
 
     // Need to set server before this func.
     D_WaitPlayer_Setup();
+    I_VNet_Announce_Room();   // with a relay: say the room code in a box once the room exists (brief 05)
 
     // Before game start setup.
     COM_BufAddText(va("stopdemo;splitscreen %d;deathmatch %d\n", 
@@ -1441,6 +1493,17 @@ menu_t  ServerDef =
 void M_StartServerMenu(int choice)
 {
     if( M_already_playing(0) )  return;
+    if( D_No_Relay_Here() )
+    {
+        M_SimpleMessage( "This page offers no online games:\nno relay is set up for it." );
+        return;
+    }
+    // In a room, the others join with its code, also in a game in progress: do not wait for them (it can be raised).
+    if( I_VNet_Requested() && ! relay_wait_set )
+    {
+        relay_wait_set = true;
+        CV_SetValue( &cv_wait_players, 1 );
+    }
 
     // Restore user settings
     D_End_commandline();
@@ -6320,6 +6383,7 @@ consvar_t * menu_init_cvar_list[] =
   &cv_deathmatch_menu,
   &cv_wait_players,
   &cv_wait_timeout,
+  &cv_roomcode,
   &cv_serversearch,
   &cv_download_files,
   &cv_download_savegame,

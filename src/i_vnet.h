@@ -68,6 +68,14 @@ boolean  I_VNet_Requested(void);
 // Returns true; else false with a one-line reason in err (may be NULL).
 boolean  I_VNet_Configure(const char * relay, const char * room, char * err, size_t err_size);
 
+// Brief 05: join the room CODE on the relay already selected (-relay, or the page's), for "connect CODE" in a
+// running game.  False, with the reason in err, when there is no relay or CODE is not a room code.
+boolean  I_VNet_Join_Room(const char * code, char * err, size_t err_size);
+
+// Brief 05: the game was started from a menu or the console (not -server): once its room exists, say the room code
+// in a message box (and the console line vnet prints).  No effect without a relay.
+void     I_VNet_Announce_Room(void);
+
 // Called by I_Init_TCP_Network (i_tcp.c) when I_VNet_Requested(): reads
 // -relay, -udpport, -clientport and -connect CODE, sets I_NetOpenSocket, and
 // for -connect queues the "connect" command.  Bad arguments end the program

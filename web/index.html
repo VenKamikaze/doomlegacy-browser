@@ -16,6 +16,24 @@
     <p id="datainfo" hidden></p>
     <p id="notes" hidden></p>
     <button id="start" type="button" hidden>Click to start</button>
+    <a id="plainlink" class="button secondary" href="?" hidden>Play on your own instead</a>
+    <div id="online" hidden>
+      <div class="onlinerow">
+        <button id="hostbtn" type="button">Host an online game</button>
+        <label>Game <select id="hostmode"><option value="0">Co-op</option><option value="1">Deathmatch</option></select></label>
+        <label>Skill <select id="hostskill"><option value="1">1 Too young to die</option><option value="2">2 Not too rough</option><option value="3" selected>3 Hurt me plenty</option><option value="4">4 Ultra-Violence</option><option value="5">5 Nightmare!</option></select></label>
+        <label>Map <select id="hostmap"><option value="E1M1">E1M1</option></select></label>
+      </div>
+      <div class="onlinerow">
+        <input id="codefield" type="text" autocomplete="off" spellcheck="false" autocapitalize="characters" maxlength="300" placeholder="Room code or invite link" aria-label="Room code or invite link">
+        <button id="joinbtn" type="button">Join with a code</button>
+      </div>
+      <div class="onlinerow">
+        <label>Your name <input id="playername" type="text" maxlength="20" autocomplete="off" spellcheck="false"></label>
+      </div>
+    </div>
+    <p id="onlinemsg" hidden role="alert"></p>
+    <button id="backtogame" class="secondary" type="button" hidden>Back to the game</button>
     <div id="datactl">
       <label id="pickwrap" class="button secondary" hidden>Use your own copy...<input id="pick" type="file" accept=".wad,.WAD"></label>
       <button id="retry" class="secondary" type="button" hidden>Try again</button>
@@ -25,13 +43,29 @@
     <button id="reload" type="button" hidden>Reload the page</button>
   </div>
 </main>
-<p id="netbar" hidden role="status" aria-live="polite"></p>
+<section id="room" hidden aria-label="Online game">
+  <p id="roomrole"></p>
+  <p>Room code <strong id="roomcode"></strong>
+    <button id="copylink" class="secondary" type="button">Copy invite link</button> <span id="copystate" role="status"></span>
+    <button id="leavebtn" class="secondary" type="button">Leave game</button></p>
+  <p id="invitebox">Invite link <input id="roomlink" type="text" readonly aria-label="Invite link"></p>
+  <p id="roomcount"></p>
+  <p id="roomnames"></p>
+  <p id="roomgame"></p>
+  <p id="roomhint" hidden>The game has the mouse: press Esc to use the buttons above (it also opens the game's menu; Esc closes it).</p>
+</section>
+<div id="netrow">
+  <p id="netsay" hidden role="status"></p>
+  <p id="netbar" hidden role="status" aria-live="polite"></p>
+  <button id="playagain" class="secondary" type="button" hidden>Host or join an online game</button>
+</div>
 <p id="help" hidden>Arrows move, Ctrl fires, Space opens doors, Escape is the menu. Click the picture to capture the mouse.
   <button id="fullscreen" class="secondary" type="button" hidden>Full screen (F11)</button></p>
 <p id="testinfo" hidden></p>
 <script src="config.js"></script>
 <script src="iwads.js"></script>
 <script src="data.js"></script>
+<script src="lobby.js"></script>
 <script src="page.js"></script>
 </body>
 </html>

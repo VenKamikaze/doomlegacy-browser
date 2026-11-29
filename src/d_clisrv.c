@@ -170,6 +170,7 @@
   // NUMINVENTORYSLOTS, NUMAMMO
 #include "test_dump.h"
 #include "i_web.h"
+#include "i_vnet.h"
 
 
 //
@@ -187,7 +188,11 @@
 
 // The addition of wait messages should be transparent to previous network
 // versions.
+#ifndef NETWORK_VERSION_OVERRIDE   // a throwaway test build only (tests/web/build-test-variant.sh)
 const int  NETWORK_VERSION = 27; // separate version number for network protocol (obsolete; 27: PT_STATE has a sequence number, and XD_NETWAIT)
+#else
+const int  NETWORK_VERSION = NETWORK_VERSION_OVERRIDE;
+#endif
 
 
 #define JOININGAME
@@ -1288,7 +1293,7 @@ static void CL_Rebase_Pending_Pause( void );
 static int16_t  Consistency(void);
 static void Net_Packet_Handler(void);
 static void SV_Reset_NetNode(byte nnode);
-static void SV_Send_Refuse(int to_node, char *reason);
+void SV_Send_Refuse(int to_node, char *reason);   // also called by d_netfil.c (a refused file request)
 static boolean SV_Add_Join_Waiting(void);
 static void SV_Send_player_desc( player_desc_t * pdesc, byte desc_flags, byte pn, byte to_node );
 static void CL_init_playerdesc_receive( uint32_t r_gametic );
@@ -3332,6 +3337,7 @@ static void CL_ConnectToServer( void )
          goto reset_to_title_exit;  // connection closed by cancel or timeout
 
     network_state = NETS_connecting;
+    net_end_notice[0] = '\0';
    
     cl_mode = CLM_searching;
     D_WaitPlayer_Setup();
@@ -3570,6 +3576,10 @@ static void CL_ConnectToServer( void )
    
     network_state = NETS_active;
 
+    // Joined: the title screen's demo sequence must not start a demo over this game (D_DisableDemo does the same for a
+    // server).  A join from the menu clears it with the menu, after which a pending "next demo" would start at once.
+    demo_ctrl = (demo_ctrl & DEMO_seq_playdemo) | DEMO_seq_disabled;
+
     DEBFILE(va("Synchronization Finished\n"));
 
     // [WDJ] consoleplayer no longer has DRONE bit
@@ -3595,6 +3605,12 @@ quit_ret:
 reset_to_title_exit:
     CL_Reset();
     D_StartTitle();
+    if( net_end_notice[0] )
+    {
+        // after the reset, which clears the page's line (brief 05)
+        I_Web_NetStatus( NETSTAT_ENDED, net_end_notice );
+        net_end_notice[0] = '\0';
+    }
     return;
 }
 
@@ -3602,13 +3618,44 @@ reset_to_title_exit:
 // By User, future Client.
 void Command_connect(void)
 {
+    const char * address;
+    boolean  had_demo;   // a demo was playing (and has been stopped)
+    boolean  was_server; // as it was before this command
+    boolean  was_multiplayer;
+    int      was_servernode;
+
     if( COM_Argc()<2 )
     {
         CONS_Printf ("connect <serveraddress> : connect to a server\n"
                      "connect ANY : connect to the first lan server found\n"
-                     "connect SELF: connect to self server\n");
+                     "connect SELF: connect to self server\n"
+                     "connect <room code> : join a room on the relay (when started with -relay)\n");
         return;
     }
+    address = COM_Argv(1);
+    if( D_No_Relay_Here() )  return;
+    if( I_VNet_Requested() && ! netgame
+        && strcasecmp(address,"self")!=0 && strcasecmp(address,"node")!=0 && strcasecmp(address,"room-host")!=0 )
+    {
+        // With a relay the server is a room: the address is its code (brief 05).
+        char  err[240];
+        if( ! I_VNet_Join_Room( address, err, sizeof(err) ) )
+        {
+            CONS_Printf( "\2%s\n", err );
+            printf( "%s\n", err );  fflush( stdout );   // the log too (the console is not in it)
+            I_Web_NetStatus( NETSTAT_ENDED, err );
+            return;
+        }
+        address = "room-host";
+    }
+    // A demo that is playing (the title screen's) must be stopped before the join: the savegame load only clears
+    // demoplayback, and the demo's settings would stay (the joiner then differs from the room 12 to 20 tics after the
+    // join, silently).  Also keeps the sequence from starting another over the game (brief 05, bugs.md L97).
+    had_demo = demoplayback;
+    was_server = server;
+    was_multiplayer = multiplayer;
+    was_servernode = cl_servernode;
+    D_DisableDemo();
     server = false;
     quit_netgame_status = 0;
 
@@ -3642,7 +3689,7 @@ void Command_connect(void)
             multiplayer = true;
             network_state = NETS_open;
 
-            if( strcasecmp(COM_Argv(1),"any")==0 )
+            if( strcasecmp(address,"any")==0 )
             {
                 // Connect to first lan server found.
                 cl_servernode = BROADCAST_NODE;
@@ -3651,7 +3698,7 @@ void Command_connect(void)
             if( I_NetMakeNode )
             {
                 // Connect to server at IP addr.
-                cl_servernode = I_NetMakeNode(COM_Argv(1));
+                cl_servernode = I_NetMakeNode((char *) address);
                 if( cl_servernode >= MAXNETNODES )
                 {
                     // Error from I_NetMakeNode()
@@ -3672,9 +3719,91 @@ void Command_connect(void)
 close_connection:
     D_CloseConnection();
     network_state = NETS_idle;
+    if( had_demo || gamestate != GS_LEVEL )
+    {
+        // A demo was stopped above, or no level is running (a game that started with "-connect"): the title starts again,
+        // nothing else would after a failure.
+        D_StartTitle();
+    }
+    else
+    {
+        // A level is running (a single-player game, this machine its own server): it goes on as it was, instead of waiting
+        // for a server tic that never comes (brief 05, bugs.md L102).
+        server = was_server;
+        multiplayer = was_multiplayer;
+        cl_servernode = was_servernode;
+    }
     return;
 }
 
+
+// A browser page without a relay (config.js) offers no network game: say so and return true.  Natively, and in a
+// page with a relay, false.  Called by the commands and menus that start one (brief 05).
+boolean D_No_Relay_Here( void )
+{
+#ifdef __EMSCRIPTEN__
+    if( ! I_VNet_Requested() )
+    {
+        const char * msg = "This page offers no online games: no relay is set up for it (the \"relay\" entry of config.js).";
+        CONS_Printf( "\2%s\n", msg );
+        printf( "%s\n", msg );  fflush( stdout );   // the log too (the console is not in it)
+        I_Web_NetStatus( NETSTAT_ENDED, msg );
+        return true;
+    }
+#endif
+    return false;
+}
+
+// "host [coop|deathmatch|altdeath] [skill 1-5] [map]": start a network game here and wait for the others, who
+// join with its room code.  The same as the Create Server menu, with the words in any order; it does not wait for
+// players (more join the game in progress, D2).  Brief 05.
+void Command_host( void )
+{
+    int  i, dm = 0, skill = 3;
+    const char * mapname = (gamemode == doom2_commercial) ? "map01" : "e1m1";
+
+    if( D_No_Relay_Here() )  return;
+    if( netgame || Game_Playing() )
+    {
+        CONS_Printf( "\2You are in a game: leave it first (exitgame).\n" );
+        return;
+    }
+    for( i=1; i<COM_Argc(); i++ )
+    {
+        const char * a = COM_Argv(i);
+        if( strcasecmp(a,"coop")==0 || strcasecmp(a,"cooperative")==0 )  dm = 0;
+        else if( strcasecmp(a,"deathmatch")==0 || strcasecmp(a,"dm")==0 )  dm = 1;
+        else if( strcasecmp(a,"altdeath")==0 || strcasecmp(a,"altdm")==0 )  dm = 2;
+        else if( a[0] >= '1' && a[0] <= '5' && a[1] == '\0' )  skill = a[0] - '0';
+        else mapname = a;
+    }
+    // The map must exist before anything is changed: a failed `map` after netgame is set leaves every host and connect
+    // refused until exitgame (brief 05, bugs.md L98).
+    if( FIL_CheckExtension(mapname) )
+    {
+        if( ! findfile(mapname, NULL, false, NULL) )
+        {
+            CONS_Printf( "\2File %s not found: nothing started.\n", mapname );
+            printf( "host: file %s not found: nothing started\n", mapname );  fflush( stdout );
+            return;
+        }
+    }
+    else if( ! VALID_LUMP( W_CheckNumForName(mapname) ) )
+    {
+        CONS_Printf( "\2There is no map '%s' in this game: nothing started.\n", mapname );
+        printf( "host: there is no map '%s' in this game: nothing started\n", mapname );  fflush( stdout );
+        return;
+    }
+    // As the Create Server menu (M_StartServer), but with nobody to wait for.
+    server = true;
+    netgame = true;
+    multiplayer = true;
+    CV_SetValue( &cv_wait_players, 1 );
+    D_WaitPlayer_Setup();
+    I_VNet_Announce_Room();
+    COM_BufAddText( va("stopdemo;splitscreen 0;deathmatch %d\n", dm) );
+    COM_BufAddText( va("map \"%s\" -skill %d -monsters %d\n", mapname, skill, (dm == 0) ? 1 : 0) );
+}
 
 // Called by Kick cmd.
 static void CL_RemovePlayer( byte playernum )
@@ -3726,6 +3855,9 @@ static void CL_RemovePlayer( byte playernum )
     player->mo = NULL;
    
     B_Destroy_Bot( player );
+
+    // The slot is not zeroed here: displayplayer or consoleplayer_ptr may still point at it, and the next frame draws it.
+    // G_AddPlayer zeroes a slot when a new player is put in it (brief 05, bugs.md L86 and L104).
 }
 
 // By Client and non-specific code, to reset client connect.
@@ -3929,6 +4061,7 @@ void D_Init_ClientServer (void)
     COM_AddCommand("playerinfo",Command_PlayerInfo, CC_info);
     COM_AddCommand("kick",Command_Kick, CC_net);
     COM_AddCommand("connect",Command_connect, CC_net);
+    COM_AddCommand("host",Command_host, CC_net);
 
     Register_NetXCmd(XD_KICK, Got_NetXCmd_KickCmd);
     Register_NetXCmd(XD_ADDPLAYER, Got_NetXCmd_AddPlayer);
@@ -3988,6 +4121,7 @@ void SV_ResetServer( void )
         playeringame[i]=false;
         player_state[i] = PS_unused;
         player_to_nnode[i] = 255;
+        B_Destroy_Bot( &players[i] );
     }
 
     cl_nnode=0;
@@ -4698,7 +4832,7 @@ void SV_StartSinglePlayerServer(void)
 
 // By Server.
 // Called by client_join_handler.
-static void SV_Send_Refuse(int to_node, char *reason)
+void SV_Send_Refuse(int to_node, char *reason)
 {
     dl_strncpy(netbuffer->u.stringpak.str, reason, MAX_STRINGPAK_LEN);
 
@@ -4925,10 +5059,13 @@ static void server_refuse_handler( byte nnode )
     // A client that is connected only gets a refusal for that reason (the server drops it and answers
     // its PT_CLIENTREADY and ticcmds with it, see Net_Packet_Handler).
     if( cl_mode == CLM_wait_join_response
+        || cl_mode == CLM_download_req || cl_mode == CLM_download_files   // a file request the server will not answer (brief 05)
         || cl_mode == CLM_download_savegame || cl_mode == CLM_download_done
         || ( cl_mode == CLM_connected && ! server
              && ( localplayer[0] >= MAXPLAYERS || ! playeringame[localplayer[0]] ) ) )  // its player not added yet
     {
+        if( cl_mode == CLM_download_req || cl_mode == CLM_download_files )
+            Close_NetFile();   // stop waiting for the files
         if( netfile_download )
             CL_Cancel_download_savegame();
 #ifdef __EMSCRIPTEN__
@@ -5873,6 +6010,20 @@ static void Net_Packet_Handler(void)
                 server_askinfo_handler( nnode );
                 continue;
              case PT_REQUESTFILE :
+#ifdef __EMSCRIPTEN__
+                // A browser serves no files at all, whoever asks and whatever sv_download_files says: the game's own
+                // IWAD must not leave a page (brief 05, bugs.md L96).  Savegames go by SV_SendData, not by this.
+                {
+                    // Answer the node, or it waits for the file for ever (a refusal ends its join with the reason)
+                    char  name[32], text[120];
+                    const char * req = (const char *) netbuffer->u.bytepak.b + 1;   // after the file id
+                    dl_strncpy( name, req, sizeof(name) );
+                    snprintf( text, sizeof(text), "This host sends no files: you need the same %.28s and the same game version", name );
+                    GenPrintf(EMSG_warn, "RequestFile: refused, a browser serves no files (asked for %s)\n", name );
+                    SV_Send_Refuse( nnode, text );
+                }
+                continue;
+#endif
                 if( cv_SV_download_files.EV == 0 )
                 {
                     GenPrintf(EMSG_ver, "RequestFile: Blocked, Not Allowed\n" );

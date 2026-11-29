@@ -60,6 +60,7 @@ typedef enum {
 } TAH_e;
 
 extern byte netfile_download;  // user test
+extern char net_end_notice[256];  // why a join ended on the game files, in plain words (for the page); "" if not
 extern byte cl_num_fileneed;
 
 void D_NetFileInit(void);
