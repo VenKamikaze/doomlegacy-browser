@@ -36,7 +36,7 @@
 //                         stalls its frame loop and makes several tics at once past an add (bugs.md L91)
 //   -testconnectpasses    (brief 04) every 2 s, while CL_ConnectToServer or the repair download
 //                         loop runs, print how many passes it made: "TEST: connect passes: ..."
-//   -testlumps NAME ...   (brief 07) at the first game tic, print where each lump comes from (the
+//   -testlumps NAME ...   (brief 07; "flat:NAME" finds a flat as a level does) at the first game tic, print where each lump comes from (the
 //                         file it is in, its size and a hash of its bytes), and for "tex:NAME" the
 //                         texture's width, height and number of patches: what a PWAD replaced, as the game sees it
 //   -testcensus           print how many thinkers of each kind the level has,
@@ -1007,7 +1007,20 @@ static void print_testlumps( void )
     for( i = 0; i < num_testlumps; i++ )
     {
         const char * name = testlumps[i];
-        if( strncmp( name, "tex:", 4 ) == 0 )
+        if( strncmp( name, "flat:", 5 ) == 0 )
+        {
+            // resolved as a level does, through the flat lists (R_FlatNumForName)
+            lumpnum_t  l = R_FlatNumForName( name + 5 );
+            uint32_t  n = W_LumpLength( l ), h = 2166136261u, k;
+            const byte * d = (const byte *) W_CacheLumpNum( l, PU_CACHE );
+            char  fn[MAX_WADPATH];
+            for( k = 0; k < n; k++ )  { h ^= d[k];  h *= 16777619u; }
+            strncpy( fn, wadfiles[WADFILENUM(l)]->filename, sizeof(fn) - 1 );
+            fn[sizeof(fn) - 1] = '\0';
+            nameonly( fn );
+            printf( "TEST: flat %s file %s size %u hash %08x\n", name + 5, fn, (unsigned) n, (unsigned) h );
+        }
+        else if( strncmp( name, "tex:", 4 ) == 0 )
         {
             int t = R_CheckTextureNumForName( name + 4 );
             if( t < 0 )
@@ -1034,6 +1047,14 @@ static void print_testlumps( void )
             }
         }
     }
+    fflush( stdout );
+}
+
+// A host queued a file for a node (SV_SendFile): a line the tests can count (the game's own "Sending file" message does not reach stdout).
+void TestDump_FileSent( const char * name, int node )
+{
+    if( ! testdump_active )  return;
+    printf( "TEST: file sent %s to node %d\n", name, node );
     fflush( stdout );
 }
 

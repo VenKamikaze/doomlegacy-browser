@@ -112,7 +112,7 @@ def main(argv):
     write_wad(os.path.join(out, 'map-a.wad'), with_things(e1m1, [3004] * 12))
     write_wad(os.path.join(out, 'map-b.wad'), with_things(e1m1, [3001] * 20))
 
-    deh = (b'Patch File for DeHackEd v3.0\n\nDoom version = 19\nPatch format = 6\n\nThing 3 (Imp)\nHit points = 150\n')
+    deh = (b'Patch File for DeHackEd v3.0\n\nDoom version = 19\nPatch format = 6\n\nThing 12 (Imp)\nHit points = 150\n')
     res = [('DEHACKED', deh),
            ('DSPISTOL', byname['DSSHOTGN']),
            ('TITLEPIC', byname['CREDIT']),

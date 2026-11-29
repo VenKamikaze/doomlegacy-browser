@@ -898,7 +898,7 @@ SCENARIOS['failures'] = { desc: 'every failure of section D: its game line and i
     const eF = await expectEnd(F, 'other game data (Freedoom 1 against DOOM1.WAD)', /Different game data: the host plays doom1\.wad and you have freedoom1\.wad/, /You cannot join this game: the host plays doom1\.wad and you have freedoom1\.wad\. Both players need the same game file/, 20);
     check(!!eF && eF.say !== eF.text, 'other game data: the plain line says it in other words than the game\'s line under it');
     check(/You cannot connect to this server|Different game data/.test(F.text()), 'other game data: the joiner\'s log says which file differs');
-    check(!/Sending file|Downloading|Requested file/.test(F.text() + A.text()), 'other game data: no file was requested or sent (neither log has a transfer line)');
+    check(!/TEST: file sent|Requested file/.test(F.text() + A.text()), 'other game data: no file was requested or sent (neither log has a "TEST: file sent" line)');
     check(((await A.panel()) || {}).shown && (await A.panel()).room.names.length === 1, 'and the game in the room is not disturbed');
     await w.close();
   }
@@ -966,7 +966,7 @@ SCENARIOS['failures'] = { desc: 'every failure of section D: its game line and i
       await waitFor(async () => /vnet: joined room/.test(H.text()), 60000);
       await sleep(12000);
       check(!received(H, 'doom1.wad'), 'a hostile client asks a browser host for the IWAD: it received no doom1.wad', received(H, 'doom1.wad'));
-      check(!/Sending file/.test(A.text()), 'and the browser host never started to send a file (no "Sending file" in its verbose log)');
+      check(!/TEST: file sent/.test(A.text()), 'and the browser host never started to send a file (no "TEST: file sent" line)');
       check(/refuses connection: The host does not send the IWAD doom1\.wad: use your own copy/.test(H.text()), 'and the client was answered, with the reason (not left waiting)', (/refuses[^\n]*/.exec(H.text()) || [''])[0]);
       await H.quit(); await H.waitEnd(10000);
       const cs = closedStats(H.text());

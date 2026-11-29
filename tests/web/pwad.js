@@ -328,7 +328,7 @@ function lastCensus(text) {
   return m ? +m[1] : -1;
 }
 
-const LUMPS = ['-testlumps', 'E1M1', 'THINGS', 'DSPISTOL', 'TROOA1', 'FLOOR4_8', 'DOOR3_6', 'TITLEPIC', 'tex:STARTAN3', '-testcensus'];
+const LUMPS = ['-testlumps', 'E1M1', 'THINGS', 'DSPISTOL', 'TROOA1', 'FLOOR4_8', 'DOOR3_6', 'TITLEPIC', 'tex:STARTAN3', 'flat:FLOOR4_8', '-testcensus'];
 
 // One single player game on a page that has its list, from the page's own start, until -testquit
 async function playPage(m, label) {
@@ -411,6 +411,8 @@ SCENARIOS['page'] = { desc: 'AC1: add, order, remove, clear, reload; the game st
     const f = lumpFile(run1.text, n);
     check(f && f.file === 'res.wad', `${n} (a sound, a sprite, a flat, a patch, a graphic) comes from res.wad`, JSON.stringify(f));
   }
+  const flat1 = /TEST: flat FLOOR4_8 file (\S+)/.exec(run1.text);
+  check(flat1 && flat1[1] === 'res.wad', 'the flat FLOOR4_8, found as a level finds it, is res.wad\'s', flat1 && flat1[1]);
   check(/TEST: texture STARTAN3 width 64 height 144 patches 1/.test(run1.text), 'the texture STARTAN3 is res.wad\'s (64 wide, one patch)', (/TEST: texture STARTAN3[^\n]*/.exec(run1.text) || [''])[0]);
   const censusB = lastCensus(run1.text);
   // the same game natively, same order, then the other order natively and in the page
@@ -612,9 +614,12 @@ SCENARIOS['room'] = { desc: 'AC2: a browser host with PWADs; a browser joiner wi
   const pj = await B.panel();
   check(pj.pwadsShown && pj.pwads === want, 'the joiner\'s room panel lists them too', pj.pwads);
   check(info.kept.length === 3, 'the page kept each downloaded file by MD5', JSON.stringify(info.kept));
-  const sendOut = await B.out();
-  check(/Download.*done|Downloading/.test(sendOut) || true, 'the game\'s own download ran');
+  const sentLines = (await A.out()).split('\n').filter((l) => /^TEST: file sent /.test(l));
+  check(sentLines.length === 3 && ROOM_FILES.every((n) => sentLines.some((l) => l.includes(' ' + n + ' '))), 'the host sent each of the three files once (its "TEST: file sent" lines)', JSON.stringify(sentLines));
   await playAndCompare('room: browser joiner', [A, B]);
+  const flatOf = (t) => { const m = /TEST: flat FLOOR4_8 file (\S+) size (\d+) hash ([0-9a-f]+)/.exec(t); return m ? m[1] + ':' + m[2] + ':' + m[3] : ''; };
+  const fA = flatOf(await A.out()), fB = flatOf(await B.out());
+  check(/^res.wad:/.test(fA) && fA === fB, 'the flat FLOOR4_8 is the same lump on the host and on the joiner, which loaded res.wad at run time (found through the flat lists, as a level does)', fA + ' / ' + fB);
   const tfA = lumpFile(await A.out(), 'THINGS'), tfB = lumpFile(await B.out(), 'THINGS');
   check(tfA && tfB && tfA.file === 'map-b.wad' && tfB.file === 'map-b.wad' && tfA.hash === tfB.hash, 'both machines have the same E1M1 things from map-b.wad', JSON.stringify([tfA, tfB]));
   const wfB = testLines(await B.out()).filter((l) => /wadfile/.test(l)).map((l) => l.split(' ')[3]);
@@ -629,10 +634,10 @@ SCENARIOS['room'] = { desc: 'AC2: a browser host with PWADs; a browser joiner wi
   const info2 = await dlInfo(B2);
   check(info2.log.length === 0, 'it downloads nothing (no progress report)', JSON.stringify(info2.log.slice(0, 2)));
   check(info2.fetched.length === 3, 'the page\'s store gave the game all three files (found by MD5)', JSON.stringify(info2.fetched));
-  const sentBefore = (await A.out()).split('Sending file').length - 1;
+  const sentBefore = (await A.out()).split('TEST: file sent').length - 1;
   await playAndCompare('room: second join', [A, B2]);
-  const sentAfter = (await A.out()).split('Sending file').length - 1;
-  check(sentAfter === sentBefore, 'the host sent no file for the second join', `${sentBefore} -> ${sentAfter}`);
+  const sentAfter = (await A.out()).split('TEST: file sent').length - 1;
+  check(sentBefore === 3 && sentAfter === sentBefore, 'the host sent no file for the second join (3 files sent in all, before and after)', `${sentBefore} -> ${sentAfter}`);
   // a native player with the same files as -file
   const N = startNative(w, 'N', { args: ['-connect', code, '-file'].concat(ROOM_FILES.map(pw)) });
   const pn = await waitFor(async () => { const p = await A.panel(); return p && p.room && p.room.names.length === 3 ? p : null; }, 60000);
@@ -641,6 +646,31 @@ SCENARIOS['room'] = { desc: 'AC2: a browser host with PWADs; a browser joiner wi
   await playAndCompare('room: native joiner', [A, B2, N]);
   await A.quit(); await B2.quit(); await N.quit();
   await Promise.all([A.waitEnd(15000), B2.waitEnd(15000), N.waitEnd(15000)]);
+  await w.close();
+} };
+
+SCENARIOS['mixed'] = { desc: 'fix round 1: a joiner whose store has one of the host\'s three files gets the other two from the host: the page counts "1 of 2", "2 of 2"', run: async () => {
+  makePwads([]);
+  const w = await newWorld();
+  const h = await hostWithList(w, ROOM_FILES, { args: LUMPS });
+  if (!h) { return; }
+  const ctx = await w.browser.newContext({ viewport: { width: 1000, height: 800 } });
+  const B0 = await openPage(w, 'B0', { context: ctx });
+  await openList(B0); await settle(B0);
+  await addFiles(B0, ['map-a.wad']);                      // the store has map-a.wad
+  const B = await openPage(w, 'B', { query: 'join=' + h.code, context: ctx, args: LUMPS });
+  await B0.page.close();
+  await clickStart(B);
+  const pb = await waitPlayers(B, 2, 90000);
+  check(!!pb, 'the joiner is in the room', JSON.stringify(await B.net()));
+  const info = await dlInfo(B);
+  check(info.fetched.length === 1 && info.fetched[0] === md5('map-a.wad'), 'map-a.wad came from the page\'s store', JSON.stringify(info.fetched));
+  const idx = Array.from(new Set(info.log.map((r) => r[0] + 'of' + r[1]))).sort();
+  check(JSON.stringify(idx) === JSON.stringify(['1of2', '2of2']), 'the page counted the two files it downloaded: 1 of 2 and 2 of 2 (never "2 of 1" or "3 of 2")', JSON.stringify(idx));
+  check(info.log.filter((r) => r[0] === 1).every((r) => r[2] === 'map-b.wad') && info.log.filter((r) => r[0] === 2).every((r) => r[2] === 'res.wad'), 'map-b.wad is the first and res.wad the second', JSON.stringify(info.log.filter((r) => r[3] === 'x').slice(0, 1)));
+  await playAndCompare('mixed', [h.A, B]);
+  await h.A.quit(); await B.quit();
+  await Promise.all([h.A.waitEnd(15000), B.waitEnd(15000)]);
   await w.close();
 } };
 
@@ -731,7 +761,7 @@ SCENARIOS['room-refuse'] = { desc: 'AC2: the IWAD is never sent (a hostile joine
   const e4 = await endNote(J3, 60000);
   check(!!e4 && /The host's file big70.wad is 70.0 MB, more than this page takes \(64.0 MB in all\)/.test(e4.text), 'a host\'s 70 MB PWAD: "the host\'s file big70.wad is 70.0 MB, more than this page takes (64.0 MB in all)"', JSON.stringify(e4));
   check(!!e4 && e4.say === e4.text, 'shown on the page as it is', e4 && e4.say);
-  check(!/Sending file/.test(NB.text()), 'and the host was never asked for it');
+  check(!/TEST: file sent/.test(NB.text()), 'and the host was never asked for it (no "TEST: file sent" line)');
   await NB.kill();
 
   // 5. a file that is not the one the host listed (one byte changed on the host's disk after it loaded the file)
@@ -744,6 +774,8 @@ SCENARIOS['room-refuse'] = { desc: 'AC2: the IWAD is never sent (a hostile joine
   await clickStart(J4);
   const e5 = await endNote(J4, 90000);
   check(!!e5 && /The file dam.wad from the host did not arrive intact/.test(e5.text), 'a file whose bytes are not the ones the host listed (another MD5) is refused: "did not arrive intact"', JSON.stringify(e5));
+  const left = await J4.page.evaluate(() => window.dlTest.listFiles('/work/DOWNLOAD'));
+  check(left.length === 0, 'and the file is taken out of the joiner\'s file system (nothing named dam.wad is left in DOWNLOAD/)', JSON.stringify(left));
   const kept = await J4.page.evaluate(() => window.dlPwadKept || []);
   check(kept.length === 0, 'and is not kept in the page\'s store', JSON.stringify(kept));
   await ND.kill();
@@ -787,6 +819,17 @@ SCENARIOS['room-refuse'] = { desc: 'AC2: the IWAD is never sent (a hostile joine
   check(wfJ === 0, 'and it never loaded the file as a game file');
   await NY.kill();
 
+  // 7d. a native host with a zip as -file still sends the zip to a native joiner (upstream's ZIPWAD behaviour, unchanged outside the browser's rules)
+  fs.copyFileSync(pw('pack.zip'), path.join(tmpRoot, 'pack.zip'));
+  const NZ = startNative(w, 'NZ', { args: ['-server', '1', '-warp', '1', '1', '-file', path.join(tmpRoot, 'pack.zip')] });
+  const c7d = await waitFor(async () => logCode(NZ), 30000);
+  const NZJ = startNative(w, 'NZJ', { args: ['-connect', c7d] });
+  const sentZip = await waitFor(async () => /TEST: file sent pack.zip to node/.test(NZ.text()), 30000);
+  check(!!sentZip, 'a native host sends its -file pack.zip to a native joiner, as before', NZ.text().slice(-300));
+  await sleep(2000);
+  check(fs.existsSync(path.join(NZJ.dir, 'DOWNLOAD', 'pack.zip')) && fs.statSync(path.join(NZJ.dir, 'DOWNLOAD', 'pack.zip')).size === size('pack.zip'), 'and the joiner has the whole zip in DOWNLOAD/');
+  await NZ.kill(); await NZJ.kill();
+
   // 8. the host leaves during the download (slow transfer: -bandwidth 5000, a 5 MB pack)
   makePwads([5]);
   const NL = startNative(w, 'NL', { args: ['-server', '1', '-warp', '1', '1', '-bandwidth', '5000', '-file', pw('pad-5.wad')] });
@@ -805,6 +848,39 @@ SCENARIOS['room-refuse'] = { desc: 'AC2: the IWAD is never sent (a hostile joine
   check(dl === true, 'and the download display is gone');
 } };
 
+// ---- a host that sends damaged fragments (the throwaway build DL_TEST_BAD_FRAGMENT, -testbadfrag N) ----------------------
+SCENARIOS['badfrag'] = { desc: 'fix round 1: a fragment past the end of the file, one longer than its packet, an early end flag: the joiner stops the download in words; a duplicated and an overlapping fragment are counted once', run: async () => {
+  makePwads([]);
+  const BAD = process.env.PWAD_BADFRAG || path.join(root, 'build', 'native-badfrag', 'bin', 'doomlegacy');
+  if (!fs.existsSync(BAD)) { execFileSync(path.join(root, 'tests', 'web', 'build-test-variant.sh'), ['badfrag'], { stdio: 'inherit' }); }
+  const w = await newWorld();
+  for (const [kind, what] of [[1, 'a fragment past the end of the file'], [2, 'a size longer than the packet'], [3, 'an end flag too early']]) {
+    const H = startNative(w, 'H' + kind, { game: BAD, args: ['-server', '1', '-warp', '1', '1', '-testbadfrag', String(kind), '-file', pw('map-a.wad'), pw('map-b.wad')] });
+    const code = await waitFor(async () => logCode(H), 30000);
+    const J = await openPage(w, 'J' + kind, { query: 'join=' + code });
+    await clickStart(J);
+    const e = await endNote(J, 60000);
+    check(!!e && /The host sent a damaged piece of map-[ab].wad \(a fragment (longer than its packet|past the end of the file the host listed)\): the download was stopped/.test(e.text), `${what}: the page ends the join in words`, JSON.stringify(e));
+    check(!(await J.page.evaluate(() => (window.dlTest.listFiles('/work/DOWNLOAD') || []).length)), `${what}: and the file is not left in DOWNLOAD/`, JSON.stringify(await J.page.evaluate(() => window.dlTest.listFiles('/work/DOWNLOAD'))));
+    // a native joiner: the fragment is refused (logged), the game does not crash and does not write past the file
+    const N = startNative(w, 'N' + kind, { args: ['-connect', code] });
+    await sleep(15000);
+    check((await N.alive()) && /Got_Filetxpak: a fragment/.test(N.text()), `${what}: a native joiner logs it, ignores it and goes on running`, N.text().slice(-200));
+    await N.kill(); await H.kill();
+    await J.kill();
+  }
+  // the same fragment twice and an overlapping one: each byte counts once, the file completes, and the joiner is in step
+  const H4 = startNative(w, 'H4', { game: BAD, args: ['-server', '1', '-warp', '1', '1', '-testbadfrag', '4', '-file', pw('map-a.wad'), pw('map-b.wad')] });
+  const c4 = await waitFor(async () => logCode(H4), 30000);
+  const J4 = await openPage(w, 'J4', { query: 'join=' + c4 });
+  await clickStart(J4);
+  const p4 = await waitPlayers(J4, 2, 90000);
+  check(!!p4, 'a fragment sent twice and one that overlaps it: the download still completes and the joiner is in the room', JSON.stringify(await J4.net()));
+  const sizes = await J4.page.evaluate(() => ['map-a.wad', 'map-b.wad'].map((n) => { const b = window.dlTest.readFile('/work/DOWNLOAD/' + n); return b ? b.length : -1; }));
+  check(sizes[0] === size('map-a.wad') && sizes[1] === size('map-b.wad'), 'with both files whole', JSON.stringify(sizes));
+  await w.close();
+} };
+
 // ---- transfer speed (AC3) --------------------------------------------------------------------------------------
 
 // A browser host with pad-N.wad; a first joiner (C) downloads it and plays; then B, with an empty store, joins and downloads
@@ -817,7 +893,7 @@ async function speedRun(mb, o) {
     const params = (seed) => {
       const q = { relay: w.relay.ws };
       if (wt) { q.relay_wt = w.relay.wt; q.relay_cert = w.relay.cert; }
-      if (o.impair) { q.impair = 'lat=30,jit=10,loss=3,dup=2,reorder=3,seed=' + seed; }
+      if (o.impair) { q.impair = `lat=${o.lat || 30},jit=10,loss=3,dup=2,reorder=3,seed=` + seed; }
       return q;
     };
     const name = `pad-${mb}.wad`;
@@ -842,6 +918,15 @@ async function speedRun(mb, o) {
     const lc = (await c.B.page.evaluate(() => window.dlPwadLog)).filter((r) => r[1] === 1);
     res.first = { sec: (lc[lc.length - 1][0] - lc[0][0]) / 1000, toRoom: (now() - c.t0) / 1000 };
     res.firstKBs = size(name) / 1024 / res.first.sec;
+    // control: the same two players' tic rate over 20 s with nobody downloading (the impairment alone)
+    const idle = { A: [], C: [] };
+    { const t1 = now(); while (now() - t1 < 20000) { idle.A.push([now(), await A.dumpTics()]); idle.C.push([now(), await c.B.dumpTics()]); await sleep(300); } }
+    const rateOf = (arr) => {
+      let min = Infinity;
+      for (let i = 0; i < arr.length; i++) { let j = i; while (j < arr.length && arr[j][0] - arr[i][0] < 3000) { j++; } if (j < arr.length) { min = Math.min(min, (arr[j][1] - arr[i][1]) * 1000 / (arr[j][0] - arr[i][0])); } }
+      return { avg: (arr[arr.length - 1][1] - arr[0][1]) * 1000 / (arr[arr.length - 1][0] - arr[0][0]), min: min === Infinity ? null : min };
+    };
+    res.idleA = rateOf(idle.A); res.idleC = rateOf(idle.C);
     // the tic rate of A and C while B downloads: sample the dumps
     await sleep(3000);
     const samples = { A: [], C: [] };
@@ -889,10 +974,10 @@ SCENARIOS['speed'] = { desc: 'AC3: how long PWADs of 1, 5 and 20 MB take to reac
   for (const mb of sizes) {
     for (const tr of (process.env.PWAD_TRANSPORT || 'ws').split(',')) {
       for (const im of (process.env.PWAD_IMPAIR || '0').split(',')) {
-        const r = await speedRun(mb, { transport: tr, impair: im === '1' });
+        const r = await speedRun(mb, { transport: tr, impair: im === '1', lat: +process.env.PWAD_LAT || 0 });
         const f = (x) => (x === null || x === undefined ? 'n/a' : x.toFixed(1));
-        console.log(`  SPEED ${mb} MB ${tr} ${im === '1' ? 'impaired' : 'clean'}: ` + (r.error ? 'ERROR ' + r.error : `first joiner ${f(r.first.sec)} s (${f(r.firstKBs)} KB/s, in the room after ${f(r.first.toRoom)} s); ` +
-          `second joiner ${f(r.second.sec)} s (${f(r.secondKBs)} KB/s, in the room after ${f(r.second.toRoom)} s); host tic rate during it: avg ${f(r.rateA && r.rateA.avg)}, slowest 3 s ${f(r.rateA && r.rateA.min)}; first joiner: avg ${f(r.rateC && r.rateC.avg)}, slowest 3 s ${f(r.rateC && r.rateC.min)}`));
+        console.log(`  SPEED ${mb} MB ${tr} ${im === '1' ? 'impaired' + (process.env.PWAD_LAT ? ' lat ' + process.env.PWAD_LAT + ' each way' : '') : 'clean'}: ` + (r.error ? 'ERROR ' + r.error : `first joiner ${f(r.first.sec)} s (${f(r.firstKBs)} KB/s, in the room after ${f(r.first.toRoom)} s); ` +
+          `second joiner ${f(r.second.sec)} s (${f(r.secondKBs)} KB/s, in the room after ${f(r.second.toRoom)} s); host tic rate during it: avg ${f(r.rateA && r.rateA.avg)}, slowest 3 s ${f(r.rateA && r.rateA.min)}; first joiner: avg ${f(r.rateC && r.rateC.avg)}, slowest 3 s ${f(r.rateC && r.rateC.min)}; CONTROL with no download over 20 s: host ${f(r.idleA && r.idleA.avg)} / ${f(r.idleA && r.idleA.min)}, first joiner ${f(r.idleC && r.idleC.avg)} / ${f(r.idleC && r.idleC.min)}`));
         check(!r.error, `${mb} MB ${tr} ${im === '1' ? 'impaired' : 'clean'}: both joiners got the file and joined`, r.error);
         if (!r.error) {
           check(r.plays, `${mb} MB ${tr}: the second joiner plays`);
@@ -905,6 +990,86 @@ SCENARIOS['speed'] = { desc: 'AC3: how long PWADs of 1, 5 and 20 MB take to reac
       }
     }
   }
+} };
+
+// ---- zip bombs, and the zip's CRC-32 (made here, at test time) -------------------------------------------------------
+
+const zlib = require('zlib');
+// entries: [{ name, data (Buffer), shareWith: index of an entry whose local data this one points at, declare: usize to declare, crc: override }]
+function makeZip(entries) {
+  const locals = [], offs = [], cds = [];
+  let pos = 0;
+  entries.forEach((en, i) => {
+    if (en.shareWith !== undefined) { offs.push(offs[en.shareWith]); en.comp = entries[en.shareWith].comp; en.crc32 = entries[en.shareWith].crc32; en.usize = entries[en.shareWith].usize; return; }
+    en.comp = zlib.deflateRawSync(en.data, { level: 9 });
+    en.crc32 = zlib.crc32(en.data);
+    en.usize = en.data.length;
+    const nm = Buffer.from(en.name);
+    const lh = Buffer.alloc(30); lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4); lh.writeUInt16LE(8, 8);
+    lh.writeUInt32LE(en.crc32, 14); lh.writeUInt32LE(en.comp.length, 18); lh.writeUInt32LE(en.usize, 22); lh.writeUInt16LE(nm.length, 26);
+    const rec = Buffer.concat([lh, nm, en.comp]);
+    offs.push(pos); pos += rec.length; locals.push(rec);
+  });
+  entries.forEach((en, i) => {
+    const nm = Buffer.from(en.name);
+    const c = Buffer.alloc(46); c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(20, 4); c.writeUInt16LE(20, 6); c.writeUInt16LE(8, 10);
+    c.writeUInt32LE(en.crcField !== undefined ? en.crcField : en.crc32, 16); c.writeUInt32LE(en.comp.length, 20); c.writeUInt32LE(en.declare !== undefined ? en.declare : en.usize, 24);
+    c.writeUInt16LE(nm.length, 28); c.writeUInt32LE(offs[i], 42);
+    cds.push(c, nm);
+  });
+  const cd = Buffer.concat(cds);
+  const e = Buffer.alloc(22); e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(entries.length, 8); e.writeUInt16LE(entries.length, 10); e.writeUInt32LE(cd.length, 12); e.writeUInt32LE(pos, 16);
+  return Buffer.concat(locals.concat([cd, e]));
+}
+function pwadOf(n, fill) {      // a PWAD of n bytes of lump data (one lump)
+  const hdr = Buffer.alloc(12); hdr.write('PWAD', 0); hdr.writeInt32LE(1, 4); hdr.writeInt32LE(12 + n, 8);
+  const body = Buffer.alloc(n, fill || 0);
+  const d = Buffer.alloc(16); d.writeInt32LE(12, 0); d.writeInt32LE(n, 4); d.write('JUNK', 8);
+  return Buffer.concat([hdr, body, d]);
+}
+
+SCENARIOS['zips'] = { desc: 'fix round 1: a zip whose entries share one local header, one whose entries together pass the limit, and one whose CRC-32 is wrong (the data is fine) are refused', run: async () => {
+  makePwads([]);
+  const w = await newWorld({ relay: false });
+  const A = await openPage(w, 'A');
+  await openList(A); await settle(A);
+  const put = (name, buf) => fs.writeFileSync(path.join(PW, name), buf);
+  // 12 entries that all point at one 60 MB stream
+  const big = pwadOf(60 * 1048576 - 28, 1);
+  put('shared.zip', makeZip([{ name: 'a.wad', data: big }].concat(Array.from({ length: 11 }, (_, i) => ({ name: `w${i}.wad`, shareWith: 0 })))));
+  const t0 = now();
+  const m1 = await addFiles(A, ['shared.zip']);
+  const dup = m1.filter((x) => /points at the same data as a.wad: it is not unpacked again/.test(x)).length;
+  check(dup === 11, `a zip whose 12 entries share one 60 MB stream unpacks it once and refuses the other 11 (${dup}) in ${((now() - t0) / 1000).toFixed(1)} s`, JSON.stringify(m1.slice(0, 3)));
+  const heap1 = await A.page.evaluate(() => (performance.memory ? performance.memory.usedJSHeapSize : 0));
+  await A.page.click('#pwadclear'); await settle(A);
+  // three different 30 MB entries: the third passes the 64 MB
+  put('three.zip', makeZip([0, 1, 2].map((i) => ({ name: `e${i}.wad`, data: pwadOf(30 * 1048576, i + 1) }))));
+  const m2 = await addFiles(A, ['three.zip']);
+  check(m2.some((x) => /e2.wad in three.zip \(30.0 MB\) is not unpacked: with what came before it would pass the 64.0 MB/.test(x)), 'three 30 MB entries: the third is not unpacked (the unpacked bytes of one zip are counted against the limit)', JSON.stringify(m2.slice(-3)));
+  check((await A.page.evaluate(() => window.dlPwads.total)) <= 64 * 1048576, 'and the list is within the limit');
+  await A.page.click('#pwadclear'); await settle(A);
+  // a zip with the list already holding 40 MB: its 30 MB entry is not unpacked at all
+  put('forty.wad', pwadOf(40 * 1048576, 9));
+  await addFiles(A, ['forty.wad']);
+  put('one30.zip', makeZip([{ name: 'x.wad', data: pwadOf(30 * 1048576, 7) }]));
+  const m3 = await addFiles(A, ['one30.zip']);
+  check(m3.some((x) => /x.wad in one30.zip \(30.0 MB\) is not unpacked: with what came before it would pass/.test(x)), 'a zip is held to the room the list has left (24 MB): a 30 MB entry is not unpacked', JSON.stringify(m3));
+  await A.page.click('#pwadclear'); await settle(A);
+  // an entry that says it is small and is not: stopped as it unpacks
+  put('lying.zip', makeZip([{ name: 'l.wad', data: pwadOf(5 * 1048576, 3), declare: 1000 }]));
+  const m4 = await addFiles(A, ['lying.zip']);
+  check(m4.some((x) => /l.wad in lying.zip: .*longer than the zip says/.test(x)), 'an entry that is longer than its declared size is stopped as it unpacks', JSON.stringify(m4));
+  // a wrong CRC-32 field, the data fine (the browser's inflate succeeds)
+  const good = pwadOf(2000, 5);
+  put('crc.zip', makeZip([{ name: 'c.wad', data: good, crcField: (zlib.crc32(good) ^ 0x1234) >>> 0 }]));
+  const m5 = await addFiles(A, ['crc.zip']);
+  check((await listNames(A)).length === 0 && m5.some((x) => /c.wad in crc.zip is damaged \(its checksum is wrong\)/.test(x)), 'a zip whose CRC-32 is wrong but whose data inflates fine is refused: "its checksum is wrong"', JSON.stringify(m5));
+  put('crc-ok.zip', makeZip([{ name: 'c.wad', data: good }]));
+  const m6 = await addFiles(A, ['crc-ok.zip']);
+  check(JSON.stringify(await listNames(A)) === JSON.stringify(['c.wad']), 'and the same zip with the right CRC-32 is added (the check is on the CRC, not on the file)', JSON.stringify(m6));
+  check(A.errors.length === 0, 'no page error', A.errors.join('; '));
+  await w.close();
 } };
 
 // ---- the runner ------------------------------------------------------------------------------------------------

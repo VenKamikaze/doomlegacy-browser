@@ -133,6 +133,7 @@
 #include "d_main.h"
   // DOOMWADDIR
 #include "md5.h"
+#include "test_dump.h"
 #ifdef __EMSCRIPTEN__
 #include "i_web.h"
 #endif
@@ -169,6 +170,8 @@ typedef struct {
     FILE    *phandle;     // open file (owned)
     uint32_t bytes_recv;  // to determine when done and for status
     uint32_t totalsize;
+    byte     via_net;     // asked of the host in this join (a file from the page's store or the disk is not counted as downloaded)
+    byte   * got_map;     // download: one bit a byte of the file that has arrived (duplicate and overlapping fragments count once)
     filestatus_e status;        // the value returned by recsearch
 } fileneed_t;
 
@@ -180,6 +183,9 @@ static fileneed_t cl_fileneed[MAX_WADFILES];
 
 const char * downloaddir = "DOWNLOAD";
 
+#ifdef DL_TEST_BAD_FRAGMENT
+int  dl_test_badfrag_nth = 0, dl_test_badfrag_kind = 0;
+#endif
 static boolean SV_SendFile(byte to_node, char *filename, char fileid);  // true: refused, and the node was told
 
 static
@@ -222,6 +228,14 @@ static void web_fail( const char * fmt, ... )
     va_end( ap );
     GenPrintf( EMSG_warn, "%s\n", net_end_notice );
     web_dl_failed = true;
+}
+
+// A file that failed its checks is taken out of the file system: nothing may find it, load it or keep it later
+static void web_discard( fileneed_t * fnp )
+{
+    if( strncmp( fnp->filename, downloaddir, strlen(downloaddir) ) == 0 )
+        remove( fnp->filename );
+    fnp->status = FS_NOTFOUND;
 }
 
 static boolean web_is_legacy_wad( const char * name )  { return strcasecmp( name, "legacy.wad" ) == 0; }
@@ -382,6 +396,7 @@ static boolean web_verify_files( void )
         if( checkfile_md5( fnp->filename, fnp->md5sum ) != FS_FOUND )
         {
             web_fail( "The file %.50s from the host did not arrive intact (its checksum is not the host's). Join again to try once more.", name );
+            web_discard( fnp );
             return false;
         }
         f = fopen( fnp->filename, "rb" );
@@ -389,6 +404,7 @@ static boolean web_verify_files( void )
         if( memcmp( head, "PWAD", 4 ) != 0 )
         {
             web_fail( "The file %.50s from the host is not a PWAD (it does not start with PWAD): it is not loaded.", name );
+            web_discard( fnp );
             return false;
         }
     }
@@ -449,6 +465,8 @@ void CL_Got_Fileneed(int num_fileneed_parm, byte *fileneed_str)
         fnp->status = FS_NOTFOUND;
         fnp->totalsize = READU32(p);
         fnp->phandle = NULL;
+        fnp->via_net = 0;
+        free( fnp->got_map );  fnp->got_map = NULL;
 
         // [WDJ] String overflow safe
         next0 = memchr( p, '\0', bufend16 - p );
@@ -542,9 +560,11 @@ boolean  CL_waiting_on_fileneed( void )
                 I_Web_Pwad_Progress( done + 1, web_dl_count, shortname, fnp->totalsize,
                                      fnp->status==FS_DOWNLOADING ? fnp->bytes_recv : 0 );
             }
-            else if( i > 0 && fnp->status == FS_FOUND )  done++;
+            else if( i > 0 && fnp->via_net && (fnp->status == FS_FOUND || fnp->status == FS_OPEN) )  done++;   // (not the files from the store)
         }
-        if( waiting && (I_GetTime() - web_last_frag) > WEB_STALL_TICS )
+        if( web_dl_failed )
+            waiting = false;      // a damaged fragment ended it (web_fail has said why)
+        else if( waiting && (I_GetTime() - web_last_frag) > WEB_STALL_TICS )
         {
             web_fail( "The host has stopped sending its files (nothing came for %d seconds). Try joining again.", WEB_STALL_TICS / TICRATE );
             waiting = false;
@@ -705,6 +725,7 @@ reqfile_e  Send_RequestFile(void)
                 // put it in download dir 
                 cat_filename( fnp->filename, downloaddir, filetmp );
                 fnp->status = FS_REQUESTED;
+                fnp->via_net = 1;
             }
         }
         WRITECHAR(p,-1);
@@ -981,8 +1002,13 @@ static boolean SV_SendFile(byte to_node, char *filename, char fileid)
                 else if( memcmp( head, "PWAD", 4 ) != 0 )
                 {
 #ifndef __EMSCRIPTEN__
+                    // (the files a native game loaded besides WADs go as they always did: DEH, BEX, and a zip when it is built with libzip)
                     int  n = strlen( wadfilename );
-                    if( n < 4 || (strcasecmp( wadfilename + n - 4, ".deh" ) != 0 && strcasecmp( wadfilename + n - 4, ".bex" ) != 0) )
+                    if( n < 4 || (strcasecmp( wadfilename + n - 4, ".deh" ) != 0 && strcasecmp( wadfilename + n - 4, ".bex" ) != 0
+#ifdef ZIPWAD
+                                  && strcasecmp( wadfilename + n - 4, ".zip" ) != 0
+#endif
+                                 ) )
 #endif
                         refuse = "it is not a PWAD";
                 }
@@ -1024,6 +1050,7 @@ static boolean SV_SendFile(byte to_node, char *filename, char fileid)
     // Found the file.
 send_found:   
     GenPrintf( EMSG_ver, "Sending file %s to %d.\n", filename, to_node );
+    TestDump_FileSent( filename, to_node );
     DEBFILE(va("Sending file %s to %d (id=%d)\n", filename, to_node, fileid));
 
     p->release_tah=TAH_FILE;
@@ -1121,6 +1148,7 @@ void Filetx_Ticker(void)
     int        tcnt;
     int        packet_cnt;
     int        data_left, file_left;
+    boolean    split;
     FILE * fp;  // (ref) tnnp current file
     filetx_pak_t * pak;
     filetx_t   * ftxp;
@@ -1130,16 +1158,21 @@ void Filetx_Ticker(void)
    
     // By Server, only server has Filetx_file_cnt > 0.
 
-    // Packets per tic: a savegame or other data at net_bandwidth, a file at net_file_bandwidth (a relay: brief 07)
+    // Packets per tic.  On a LAN (net_file_bandwidth 0) as it always was: net_bandwidth / (35 * packet length), at least one.  Under
+    // a relay (brief 07) a file has its own, larger share, net_file_bandwidth, and a savegame or other data keeps net_bandwidth.
+    split = (net_file_bandwidth != 0);
     data_left = net_bandwidth/(TICRATE*software_MAXPACKETLENGTH);
     if(data_left==0)
        data_left++;
-    file_left = net_file_bandwidth? net_file_bandwidth/(TICRATE*software_MAXPACKETLENGTH) : data_left;
-    if(file_left==0)
-       file_left++;
-    packet_cnt = data_left + file_left;
-    // (((stat_sendbytes-nowsentbyte)*TICRATE)/(I_GetTime()-starttime)<(uint32_t)net_bandwidth)
-
+    file_left = data_left;
+    packet_cnt = data_left;
+    if( split )
+    {
+        file_left = net_file_bandwidth/(TICRATE*software_MAXPACKETLENGTH);
+        if(file_left==0)
+           file_left++;
+        packet_cnt = data_left + file_left;
+    }
     while( packet_cnt-- && (Filetx_file_cnt > 0) )
     {
         // Round robin, fair share.
@@ -1158,16 +1191,19 @@ found:
         tnnp = & transfer[nn];  // transfers for the net node
         ftxp = tnnp->txlist;    // list of file/data
         access_tah = ftxp->release_tah;
-        // each kind of transfer has its own packets for this call; the other's are not used for it
-        if( access_tah == TAH_FILE )
+        if( split )
         {
-            if( file_left <= 0 )  continue;
-            file_left--;
-        }
-        else
-        {
-            if( data_left <= 0 )  continue;
-            data_left--;
+            // each kind of transfer has its own packets for this call; the other's are not used for it
+            if( access_tah == TAH_FILE )
+            {
+                if( file_left <= 0 )  continue;
+                file_left--;
+            }
+            else
+            {
+                if( data_left <= 0 )  continue;
+                data_left--;
+            }
         }
 
         fp = tnnp->currentfile;
@@ -1231,6 +1267,24 @@ found:
         pak->position = LE_SWAP32_FAST(pak->position);
         pak->size     = LE_SWAP16_FAST(send_size);
         pak->fileid   = ftxp->fileid;
+#ifdef DL_TEST_BAD_FRAGMENT
+        {
+            extern int  dl_test_badfrag_nth, dl_test_badfrag_kind;
+            // A throwaway test build only (tests/web/build-test-variant.sh badfrag): a host that sends a damaged fragment as its
+            // 3rd of each file, -testbadfrag N: 1 a fragment past the end of the file, 2 a size longer than the packet, 3 an end flag
+            // too early (the file would be shorter than the host listed), 4 the same fragment twice, then the rest
+            int  kind = M_CheckParm("-testbadfrag") ? atoi( M_GetNextParm() ) : 0;
+            dl_test_badfrag_kind = kind;
+            dl_test_badfrag_nth = (tnnp->position == 2 * send_size) ? 3 : 0;     // the third fragment of each file
+            if( ftxp->release_tah == TAH_FILE && dl_test_badfrag_nth == 3 && kind )
+            {
+                uint32_t  p0 = tnnp->position;
+                if( kind == 1 )  pak->position = LE_SWAP32_FAST( ftxp->data_size + 100 );
+                if( kind == 2 )  pak->size = LE_SWAP16_FAST( send_size + 500 );
+                if( kind == 3 )  pak->position = LE_SWAP32_FAST( p0 | 0x80000000 );
+            }
+        }
+#endif
         netbuffer->packettype=PT_FILEFRAGMENT;
 
         // Reliable SEND
@@ -1247,6 +1301,20 @@ found:
             break;
         }
 
+#ifdef DL_TEST_BAD_FRAGMENT
+        {
+            // kind 4: the 3rd fragment is sent twice (and a 4th time, overlapping half of it, as another packet)
+            extern int  dl_test_badfrag_nth, dl_test_badfrag_kind;
+            if( ftxp->release_tah == TAH_FILE && dl_test_badfrag_kind == 4 && dl_test_badfrag_nth == 3 )
+            {
+                HSendPacket(nn, SP_reliable, 0, FILETX_HEADER_SIZE + send_size );
+                pak->position = LE_SWAP32_FAST( tnnp->position + send_size / 2 );
+                pak->size = LE_SWAP16_FAST( send_size / 2 );
+                memmove( pak->data, pak->data + send_size / 2, send_size / 2 );
+                HSendPacket(nn, SP_reliable, 0, FILETX_HEADER_SIZE + send_size / 2 );
+            }
+        }
+#endif
         // Record each fragment of file transfer.
         tnnp->position += send_size;
         if(tnnp->position >= ftxp->data_size)
@@ -1289,9 +1357,6 @@ void Got_Filetxpak(void)
 
     int filenum = netbuffer->u.filetxpak.fileid;
     fileneed_t * fnp;
-#ifdef __EMSCRIPTEN__
-    web_last_frag = I_GetTime();
-#endif
     char * fname; // filename
     FILE * fp;
 
@@ -1323,13 +1388,47 @@ void Got_Filetxpak(void)
         netbuffer->u.filetxpak.position = LE_SWAP32(netbuffer->u.filetxpak.position);
         netbuffer->u.filetxpak.size     = LE_SWAP16(netbuffer->u.filetxpak.size);
 
-        // File is finished only when have received all parts of it, in any order.
-        // WARNING: filepak can arrive out of order so don't stop now !
-        if( netbuffer->u.filetxpak.position & 0x80000000 ) 
+        // What the packet says must fit what was received and what the host listed (a hostile or damaged packet must not
+        // read past the packet or write past the file, brief 07 fix round 1).
         {
-            // End of send file flag.
-            netbuffer->u.filetxpak.position &= ~0x80000000;
-            fnp->totalsize = netbuffer->u.filetxpak.position + netbuffer->u.filetxpak.size;
+            uint32_t  pos = netbuffer->u.filetxpak.position & ~0x80000000;
+            uint32_t  sz = netbuffer->u.filetxpak.size;
+            boolean   endflag = (netbuffer->u.filetxpak.position & 0x80000000) != 0;
+            int       avail = (int)doomcom->datalength - PACKET_BASE_SIZE - (int)FILETX_HEADER_SIZE;
+            boolean   sized = (fnp->totalsize != (uint32_t)-1);   // a savegame's size is not known until its last fragment
+            const char * why = NULL;
+
+            if( avail < 0 || sz > (uint32_t)avail )
+                why = "a fragment longer than its packet";
+            else if( sz == 0 && ! endflag )
+                why = "an empty fragment";
+            else if( pos + sz < pos || pos + sz > 0x7fffffff )
+                why = "a fragment outside any file";
+            else if( sized && (pos + sz > fnp->totalsize || (endflag && pos + sz != fnp->totalsize)) )
+                why = "a fragment past the end of the file the host listed";
+            if( why )
+            {
+                I_SoftError( "Got_Filetxpak: %s (file %d, position %u, size %u, packet %d)\n", why, filenum, (unsigned)pos, (unsigned)sz, (int)doomcom->datalength );
+#ifdef __EMSCRIPTEN__
+                {
+                    char nm[MAX_WADPATH];
+                    strcpy( nm, fnp->filename );  nameonly( nm );
+                    web_fail( "The host sent a damaged piece of %.50s (%s): the download was stopped.", nm, why );
+                    // the half file goes: nothing of it may be found, loaded or kept later
+                    if( fnp->phandle )  { fclose( fnp->phandle );  fnp->phandle = NULL; }
+                    remove( fnp->filename );
+                    free( fnp->got_map );  fnp->got_map = NULL;
+                    fnp->status = FS_NOTFOUND;
+                }
+#endif
+                goto reject;
+            }
+#ifdef __EMSCRIPTEN__
+            web_last_frag = I_GetTime();   // only a fragment that passed counts as the host sending
+#endif
+            if( endflag )
+                fnp->totalsize = pos + sz;     // (a sized file: the same number; a savegame: now known)
+            netbuffer->u.filetxpak.position = pos;
         }
         // we can receive packet in the wrong order, anyway all os support gaped file
         fp = fnp->phandle;  // file being loaded
@@ -1337,7 +1436,26 @@ void Got_Filetxpak(void)
         fseek(fp, netbuffer->u.filetxpak.position, SEEK_SET);
         if( fwrite(netbuffer->u.filetxpak.data, netbuffer->u.filetxpak.size, 1, fp) != 1 )
            goto file_write_err;
-        fnp->bytes_recv += netbuffer->u.filetxpak.size;
+        if( fnp->totalsize != (uint32_t)-1 )
+        {
+            // count each byte once: a fragment that arrives twice, or overlaps another, adds only what is new
+            uint32_t  k, fresh = 0;
+            if( ! fnp->got_map )
+                fnp->got_map = calloc( (fnp->totalsize + 7) / 8 + 1, 1 );
+            if( ! fnp->got_map )  goto file_write_err;
+            for( k = 0; k < netbuffer->u.filetxpak.size; k++ )
+            {
+                uint32_t  at = netbuffer->u.filetxpak.position + k;
+                if( ! (fnp->got_map[at >> 3] & (1 << (at & 7))) )
+                {
+                    fnp->got_map[at >> 3] |= (1 << (at & 7));
+                    fresh++;
+                }
+            }
+            fnp->bytes_recv += fresh;
+        }
+        else
+            fnp->bytes_recv += netbuffer->u.filetxpak.size;
 
 #if 0
         if(stat_cnt==0)
@@ -1357,6 +1475,7 @@ void Got_Filetxpak(void)
         {
             fclose( fp );
             fnp->phandle = NULL;
+            free( fnp->got_map );  fnp->got_map = NULL;
             fnp->status = FS_FOUND;
             GenPrintf(EMSG_hud, "\rDownloading %s ... (done)\n", fname);
             update_download_done();
@@ -1424,9 +1543,11 @@ void Close_NetFile(void)
         if( fnp->status==FS_DOWNLOADING && fnp->phandle)
         {
             fclose(fnp->phandle);
+            fnp->phandle = NULL;
             // file is not complete, delete it
             remove(fnp->filename);
         }
+        free( fnp->got_map );  fnp->got_map = NULL;
     }
 
     // Remove FILEFRAGMENT from ackpaks.

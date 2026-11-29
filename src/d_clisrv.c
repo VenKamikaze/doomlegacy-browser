@@ -6098,8 +6098,9 @@ static void Net_Packet_Handler(void)
                 server_cfg_handler( nnode );
                 continue;
              case PT_FILEFRAGMENT :
-                // handled in d_netfil.c
-                if( !server )
+                // handled in d_netfil.c; only from the server this client is connecting to (in a vnet room any member can
+                // send a datagram to any other: brief 07 fix round 1)
+                if( !server && nnode == cl_servernode )
                     Got_Filetxpak();
                 continue;
              case PT_SERVERTICS:

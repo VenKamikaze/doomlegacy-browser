@@ -11,6 +11,7 @@
 
 // Read the test options.  Call once, after the command line is known.
 void TestDump_Init( void );
+void TestDump_FileSent( const char * name, int node );   // (brief 07) a host queued a file for a node: "TEST: file sent NAME to node N"
 
 // Take the record for the tic that has just been run.
 // Call right after G_Ticker and ExtraDataTicker, once gametic is incremented.

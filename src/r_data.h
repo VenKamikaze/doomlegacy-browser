@@ -242,6 +242,8 @@ byte* R_GetFlat (int  flatnum);
 
 // I/O, setting up the stuff.
 void R_Load_Data (void);
+void R_Load_Flats (void);   // rebuilt when a wad file is added at run time
+void R_Load_ExtraColormaps (void);
 void R_PrecacheLevel (void);
 
 void R_Init_rdata(void);

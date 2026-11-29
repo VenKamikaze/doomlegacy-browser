@@ -219,8 +219,11 @@
   }
 
   // Resolves to { wads: [{ name, bytes }], notes: [text], problems: [text] }
-  function unzip(bytes, zipName) {
+  // budget: the bytes the unpacked files may come to in all (the limit less what the list holds); counted as they are unpacked
+  function unzip(bytes, zipName, budget) {
     var res = { wads: [], notes: [], problems: [] };
+    var left = (budget === undefined) ? LIMIT_BYTES : budget;
+    var seenAt = {};
     var entries;
     try { entries = zipEntries(bytes); } catch (e) { return Promise.reject(e); }
     var dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
@@ -235,6 +238,9 @@
         if (en.flags & 1) { res.problems.push(en.name + ' in ' + zipName + ' is encrypted: it cannot be unpacked.'); return; }
         if (en.method !== 0 && en.method !== 8) { res.problems.push(en.name + ' in ' + zipName + ' uses a zip method this page cannot unpack (' + en.method + ').'); return; }
         if (en.usize > LIMIT_BYTES) { res.problems.push(en.name + ' in ' + zipName + ' is ' + mb(en.usize) + ' unpacked, more than this page takes (' + mb(LIMIT_BYTES) + ' in all).'); return; }
+        if (seenAt[en.lho]) { res.problems.push(en.name + ' in ' + zipName + ' points at the same data as ' + seenAt[en.lho] + ': it is not unpacked again.'); return; }
+        seenAt[en.lho] = en.name;
+        if (en.usize > left) { res.problems.push(en.name + ' in ' + zipName + ' (' + mb(en.usize) + ') is not unpacked: with what came before it would pass the ' + mb(LIMIT_BYTES) + ' this page takes of PWADs.'); return; }
         var p = en.lho;
         if (p + 30 > bytes.length || u32(dv, p) !== 0x04034b50) { res.problems.push(en.name + ' in ' + zipName + ' is damaged: its place in the zip is wrong.'); return; }
         var start = p + 30 + u16(dv, p + 26) + u16(dv, p + 28);
@@ -243,6 +249,7 @@
         var got = en.method === 0 ? Promise.resolve(new Uint8Array(raw)) : inflateRaw(raw, en.usize);
         return got.then(function (out) {
           if (out.length !== en.usize || crc32(out) !== en.crc) { res.problems.push(en.name + ' in ' + zipName + ' is damaged (its checksum is wrong).'); return; }
+          left -= out.length;
           res.wads.push({ name: leaf, bytes: out, path: en.name });
         }, function (e) { res.problems.push(en.name + ' in ' + zipName + ': ' + describe(e)); });
       });
@@ -450,7 +457,7 @@
         if (f.size > LIMIT_BYTES * (/\.zip$/.test(low) ? 2 : 1)) { say('bad', f.name + ' is ' + mb(f.size) + ', more than this page takes (' + mb(LIMIT_BYTES) + ' of PWADs in all).'); return; }
         return readFile(f).then(function (bytes) {
           if (/\.zip$/.test(low)) {
-            return unzip(bytes, f.name).then(function (z) {
+            return unzip(bytes, f.name, Math.max(0, LIMIT_BYTES - totalSize())).then(function (z) {
               z.problems.forEach(function (p) { say('bad', p); });
               z.notes.forEach(function (p) { say('note', p); });
               var inner = Promise.resolve();

@@ -7,7 +7,7 @@
 #   hostile  build/native-hostile/bin/doomlegacy  a client that asks the host for the IWAD (DL_TEST_ASK_FOR_IWAD): no host may send it
 #   exitpoll build/native-exitpoll-asan/bin/doomlegacy  ASan build; the network game ends from I_VNet_Poll at tic 140 (DL_TEST_EXIT_IN_POLL), like a relay's death
 #   sendany  build/native-sendany/bin/doomlegacy   a host that sends a file whatever it starts with (DL_TEST_SEND_ANY, brief 07): the joiner's own checks
-#   tests/web/build-test-variant.sh version|hostile|exitpoll|sendany
+#   tests/web/build-test-variant.sh version|hostile|exitpoll|sendany|badfrag
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 case "${1:-}" in
@@ -15,7 +15,8 @@ case "${1:-}" in
   hostile) out=build/native-hostile; flag=-DDL_TEST_ASK_FOR_IWAD ;;
   exitpoll) out=build/native-exitpoll-asan; flag=-DDL_TEST_EXIT_IN_POLL ;;
   sendany) out=build/native-sendany; flag=-DDL_TEST_SEND_ANY ;;
-  *) echo "usage: $0 version|hostile|exitpoll|sendany" >&2; exit 2 ;;
+  badfrag) out=build/native-badfrag; flag=-DDL_TEST_BAD_FRAGMENT ;;
+  *) echo "usage: $0 version|hostile|exitpoll|sendany|badfrag" >&2; exit 2 ;;
 esac
 bin=$out/bin/doomlegacy
 # up to date only when no file under src/ is newer than the binary
