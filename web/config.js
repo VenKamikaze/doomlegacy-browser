@@ -34,6 +34,15 @@
 //               it is served from this machine (localhost, 127.x.x.x, ::1): elsewhere it offers no network game at all.
 //               doco/browser/data-hosting.md says what the relay needs.
 //
+// Test mode (brief 06): the property "testMode" of DL_CONFIG, below.
+//
+//   testMode    false (the default, and what a public site must keep). With true, a link with ?test=1 turns on the page's test
+//               hooks on any host, among them args=, which hands the visitor's game any command-line argument (-warp, -connect,
+//               -server, -file, -testdump, ...), files=, persist= and home=. With false, ?test=1 acts only on a page served from
+//               this machine (localhost, 127.x.x.x, ::1: scripts/serve-wasm.sh and the tests); anywhere else it does nothing at
+//               all, and the console says so once. relay=, relay_wt= and relay_cert= never act on a deployed page, with or without
+//               testMode (above). Set true only on a copy of the site that exists for a test.
+//
 // ?iwad=<url> in the page address overrides url (name, size and sha256 are then not used: the file
 // must be an IWAD, and is named after what it is).
 (function () {
@@ -60,6 +69,7 @@
   window.DL_CONFIG_EXAMPLES = { doom1: doom1, freedoom1: freedoom1 };
   window.DL_CONFIG = {
     data: doom1,
-    relay: ''
+    relay: '',
+    testMode: false
   };
 })();

@@ -15,7 +15,8 @@
 //                 declared: it must be an IWAD whose lump directory lies inside the file, and it is named after what it is.
 //   ?test=1       test hooks, below
 //
-// Test hooks, only with ?test=1:
+// Test hooks, only with ?test=1, and ?test=1 acts only on a page served from this machine or when config.js has testMode: true
+// (brief 06; see "Test mode" below):
 //   args=JSON|TEXT   game arguments after the page's own (a JSON array, or words split at spaces)
 //   files=URL,...    fetched into the game's working directory /work before the game starts
 //   persist=0        no IndexedDB: config and saved games are in memory (the control run)
@@ -55,7 +56,18 @@
   'use strict';
 
   var params = new URLSearchParams(location.search);
-  var TEST = params.get('test') === '1';
+  // ---- Test mode (brief 06) ---------------------------------------------------------------------------
+  // ?test=1 and every hook it turns on act only when config.js has testMode: true, or when the page is served from this
+  // machine (a loopback host name: scripts/serve-wasm.sh and the tests). On a deployed page with testMode false (the
+  // default) ?test=1 does nothing, and the console says so once: otherwise a crafted link could hand a visitor's game any
+  // command-line argument (args=), a room on another relay, files from the browser's storage and so on.
+  // fakehost=NAME (a test hook, so only read after ?test=1) makes the page believe it is served from NAME: it can only take
+  // the loopback permission away, to test this gate and the relay's, never give it.
+  var LOOPBACK_RE = /^(localhost|127(\.[0-9]{1,3}){3}|\[::1\]|::1)$/i;
+  var TEST_ASKED = params.get('test') === '1';
+  var LOOPBACK = LOOPBACK_RE.test(location.hostname) && !(TEST_ASKED && params.get('fakehost') && !LOOPBACK_RE.test(params.get('fakehost')));
+  var TEST = TEST_ASKED && (LOOPBACK || (window.DL_CONFIG && window.DL_CONFIG.testMode === true));
+  if (TEST_ASKED && !TEST) { console.warn('?test=1 is ignored: this page is not served from this machine and config.js does not set testMode: true.'); }
   var PERSIST = !(TEST && params.get('persist') === '0');
   var HOME_DIR = (TEST && params.get('home')) || '/persist';
   var WORK_DIR = '/work';
@@ -71,11 +83,9 @@
   // stay test hooks. Nothing in the address bar has any effect without ?test=1.
   // The scheme is lower case only: vnet compares it case-sensitively. MAX_RELAY is the game's limit too (src/i_vnet.c).
   var MAX_RELAY = 159;
-  // relay=, relay_wt= and relay_cert= act only on a page served from this machine (a loopback host name): a deployed page whose
-  // config.js names no relay offers no network game, and a link must not give it one (it could send the visitor's game to
-  // another relay). fakehost=NAME (a test hook) can only take this away, to test it: it never makes a page loopback.
-  var LOOPBACK_RE = /^(localhost|127(\.[0-9]{1,3}){3}|\[::1\]|::1)$/i;
-  var LOOPBACK = LOOPBACK_RE.test(location.hostname) && !(params.get('test') === '1' && params.get('fakehost') && !LOOPBACK_RE.test(params.get('fakehost')));
+  // relay=, relay_wt= and relay_cert= act only on a page served from this machine (a loopback host name, LOOPBACK, above): a
+  // deployed page whose config.js names no relay offers no network game, and a link must not give it one (it could send the
+  // visitor's game to another relay), also with testMode: true.
   var RELAY_RE = /^wss?:\/\/(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9.-]+)(:[0-9]{1,5})?\/[\x21-\x7e]*$/;
   var NET = { relay: '', relayWt: '', relayCert: '', impair: '', error: '', note: '', locked: false };
   (function () {
@@ -87,7 +97,7 @@
       else if (!RELAY_RE.test(cfg)) { NET.note = 'config.js: relay is not a ws:// or wss:// URL in lower case (ws://HOST:PORT/vnet): no network game is offered.'; }
       else { NET.relay = cfg; }
     }
-    if (!(params.get('test') === '1')) { return; }
+    if (!TEST) { return; }
     // relayraw=1 (a test of the game's own checks): the values go to the game as they are
     var raw = params.get('relayraw') === '1';
     function knob(name, max, re, what) {
