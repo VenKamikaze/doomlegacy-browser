@@ -48,6 +48,12 @@ M = {
                    'console-connect', True, '"connect CODE" does not take the code as a room'),
 }
 
+# more files a mutation changes at once: name -> [(file, old, new)]. 'browser-serves' also needs the native guard off: the
+# IWAD guard in SV_SendFile protects a browser host too, and the review's hole was both gone.
+EXTRA = {
+  'browser-serves': [('src/d_netfil.c', "            if( i == 0 )\n            {", "            if( 0 )\n            {")],
+}
+
 def sh(cmd, **kw):
     return subprocess.run(cmd, cwd=ROOT, shell=True, **kw)
 
@@ -63,15 +69,22 @@ def main(argv):
     results = []
     for n in names:
         f, old, new, scen, rebuild, what = M[n]
+        extra = EXTRA.get(n, [])
+        files = [f] + [e[0] for e in extra]
+        for ff in files:
+            if sh('git diff --quiet -- %s' % ff).returncode != 0:
+                print('%s has changes: commit or stash them first' % ff); return 2
         path = os.path.join(ROOT, f)
-        if sh('git diff --quiet -- %s' % f).returncode != 0:
-            print('%s has changes: commit or stash them first' % f); return 2
         text = open(path).read()
         if text.count(old) != 1:
             print('%s: the text to change is not there exactly once (%d)' % (n, text.count(old))); return 2
-        print('== %s: %s (%s, scenario %s)' % (n, what, f, scen), flush=True)
+        print('== %s: %s (%s, scenario %s)' % (n, what, ', '.join(files), scen), flush=True)
         try:
             open(path, 'w').write(text.replace(old, new))
+            for (ef, eold, enew) in extra:
+                et = open(os.path.join(ROOT, ef)).read()
+                assert et.count(eold) == 1, (ef, eold)
+                open(os.path.join(ROOT, ef), 'w').write(et.replace(eold, enew))
             b = sh('scripts/build-wasm.sh > /tmp/sabotage-build.log 2>&1')
             if b.returncode != 0:
                 print('  the build failed: see /tmp/sabotage-build.log'); results.append((n, 'build failed')); continue
@@ -90,7 +103,7 @@ def main(argv):
             results.append((n, ('FAILS as it should: ' + counts) if failed else 'PASSES (the test did not notice)'))
             print('  ->', results[-1][1], flush=True)
         finally:
-            sh('git checkout -- %s' % f)
+            sh('git checkout -- %s' % ' '.join(files))
     sh('scripts/build-wasm.sh > /tmp/sabotage-build.log 2>&1')
     if any(f.startswith('src/') for f in [M[n][0] for n in names]):
         sh('scripts/build-native.sh > /tmp/sabotage-native.log 2>&1')

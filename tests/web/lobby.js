@@ -679,10 +679,12 @@ SCENARIOS['panel'] = { desc: 'the panel follows a join and a leave; Leave game r
   {
     // B's first session (its first join to its leave) against A over the tics both have
     const dA = await A.dump(), dB = await B.dump();
+    // up to 8 tics before B's last record: the tics of the leave itself are the game tearing down (bugs.md L65), not play
     const first = runsOfTics(dB)[0];
-    const r = compareDumps(dA, dB.subarray(first[0] * REC, first[1] * REC), 'panel-first');
-    console.log(`  compare A and B's first session (${first[1] - first[0]} records): ${r.text}`);
-    check(first[1] - first[0] > 3 * TICRATE && r.ok, 'panel (B\'s first session): A and B are identical over the tics they share', r.text);
+    const end = first[1] - 8;
+    const r = compareDumps(dA, dB.subarray(first[0] * REC, end * REC), 'panel-first');
+    console.log(`  compare A and B's first session (${end - first[0]} records, the last 8 tics before the leave left out): ${r.text}`);
+    check(end - first[0] > 3 * TICRATE && r.ok, 'panel (B\'s first session): A and B are identical over the tics they share', r.text);
   }
   // A leaves; B is told; A hosts a second game in the same page; B joins it from the start screen
   await A.page.click('#leavebtn');
