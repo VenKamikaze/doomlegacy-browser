@@ -18,6 +18,8 @@ TESTS=(
   "node tests/web/lobby.js --runs 3"
   "node tests/web/netplay.js"
   "node tests/web/netplay.js --runs 3 impaired"
+  "node tests/web/netplay.js hidden-joiner frozen-short join-drop join-late-ready hot-join-browser errors knobs"
+  "tests/net/test-join-wait.sh"
   "node tests/web/smoke.js" "node tests/web/demo-page.js" "node tests/web/persist.js" "node tests/web/exits.js"
   "node tests/web/data.js" "node tests/web/iwad-table.js"
   "tests/net/test-hot-join.sh" "tests/net/test-relay.sh" "tests/net/test-relay-errors.sh" "tests/net/pause-order.sh"
