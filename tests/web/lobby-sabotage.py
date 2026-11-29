@@ -44,7 +44,7 @@ M = {
                 'name-safety', False, 'a name may start with a dash again'),
   'host-map-check': ('src/d_clisrv.c', "    else if( ! VALID_LUMP( W_CheckNumForName(mapname) ) )\n    {\n        CONS_Printf( \"\\2There is no map", "    else if( 0 )\n    {\n        CONS_Printf( \"\\2There is no map",
                      'host-bad-map', True, 'host does not check that the map exists'),
-  'console-room': ('src/d_clisrv.c', "        address = \"room-host\";\n    }\n    server = false;", "    }\n    server = false;",
+  'console-room': ('src/d_clisrv.c', "        address = \"room-host\";\n    }\n    // A demo that is playing", "    }\n    // A demo that is playing",
                    'console-connect', True, '"connect CODE" does not take the code as a room'),
 }
 
