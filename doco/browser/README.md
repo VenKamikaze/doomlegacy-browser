@@ -6,7 +6,7 @@ The goal is Doom Legacy playable in a browser (Emscripten/WASM), **with its musi
 
 **Read first:**
 - [`survey.md`](survey.md): the feasibility survey of 19 Nov 2026 (copied as delivered), which chose Doom Legacy and lists the seams, risks and file:line refs.
-- [`building.md`](building.md): set-up, native build, test data, headless run and Emscripten.
+- [`building.md`](building.md): set-up, native build, test data, headless run and Emscripten. [`deploy.md`](deploy.md): putting the browser game and the relay on a server.
 - [`bugs.md`](bugs.md): upstream bugs and quirks found so far. L1 (an x86_64 crash whenever a sprite is drawn) is fixed by F1; L15 (level start reads unfilled map things) is fixed in 00; L19 (the savegame was not portable between 64-bit native and wasm32) and L30 (it did not hold the sector `soundtarget`) are fixed by F2, together with five more things a savegame lost (L36 to L40); L31, L35 and L54 (a join in progress under reordered or lost packets) came out of 01 and F3 and are fixed by F4, which also saves the walking bob in every game (L53) and fixes L67 (a loaded sector effect sorted into a class-list by stale memory).
 - [`code-facts.md`](code-facts.md): what the sources say, with file:line refs: the survey's claims checked, the network driver, start-up, the join, consistency, blocking loops, floats, savegame portability, files, the music path, the state hash.
 
@@ -26,6 +26,7 @@ The goal is Doom Legacy playable in a browser (Emscripten/WASM), **with its musi
 | F4 | [Hot join over a lossy link](F4-hot-join-lossy.md) (`bugs.md` L31, L35, L54, and L53 for games without bots): `PT_STATE` ordered by a sequence number, the causes of the lossy-join divergence found and fixed, the bob saved in every game, the impaired relay test the default again | done, 28 Nov 2026 (savegame 10150, `NETWORK_VERSION` 27; the pause travels in the tic stream as `XD_NETWAIT`; L68 logged) |
 | 04 | [Browser netplay](04-browser-netplay.md): vnet in the wasm build (WebTransport, then WebSocket), browser and native players in every combination, a join in progress from and into the browser, impairment, failures shown on the page, the connect loop's spin (`bugs.md` L60) | done, 28 Nov 2026; play-test pending (L69 fixed, L71 a test fault; L70 to 04b) |
 | 04b | [Hidden and slow tabs, and the lossy join](04b-hidden-slow-tabs.md): a join that parts under loss (L70), the server's wait for a download (L64), a joiner far behind (L63, L29), a hidden tab (L59), a frozen tab | done, 29 Nov 2026; play-test pending (L70, L76 to L82 fixed; L73, L74 logged) |
+| 06 | [Deployment guide](06-deployment-guide.md): `deploy.md` for Arch, Apache with TLS, the relay under systemd, native players; test mode off on a deployed page; checked end to end in the container | done, 29 Nov 2026, except AC6 (the guide's play step with 05's `?host` and invite link, after 05 merges); play-test pending |
 
 ## Settled decisions
 

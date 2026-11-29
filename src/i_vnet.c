@@ -519,6 +519,8 @@ static void vn_print_stats(void)
            (unsigned long long) s.impair_duplicated, (unsigned long long) s.impair_reordered,
            (unsigned long long) s.tx_dropped, (unsigned long long) s.rx_datagrams,
            max_send_len, (int) max_send_type);
+    printf("vnet: bytes: sent %llu, received %llu (the payloads of the datagrams above)\n",
+           (unsigned long long) s.tx_bytes, (unsigned long long) s.rx_bytes);
     printf("vnet: polls: longest gap %u ms (game state %d to %d); %u gaps of 100 ms or more, %u of 1 s, %u of 5 s\n",
            max_gap_ms, max_gap_from, max_gap_to, gaps_100, gaps_1000, gaps_5000);
     fflush(stdout);
