@@ -77,7 +77,8 @@ else
 # 256 KB for the saved call stack (the default 4 KB is too small for the game's depth).
 ASYNCFLAGS := -sASYNCIFY -sASYNCIFY_STACK_SIZE=262144
 endif
-CFLAGS   := -Wall $(OPTLEV) -ffp-contract=off -fno-strict-aliasing $(DEFS) $(SDLFLAGS) -Isrc -Isrc/umapinfo -MMD -MP
+# -std=gnu17: C17 whatever the compiler's default (C23 makes true and false keywords; bugs.md L83).
+CFLAGS   := -std=gnu17 -Wall $(OPTLEV) -ffp-contract=off -fno-strict-aliasing $(DEFS) $(SDLFLAGS) -Isrc -Isrc/umapinfo -MMD -MP
 # 2 MB of stack (Emscripten's default is 64 KB), memory grows on demand.
 LDFLAGS  := $(OPTLEV) $(SDLFLAGS) -sSTACK_SIZE=2097152 -sINITIAL_MEMORY=134217728 \
   -sALLOW_MEMORY_GROWTH=1 -sEXIT_RUNTIME=1 -sFORCE_FILESYSTEM=1 \
