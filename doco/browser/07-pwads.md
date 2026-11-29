@@ -94,4 +94,131 @@ An IWAD is never sent: not by the host's slot 0, and not as a PWAD under another
 
 ## Outcome
 
-Status: **not started**.
+Status: **done by the implementer (review pending), 29 Nov 2026.** Branch `browser/07-pwads` from `claudeai` at `797c93a`. The play-test is the user's (steps at the end).
+
+### What landed
+
+- **The page** (`web/pwads.js`, new; `index.html`, `page.css`, `page.js`, `lobby.js` take small edits): "PWADs: map packs and mods" on the start screen. It takes `.wad` files and `.zip` files, lists them in load order with Up, Down, Remove and Clear list, keeps them in IndexedDB (`doomlegacy-pwads`, its own database: the list, and the bytes by MD5) and passes `-file` and the list, in order, after the IWAD. The host's map list includes the PWADs' maps. The room panel names the room's PWADs (with sizes) for a host and for a joiner. A joiner's page shows the download (file, n of m, size, percent, KB/s).
+- **The game** (`src/d_netfil.c`, `d_clisrv.c`, `i_vnet.c`, `sdl/i_web.c`, `i_web.h`, `d_net.c`, `i_net.h`; all browser code behind `__EMSCRIPTEN__`, the rest small): a browser asks for the host's PWADs and only those (the `|| 1` of 05 is gone); a host sends only a file that starts with `PWAD`; the files are found in the page's store by MD5 before anything is requested; every file is checked (size limit, MD5, PWAD header) before it is loaded; files go at 400,000 bytes a second under a relay.
+- **Test aids**: `tests/tools/make-pwads.py` (the test PWADs, made at test time), `-testlumps` (`src/test_dump.c`), `tests/web/pwad.js` (7 scenarios, 138 checks), `build-test-variant.sh sendany`.
+- `NETWORK_VERSION` is unchanged: the wire format is the same.
+
+### Decisions
+
+1. **Load at run time, not restart with `-file`.** `CL_Load_ServerFiles` adds the files with `P_AddWadFile` at the title screen, before the join's savegame, and that is enough. Evidence (native, `-server 2` against a joiner with no files that downloaded `map-a.wad map-b.wad res.wad` and loaded them at run time; 875 tics): `-testlumps` printed the same file, size and hash on both machines for `E1M1`, `THINGS`, a sound (`DSPISTOL`), a sprite (`TROOA1`), a flat (`FLOOR4_8`), a patch (`DOOR3_6`), a graphic (`TITLEPIC`) and the texture `STARTAN3` (64 wide, 144 high, one patch), and the two `-testdump` files were identical; a game without `res.wad` differs (its DEHACKED lump, imp health 150, changes the state), so the DEHACKED lump was applied. The browser joiner's dumps equal the host's in `pwad.js room` (700 records) and `native-host`; a page started with the same list equals a native game with the same `-file` order (140 records, both orders). Music was not compared (a replaced `D_` lump is only counted).
+2. **Where the limit is: 64 MB of PWADs in all, 16 files** (page and game: `LIMIT_BYTES` in `pwads.js`, `WEB_PWAD_LIMIT` in `d_netfil.c`; `pwad.js limits` checks they are equal). Why: a PWAD lives in the game's memory file system (the wasm heap, which starts at 128 MB and grows) while it is loaded, and again in the page while it is read, hashed or stored; 64 MB leaves room on a phone. The runs with 20 MB PWADs worked; 64 MB itself was not run. The store as a whole is limited to 256 MB, the oldest unlisted files going first.
+3. **Joining uses the host's PWADs, not the joiner's list.** A page that joins passes no `-file`; files it already has (its list is in the same store, found by MD5) are not downloaded. A joiner that has other PWADs loaded (a second game in the same page, the test hook) is refused in words if they are not the host's first ones in the host's order (`web_check_loaded`, browser only): lumps are found from the last file back, so another order is another game.
+4. **Only PWADs, checked on bytes, on both sides.** Host: `SV_SendFile` reads the file's first four bytes: `IWAD` or anything but `PWAD` is refused with `SV_Send_Refuse` and a message (a native host still sends the `.deh` and `.bex` files it loaded, as upstream). The slot-0 guard of 05 stays. A browser host also never sends `legacy.wad`. Joiner: never requests slot 0 or `legacy.wad`, only plainly named `.wad` files, no more than 64 MB, then checks each file's MD5 against the host's list and its first four bytes before `P_AddWadFile`.
+5. **The transfer's rate.** The default (`net_bandwidth` 3,000) is one packet a tic: 37 KB/s, not "half an hour for 5 MB" (L126). 5 MB takes 138 s there, so under a relay (every browser room) files now go at `net_file_bandwidth` 400,000 (10 packets a tic, about 370 KB/s); `-bandwidth` still sets both by hand. It is files only: raising the join's savegame too made `netplay.js join-late-ready` fail 6 of 8 (its 600 ms joiner loaded inside the 1 s limit; the unchanged build passed 8 of 8), so the savegame keeps its pace. I tried 100,000 (74 KB/s, 69 s for 5 MB), 400,000 (370 KB/s) and not higher: 400,000 is under the 64 reliable packets in flight and under a minute for 20 MB.
+6. **`JOIN_WAIT_TICS` and the download.** They do not meet: the server's 20 s wait (04b) starts when the server takes a node's join request and its savegame is sent, and the PWAD download comes before the client sends that request (`CLM_download_files` before `CLM_askjoin`). While a joiner downloads, the host knows it only as a node it sends fragments to; the room does not pause for it. The joiner's own limit is a 30 s stall detector (no fragment for 30 s: "The host has stopped sending its files"); a host that goes away is caught by the node timeout first ("The host left, or can no longer be reached", 15 s measured).
+7. **A zip**: `.wad` files are unpacked with `DecompressionStream('deflate-raw')` and a central-directory reader of our own (no library, no vendored inflater); stored and deflate entries, CRC-32 checked, zip64 and encryption refused with a message. Other files in a zip (`.txt`, `.deh`) are not used and are listed in a note; a `.wad` in a folder is taken by its own name (folders ignored); a `.zip` inside a zip is ignored. A `.pk3`, a loose `.deh`/`.bex` and a `.lmp` are refused with their reason. A file named like game data (`doom1.wad`, `legacy.wad`, the IWAD's own name) is renamed `pwad-...`.
+8. **Not site-offered**: a later brief can add PWADs to `config.js` the way `DOOM1.WAD` is (a `pwads: [{url, name, size, sha256}]` list fetched through `DlData`'s cache into the same store, then handed to `DlPwads` as list entries).
+
+### Acceptance criteria
+
+| AC | Result |
+|---|---|
+| AC1 the page | `pwad.js page` 36/0, `refusals` 19/0, `limits` 9/0: two `.wad` files and a zip with two `.wad` files added, ordered (Up, Down), removed, cleared, kept over a reload; the game starts with them in order (`TEST: wadfile` lists `doom1.wad, legacy.wad, map-a, map-b, res`); the second E1M1 wins (`THINGS` from `map-b.wad`; reversed, from `map-a.wad`; 113 and 104 things); the page's game equals native's with the same `-file` (140 records, both orders). Refused in words: an IWAD copy under another name (SHA-256: "the game's own data (Doom shareware 1.9)"), an IWAD with one byte changed (header: "starts with IWAD"), a cut-off PWAD ("its list of 11 lumps should be at byte 55846 to 56022, past the end of the file (5000 bytes)"), two text files, a `.pk3`, `.deh`, `.lmp`, `.txt`, a cut zip, a zip with no WAD, a damaged zip; no IndexedDB: the page works and keeps nothing |
+| AC2 rooms | `room` 38/0, `native-host` 8/0, `room-refuse` 23/0: a browser host with three PWADs, a browser joiner with an empty store downloads all three (progress reports for each, `DOWNLOAD/` has them), joins in progress and its dump is identical to the host's (700 records); a second join from the same browser downloads nothing (all three from the store by MD5, no `Sending`, no progress; 706 records identical); a native joiner with `-file` joins and downloads nothing (705 identical); a browser joins a native host with PWADs and downloads them (702 identical). The IWAD: the hostile joiner (`DL_TEST_ASK_FOR_IWAD`) is told "The host does not send the IWAD doom1.wad: use your own copy" by a browser host with PWADs; a host with a renamed IWAD in a PWAD slot (browser and native) refuses to send it to a browser and a native joiner ("it is an IWAD"); and a host that sends it anyway (`sendany` build) is refused by the joiner ("is not a PWAD"). More: a 70 MB pack, a file changed on the host after it listed it, a joiner with an extra PWAD, the same files in another order, `sv_download_files 0`, and a host killed during the download are each answered on the page in words |
+| AC3 speed | the table below; 5 MB in 14 to 17 s, 20 MB in 55 to 66 s, the room at 35 tics a second |
+| AC4 existing tests | `lobby.js` 237/0, `netplay.js` 582/0 (Freedoom; `DOOM1.WAD` not run: L116 and L117 are not fixed), `data.js` 159/0, `smoke.js` 36/0, `persist.js` 12/0, `test-hot-join.sh` PASS and `--bots` PASS, `test-relay.sh` clean and `--impair` PASS (both cases each), `demo-hash.sh` 11 of 11, `asan-demos.sh` 53 sites, 0 new. Also `test-hot-join.sh --iwad doom1.wad --server-args "-file ..."` with three PWADs: a joiner downloads them and hot-joins, 1463 records identical |
+| AC5 failure proofs | below |
+
+**Tests that changed on purpose** (`lobby.js`, `failures`, 05's rule "a browser sends and takes no files" is gone): the native host with a PWAD now has the browser joiner take it (checked: it starts with `PWAD`, 6,028 bytes, the only file that came, the host's largest datagram 1,100 bytes); the different `legacy.wad` is answered "The host does not send legacy.wad: use the same version of the game"; the hostile client's answer is the IWAD refusal's words. Nothing was loosened: each check says what is now true (L123 explains why the "no `Sending file`" checks could not be kept as they were).
+
+### Transfer speed (AC3)
+
+One host (a page with `pad-N.wad` in its list), a first joiner (empty store) that downloads and plays, then a second (empty store) that downloads while the host and the first play; the time is from the joiner's first to its last progress report (`PWAD_SPEED=1,5,20 PWAD_TRANSPORT=ws,wt PWAD_IMPAIR=0,1 node tests/web/pwad.js speed`; impaired: `lat=30,jit=10,loss=3,dup=2,reorder=3`). The rate is of the file's bytes. The tic rate is read from the dump files every 300 ms over the second joiner's download: average and slowest 3 s (never under 32.3 of 35 for the first joiner's slowest window; the host's under 34.6).
+
+| Size | Transport | Link | First joiner | Second joiner | Host tics/s (avg, slowest 3 s) |
+|---|---|---|---|---|---|
+| 1 MB | WebSocket | clean | 2.7 s (374 KB/s) | 2.7 s | 35.0, n/a |
+| 1 MB | WebSocket | impaired | 3.4 s (302 KB/s) | 3.3 s | 35.0, 35.0 |
+| 1 MB | WebTransport | clean | 2.8 s | 2.6 s | 35.0, n/a |
+| 1 MB | WebTransport | impaired | 3.4 s | 3.4 s | 35.1, 35.0 |
+| 5 MB | WebSocket | clean | 13.8 s (371 KB/s) | 13.8 s | 34.9, 34.6 |
+| 5 MB | WebSocket | impaired | 16.1 s (317 KB/s) | 16.6 s | 35.0, 34.8 |
+| 5 MB | WebTransport | clean | 13.8 s | 13.8 s | 35.0, 34.9 |
+| 5 MB | WebTransport | impaired | 16.4 s | 16.9 s | 35.0, 34.6 |
+| 20 MB | WebSocket | clean | 55.4 s (370 KB/s) | 55.4 s | 35.0, 34.8 |
+| 20 MB | WebSocket | impaired | 64.3 s | 63.2 s | 35.0, 34.6 |
+| 20 MB | WebTransport | clean | 55.4 s | 55.3 s | 35.0, 34.8 |
+| 20 MB | WebTransport | impaired | 66.2 s | 65.1 s | 35.0, 34.9 |
+
+Before the change (the default 3,000 bytes a second): 1 MB 27.8 s (36.8 KB/s) and 5 MB 138.4 s measured (WebSocket, clean); 20 MB would take about 9.5 minutes (computed from the rate, not run). With `-bandwidth 100000`: 5 MB in 69 s (74 KB/s). The loopback relay is not the Internet: a real link's rate is its own. The time to be in the room after the click is the download plus 3 to 4 s. Memory was not measured.
+
+### Failure proofs (AC5)
+
+Each: the change taken out (page: a copy of `build/wasm/bin/pwads.js`; game: native and wasm built with the change reverted into `build/native-sab` and `build/wasm-sab`), the scenario run, the file put back. The counts are the failed checks of that run.
+
+| Check | Taken out | Run | Result |
+|---|---|---|---|
+| IWAD refused by its header | `magic === 'IWAD'` made false | `refusals` | 1 failed (the file is then refused as "not a WAD", not as an IWAD) |
+| not-PWAD refused | `magic !== 'PWAD'` false | `refusals` | 2 failed (two text files get through to the directory check) |
+| IWAD refused by SHA-256 | the table lookup false | `refusals` | 1 failed |
+| cut-off PWAD | the directory-in-file test | `refusals` | 1 failed |
+| order of the list | `push` made `unshift` | `page` | 5 failed |
+| the list kept over a reload | `saveList` does nothing | `page` | 13 failed |
+| the list passed to the game | `args()` returns none | `page` | 13 failed |
+| Up and Down | the swap removed | `page` | 3 failed |
+| 64 MB limit | limit 6,400 MB | `limits` | 2 failed |
+| 16 files | limit 99 | `limits` | 1 failed |
+| name clash renamed | the rename removed | `refusals` | 1 failed |
+| the store gives the game a file | `fetchForGame` returns false | `room` | 2 failed (it downloads again) |
+| the host's check of what it sends | `if( refuse )` made `if( 0 && refuse )` | `room-refuse` | 6 failed (a renamed IWAD is sent to the browser and the native joiner; the browser joiner's own check still stops it) |
+| the joiner's PWAD header check | `if( 0 )` | `room-refuse` | 1 failed (the `sendany` host's IWAD is loaded) |
+| the joiner's MD5 check | `if( 0 )` | `room-refuse` | 2 failed |
+| extra and misordered PWADs | `web_check_loaded` off | `room-refuse` | 2 failed |
+| the size limit of a host's file | `if( 0 )` | `room-refuse` | 1 failed (the total check still refuses, with other words) |
+| `sv_download_files 0` answered | the refusal removed | `room-refuse` | 1 failed |
+| the IWAD guard of 05 | `if( i == 0 )` off | `room-refuse` | 2 failed (the PWAD-header check still refuses, with other words) |
+| `legacy.wad` never sent | off | `lobby.js failures` | 2 failed |
+| the page's store before the request | `I_Web_Pwad_Fetch` off | `room` | 2 failed |
+| the file rate | `net_file_bandwidth = 0` | `speed` (5 MB) | 1 failed (138.4 s against the minute) |
+| the test's own comparison | `PWAD_SABOTAGE=flip` | `native-host` | 1 failed |
+
+### Not tested
+
+- The 30 s stall detector (a host that keeps the connection and sends nothing; the node timeout always came first), the page's display of the download in a hidden tab, a real phone, memory use at the 64 MB limit, a real Internet link and a real relay (loopback only), `DOOM1.WAD` in `netplay.js`, music from a PWAD's `D_` lump, a `.zip` bigger than 128 MB, pk3.
+- A hostile host's malformed WAD (L43's class): the joiner's checks catch a wrong size, a wrong MD5 and a missing `PWAD` header; a file with the right MD5 and header but bad lumps goes to the game's own loader. Seen once: `res.wad` made from `doom1.wad` in a game on Freedoom crashes the server (missing textures: `SKY1 not found`), which is a PWAD for another game, not a malformed one.
+- Where the files are while the game runs: `DOWNLOAD/` in the memory file system stays for the page's life (a second join in the same page finds them there without the store).
+
+### New bugs
+
+L123 to L126 in `bugs.md` (a test that could not fail; a host with `sv_download_files 0` answered nothing; a leak in `SV_SendFile`; the rate's real value). L124 and L126's rate are fixed here.
+
+### Play-test (the user; Arch Linux)
+
+1. Build and a local relay (one command per block):
+
+   ```bash
+   sudo pacman -S --needed base-devel git python go sdl2 libvorbis libogg mesa glu chromium nodejs npm
+   ```
+
+   ```bash
+   git fetch origin && git checkout browser/07-pwads && git submodule update --init && scripts/setup.sh && scripts/setup-emsdk.sh --with-ports && scripts/fetch-test-data.sh && scripts/build-relay.sh && scripts/build-native.sh && scripts/build-wasm.sh
+   ```
+
+   ```bash
+   build/relay/vnet-relay -udp 127.0.0.1:7777 -http 127.0.0.1:7778 -origins 127.0.0.1:8000 -v
+   ```
+
+   In a second terminal: `sed -i "s|relay: ''|relay: 'ws://127.0.0.1:7778/vnet'|" build/wasm/bin/config.js && scripts/serve-wasm.sh`, then open `http://127.0.0.1:8000/`.
+2. Make some PWADs to play with (they are not kept in the repository):
+
+   ```bash
+   python3 -I tests/tools/make-pwads.py testdata/doom1.wad /tmp/pw --pad 5
+   ```
+
+   Or use your own map packs and `.zip` files from idgames.
+3. **Single player.** Open "PWADs: map packs and mods", press "Add PWADs..." and pick `/tmp/pw/map-a.wad` and `/tmp/pw/map-b.wad` (or a map pack's `.zip`). They appear in order; try Up, Down, Remove, Clear list, then add them again and reload the page: the list is still there. Press "Click to start", start a new game: E1M1 is the second file's (map-b has 20 imps). Try `/tmp/pw/doom1.wad`-like refusals: pick `testdata/doom1.wad`: "is the game's own data ..., not a PWAD".
+4. **Host with PWADs.** Add `map-a.wad`, `map-b.wad`, `res.wad` and `pad-5.wad`, press "Host an online game". The room panel names the four files with their sizes. Copy the invite link.
+5. **Join from another browser** (a private window or another browser has an empty store): paste the link. Under the picture: "Getting the host's PWADs: ... (n of 4), x of 5.0 MB, KB/s". It joins when it is done; leave and join again: nothing is downloaded this time (no progress line).
+6. **A native player**:
+
+   ```bash
+   build/native/bin/doomlegacy -iwad testdata/doom1.wad -relay 127.0.0.1:7777 -connect CODE
+   ```
+
+   (the code from the panel): it downloads the files into `DOWNLOAD/` first (about 37 KB/s on this path: the native build uses the old rate unless the relay is selected; with `-relay` it is 400,000). Or host natively: `build/native/bin/doomlegacy -iwad testdata/doom1.wad -relay 127.0.0.1:7777 -server 1 -warp 1 1 -file /tmp/pw/map-a.wad /tmp/pw/map-b.wad` and join from the browser with `http://127.0.0.1:8000/?join=CODE`.
+7. **Refusals to look at.** Add `/tmp/pw/truncated.wad`, `/tmp/pw/notawad.wad`, `/tmp/pw/cut.zip` and `/tmp/pw/damaged.zip`: each says what is wrong. Host natively with `-file` an IWAD copied under another name: the browser joiner says "The host does not send renamed.wad: it is an IWAD. Only PWADs are sent, never game data."
