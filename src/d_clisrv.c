@@ -5731,7 +5731,11 @@ static void servertic_handler( byte nnode )
             D_Clear_ticcmd(btic);
             // The ticcmds of the players that are not in this packet's cmd_player_mask are empty, also
             // for a slot that the tic of a player that has left or has yet to join left (bugs.md L91).
-            memset( netcmds[btic], 0, sizeof(netcmds[btic]) );
+            for( j=0; j<MAXPLAYERS; j++ )
+            {
+                if( ! players[j].bot )  // (a bot's ticcmd is made by G_Ticker, on every machine, from the slot as it is)
+                    memset( &netcmds[btic][j], 0, sizeof(ticcmd_t) );
+            }
             netcmd_tic_hash[btic] = slot_hash;  // after clear
         }
         // The sections of a packet are recorded at its start tic's slot, which is the one
@@ -6270,12 +6274,13 @@ void SV_Maketic(void)
             }
         }
     }
-    // The tic goes out with the players of ticcmd_player_mask only and the other machines run an empty
-    // ticcmd for the rest: so does this one, for a player that is added after this tic (bugs.md L91).
-    // (A bot's ticcmd is made again by G_Ticker, on every machine.)
+    // The tic goes out with the players that are in the game when it is made, and the other machines run an
+    // empty ticcmd for the rest: so does this one, for a player that is added after this tic (bugs.md L91).
+    // (playeringame and not ticcmd_player_mask, which a loaded savegame leaves as it was, and which has no bots:
+    // a bot's ticcmd is made by G_Ticker, on every machine, from the slot as it is.)
     for( player=0; player<MAXPLAYERS; player++ )
     {
-        if( ! (ticcmd_player_mask & (1<<player)) )
+        if( ! playeringame[player] )
             memset( &netcmds[btic][player], 0, sizeof(ticcmd_t) );
     }
     // all tic are now present, make the next
