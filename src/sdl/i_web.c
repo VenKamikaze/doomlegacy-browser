@@ -74,8 +74,13 @@ void dl_mouse_motion( int dx, int dy )
 EM_JS_DEPS(dl_net_deps, "$UTF8ToString")
 EM_JS(void, dl_net_status, (int kind, const char * text), { if (Module.dlNetStatus) { Module.dlNetStatus(kind, UTF8ToString(text)); } });
 
+static char  net_room_last[1200];   // the room panel's last line (I_Web_NetRoom)
+
 void I_Web_NetStatus( int kind, const char * text )
 {
+    // Out of a room: the next room's first line must be sent even if it equals this one's (a rejoin of the same room)
+    if( kind != NETSTAT_READY )
+        net_room_last[0] = '\0';
     dl_net_status( kind, text ? text : "" );
 }
 
@@ -90,7 +95,6 @@ extern byte  serverplayer;   // d_clisrv.c
 
 void I_Web_NetRoom( const char * code, int joining, int max_players )
 {
-    static char  last[1200];
     static unsigned long  last_tic;
     char  buf[1200];
     char  map[16] = "";
@@ -124,12 +128,12 @@ void I_Web_NetRoom( const char * code, int joining, int max_players )
         if( ! playeringame[i] )  continue;
         if( n >= (int) sizeof(buf) - MAXPLAYERNAME - 3 )  break;
         buf[n++] = '\t';
-        for( p=player_names[i]; *p && p < player_names[i] + MAXPLAYERNAME; p++ )
+        for( p=player_names[i]; p < player_names[i] + MAXPLAYERNAME && *p; p++ )
             buf[n++] = ((unsigned char)*p < ' ' || *p == 127)? ' ' : *p;
         buf[n] = '\0';
     }
-    if( strcmp( buf, last ) == 0 )  return;
-    memcpy( last, buf, n + 1 );
+    if( strcmp( buf, net_room_last ) == 0 )  return;
+    memcpy( net_room_last, buf, n + 1 );
     dl_net_room( buf );
 }
 

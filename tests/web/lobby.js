@@ -125,6 +125,7 @@ async function openPage(w, name, o) {
   m.url = w.base + (o.query ? '?' + extra : (extra ? '?' + extra : ''));
   m.context = await w.browser.newContext({ viewport: o.viewport || { width: 1000, height: 800 }, permissions: ['clipboard-read', 'clipboard-write'] });
   m.page = await m.context.newPage();
+  if (o.init) { await m.page.addInitScript(o.init); }
   m.page.on('console', (msg) => { m.lines.push(msg.text()); });
   m.page.on('pageerror', (err) => { m.errors.push('pageerror: ' + err.message); m.lines.push('pageerror: ' + err.message); });
   m.page.on('crash', () => { m.errors.push('the page crashed'); m.lines.push('pageerror: the page crashed'); });
@@ -675,6 +676,14 @@ SCENARIOS['panel'] = { desc: 'the panel follows a join and a leave; Leave game r
   const pb2 = await waitFor(async () => { const q = await B.panel(); return q && q.shown && q.room && q.room.names.length === 2 ? q : null; }, 30000);
   check(!!pb2 && pb2.code === p.code, 'B\'s panel is back, with the same room', JSON.stringify(await B.panel()));
   await playAndCompare('panel (B\'s second game)', [A, B], { skip: { B: skipB }, minTics: 12 * TICRATE });
+  {
+    // B's first session (its first join to its leave) against A over the tics both have
+    const dA = await A.dump(), dB = await B.dump();
+    const first = runsOfTics(dB)[0];
+    const r = compareDumps(dA, dB.subarray(first[0] * REC, first[1] * REC), 'panel-first');
+    console.log(`  compare A and B's first session (${first[1] - first[0]} records): ${r.text}`);
+    check(first[1] - first[0] > 3 * TICRATE && r.ok, 'panel (B\'s first session): A and B are identical over the tics they share', r.text);
+  }
   // A leaves; B is told; A hosts a second game in the same page; B joins it from the start screen
   await A.page.click('#leavebtn');
   const leftA = await A.page.evaluate(() => ({ overlay: !document.getElementById('overlay').hidden, host: document.getElementById('hostbtn').getBoundingClientRect().width > 0, room: !document.getElementById('room').hidden }));
@@ -705,6 +714,14 @@ SCENARIOS['panel'] = { desc: 'the panel follows a join and a leave; Leave game r
   await w.close();
 } };
 
+// The runs of consecutive tics in a dump file: [[first record, end record], ...] (a new game, or a join, starts a run)
+function runsOfTics(d) {
+  const out = []; let st = 0;
+  const n = records(d);
+  for (let i = 1; i <= n; i++) { if (i === n || d.readUInt32LE(i * REC) !== d.readUInt32LE((i - 1) * REC) + 1) { out.push([st, i]); st = i; } }
+  return out;
+}
+
 // The index of the first record of the last game in a machine's dump (the tic counter restarts when a new game begins: the last
 // place where a tic is not the one after the one before it)
 async function firstRecordOfLastRun(m) {
@@ -715,9 +732,9 @@ async function firstRecordOfLastRun(m) {
 }
 
 function closedStats(text) {
-  const c = /vnet: closed \(([^,]+), room ([A-Z2-9-]+)\): sent (\d+) datagrams/.exec(text);
+  const c = /vnet: closed \(([^,]+), room ([A-Z2-9-]+)\): sent (\d+) datagrams.*?received (\d+);/.exec(text);
   const l = /largest datagram sent (\d+) bytes \(packet type (\d+)\)/.exec(text);
-  return { closed: !!c, largest: l ? +l[1] : 0, type: l ? +l[2] : -1 };
+  return { closed: !!c, received: c ? +c[4] : 0, largest: l ? +l[1] : 0, type: l ? +l[2] : -1 };
 }
 
 // ---- the failures of section D ------------------------------------------------------------------------------------
@@ -814,7 +831,7 @@ SCENARIOS['failures'] = { desc: 'every failure of section D: its game line and i
     await sleep(800);
     const C = await openAt(w, 'C', linkWithPlumbing(w, p.link, 'C'));
     await clickStart(C);
-    await expectEnd(C, 'the server refuses (the most players)', /refuses connection: Maximum players reached/, /game is full: it allows at most 1 players/, 15);
+    await expectEnd(C, 'the server refuses (the most players)', /refuses connection: Maximum players reached/, /game is full: it allows at most 1 player\./, 15);
     check(/refuses connection/.test(C.text()), 'the server refuses: the game\'s own log says "refuses connection"');
     await w.close();
   }
@@ -844,7 +861,7 @@ SCENARIOS['failures'] = { desc: 'every failure of section D: its game line and i
   }
   // ---- another game version: a native host with NETWORK_VERSION 99 against this build
   {
-    execFileSync(path.join(root, 'tests', 'web', 'build-other-version.sh'), { stdio: ['ignore', 'inherit', 'inherit'] });
+    execFileSync(path.join(root, 'tests', 'web', 'build-test-variant.sh'), ['version'], { stdio: ['ignore', 'inherit', 'inherit'] });
     const OTHER = path.join(root, 'build', 'native-v99', 'bin', 'doomlegacy');
     const w = await newWorld();
     const N = startNative(w, 'N99', { game: OTHER, args: ['-server', '1', '-warp', '1', '1'] });
@@ -874,7 +891,8 @@ SCENARIOS['failures'] = { desc: 'every failure of section D: its game line and i
     const p = await waitPlayers(A, 1, 60000) || await waitPanel(A, 60000);
     const F = await openAt(w, 'F', linkWithPlumbing(w, p.link, 'F').replace('iwad=%2Fdoom1.wad', 'iwad=%2Ffreedoom1.wad'));
     await clickStart(F);
-    await expectEnd(F, 'other game data (Freedoom 1 against DOOM1.WAD)', /Different game data: the host plays doom1\.wad and you have freedoom1\.wad/, /Different game data: the host plays doom1\.wad and you have freedoom1\.wad\. Both players need the same game file/, 20);
+    const eF = await expectEnd(F, 'other game data (Freedoom 1 against DOOM1.WAD)', /Different game data: the host plays doom1\.wad and you have freedoom1\.wad/, /You cannot join this game: the host plays doom1\.wad and you have freedoom1\.wad\. Both players need the same game file/, 20);
+    check(!!eF && eF.say !== eF.text, 'other game data: the plain line says it in other words than the game\'s line under it');
     check(/You cannot connect to this server|Different game data/.test(F.text()), 'other game data: the joiner\'s log says which file differs');
     check(!/Sending file|Downloading|Requested file/.test(F.text() + A.text()), 'other game data: no file was requested or sent (neither log has a transfer line)');
     check(((await A.panel()) || {}).shown && (await A.panel()).room.names.length === 1, 'and the game in the room is not disturbed');
@@ -893,7 +911,7 @@ SCENARIOS['failures'] = { desc: 'every failure of section D: its game line and i
     if (check(!!code, 'a PWAD: the native host has a room', N.text().slice(-300))) {
       const B = await openPage(w, 'B', { query: 'join=' + code });
       await clickStart(B);
-      await expectEnd(B, 'other game data (the host has a PWAD)', /Different game data: the host has game files this browser does not have/, /Different game data: the host has game files this browser does not have.*never sent between players/, 20);
+      await expectEnd(B, 'other game data (the host has a PWAD)', /Different game data: the host has game files this browser does not have/, /You cannot join this game: the host uses game files that this browser does not have.*never sent between players/, 20);
       check(/A browser never downloads game files/.test(B.text()), 'a PWAD: the joiner\'s log says it never downloads game files');
       check(!/Sending file|Requested file/.test(N.text()), 'a PWAD: the host was never asked for the file and sent none (no "Sending file" in its verbose log)', (/Sending file[^\n]*/.exec(N.text()) || [''])[0]);
       await sleep(1500);
@@ -903,6 +921,51 @@ SCENARIOS['failures'] = { desc: 'every failure of section D: its game line and i
       check(cs.closed && cs.largest > 0 && cs.largest < 1000, `a PWAD: the host's largest datagram was ${cs.largest} bytes: no 1,100-byte file fragment of the 6,000-byte file left it`, N.text().split('\n').slice(-3).join(' | '));
     }
     await w.close();
+  }
+  // ---- a hostile client asks a host for the IWAD (a throwaway build: DL_TEST_ASK_FOR_IWAD): no host may send it
+  {
+    execFileSync(path.join(root, 'tests', 'web', 'build-test-variant.sh'), ['hostile'], { stdio: ['ignore', 'inherit', 'inherit'] });
+    const HOSTILE = path.join(root, 'build', 'native-hostile', 'bin', 'doomlegacy');
+    // files the client was sent: everything in its home but its own config and log
+    const received = (m, name) => { try { return execFileSync('find', [m.dir, '-name', name, '-size', '+0'], { encoding: 'utf8' }).trim(); } catch (e) { return ''; } };
+    // 1. a browser host: nothing at all leaves it
+    {
+      const w = await newWorld();
+      const A = await openPage(w, 'A', { query: 'host', args: ['-v'] });
+      await clickStart(A);
+      const p = await waitPlayers(A, 1, 60000) || await waitPanel(A, 60000);
+      const H = startNative(w, 'H', { game: HOSTILE, args: ['-connect', p.code] });
+      await waitFor(async () => /vnet: joined room/.test(H.text()), 60000);
+      await sleep(12000);
+      check(!received(H, 'doom1.wad'), 'a hostile client asks a browser host for the IWAD: it received no doom1.wad', received(H, 'doom1.wad'));
+      check(!/Sending file/.test(A.text()), 'and the browser host never started to send a file (no "Sending file" in its verbose log)');
+      await H.quit(); await H.waitEnd(10000);
+      const cs = closedStats(H.text());
+      check(cs.closed && cs.received > 0 && cs.received < 3000, `and the client received only ${cs.received} datagrams in all (a 4 MB IWAD is about 3,800 fragments of 1,100 bytes)`, H.text().split('\n').slice(-3).join(' | '));
+      check(await A.alive() && ((await A.panel()) || {}).shown, 'and the browser host went on');
+      await w.close();
+    }
+    // 2. a native host with a PWAD: the PWAD is served as upstream does, the IWAD never
+    {
+      const pwad = path.join(tmpRoot, 'tiny2.wad');
+      const lump = Buffer.alloc(6000, 9);
+      const head = Buffer.alloc(12); head.write('PWAD', 0); head.writeInt32LE(1, 4); head.writeInt32LE(12 + lump.length, 8);
+      const entry = Buffer.alloc(16); entry.writeInt32LE(12, 0); entry.writeInt32LE(lump.length, 4); entry.write('TESTLMP2', 8);
+      fs.writeFileSync(pwad, Buffer.concat([head, lump, entry]));
+      const w = await newWorld();
+      const N = startNative(w, 'Nh', { args: ['-v', '-file', pwad, '-server', '1', '-warp', '1', '1'] });
+      const code = await waitFor(async () => logCode(N), 60000);
+      if (check(!!code, 'a native host with a PWAD has a room', N.text().slice(-300))) {
+        const H = startNative(w, 'Hn', { game: HOSTILE, args: ['-connect', code] });
+        await waitFor(async () => /vnet: joined room/.test(H.text()), 60000);
+        await waitFor(async () => received(H, 'tiny2.wad'), 40000);
+        await sleep(3000);
+        check(!!received(H, 'tiny2.wad'), 'a native host serves its PWAD as upstream does (tiny2.wad arrived)', received(H, 'tiny2.wad'));
+        check(!received(H, 'doom1.wad'), 'and refuses the IWAD whatever sv_download_files says: the client has no doom1.wad', received(H, 'doom1.wad'));
+        check(/asked for the IWAD, doom1\.wad: not sent/i.test(N.text()), 'and the host\'s log says it refused', (/Client[^\n]*IWAD[^\n]*/.exec(N.text()) || [''])[0]);
+      }
+      await w.close();
+    }
   }
 } };
 
@@ -936,6 +999,89 @@ SCENARIOS['refused-after-game'] = { desc: 'a page that played a single-player ga
   check(alive >= 0 && alive < 2000, `the page answers (a frame in ${Math.round(alive)} ms)`);
   check(await N.alive(), 'and the host went on (still running)');
   await B.quit(); await N.quit();
+  await w.close();
+} };
+
+// Fix round 1, must-fix 2: a join while a title-screen demo plays used to desync silently (the demo's settings stayed): mobjs
+// differed 12 to 20 tics after the join. The page sits at its title screen for 40 s (the demo sequence runs), then joins by the console's
+// `connect CODE`; then it leaves, waits 40 s at the title again, and joins as a second game from the start screen.
+SCENARIOS['join-at-title'] = { desc: 'join after 40 s at the title screen, with a demo playing: by the console, and as a second game after Leave; identical dumps', run: async () => {
+  const w = await newWorld();
+  const A = await openPage(w, 'A', { query: 'host' });
+  await setName(A, 'Alice');
+  await clickStart(A);
+  const p0 = await waitPanel(A, 60000);
+  if (!check(!!p0, 'the host has a room', JSON.stringify(await A.panel()))) { return; }
+  const p = await waitPlayers(A, 1, 30000) || p0;
+  const B = await openPage(w, 'B', { args: ['-v'] });      // -v: the game says when a demo starts
+  await setName(B, 'Bob');
+  await clickStart(B);
+  await atTitle(B);
+  await sleep(40000);
+  const demos = (B.text().match(/Demo version/g) || []).length;
+  check(demos >= 1, `B has been at its title screen for 40 s and a demo played (${demos} demo start${demos === 1 ? '' : 's'} in its log)`);
+  await down(B, 'Backquote'); await sleep(700);
+  await typeText(B, 'connect ' + p.code.toLowerCase()); await down(B, 'Enter');
+  await waitFor(async () => /vnet: joined room/.test(B.text()), 60000);
+  const skip1 = await B.dumpTics();
+  await waitPlayers(A, 2, 60000);
+  await playAndCompare('join-at-title (the console)', [A, B], { skip: { B: skip1 }, minTics: 15 * TICRATE });
+  // Leave, 40 s at the title, join again from the start screen
+  await B.page.click('#leavebtn');
+  await sleep(40000);
+  const demos2 = (B.text().match(/Demo version/g) || []).length;
+  check(demos2 > demos, `B waited 40 s at its title screen again and another demo played (${demos2} starts in all)`);
+  await B.page.fill('#codefield', p.code);
+  await B.page.click('#joinbtn');
+  await waitFor(async () => (B.text().match(/vnet: joined room/g) || []).length >= 2, 60000);
+  const skip2 = await B.dumpTics();
+  await waitFor(async () => { const q = await A.panel(); return q && q.room && q.room.names.length === 2 ? q : null; }, 60000);
+  await playAndCompare('join-at-title (a second game after Leave)', [A, B], { skip: { B: skip2 }, minTics: 15 * TICRATE });
+  await A.quit(); await B.quit();
+  await Promise.all([A.waitEnd(15000), B.waitEnd(15000)]);
+  await w.close();
+} };
+
+// A player's name is a console argument and a game argument: "-server" in the field, or stored from an earlier visit, must not
+// become an option (it made a plain "Click to start" host a public room); a stored value that is not valid is empty.
+SCENARIOS['name-safety'] = { desc: 'a name that starts with - or + is refused, and a stored one is ignored: nothing hosts a room', run: async () => {
+  const w = await newWorld();
+  const A = await openPage(w, 'A', { init: "try { localStorage.setItem('dlName', '-server'); } catch (e) {}" });
+  const f = await A.page.evaluate(() => ({ name: document.getElementById('playername').value }));
+  check(f.name === '', `a stored name "-server" is ignored (the field holds "${f.name}")`);
+  await setName(A, '-server');
+  const msg = await A.page.evaluate(() => ({ text: document.getElementById('onlinemsg').textContent, shown: !document.getElementById('onlinemsg').hidden, valid: document.getElementById('playername').validity.valid }));
+  check(msg.shown && /must not start with a dash/.test(msg.text), `typing "-server" gives a message ("${msg.text.slice(0, 60)}")`, JSON.stringify(msg));
+  await clickStart(A);
+  await sleep(9000);
+  const created = /vnet: (creating a room|room code)/.test(A.text());
+  const args = await A.page.evaluate(() => document.getElementById('testinfo').textContent);
+  check(!created, 'a plain "Click to start" with that name made no room', A.text().split('\n').slice(-4).join(' | '));
+  check(!/"\+name"|"-server"/.test(args), 'and the game was given neither +name nor -server', args.slice(0, 200));
+  // "+name" the same, a valid name works
+  const B = await openPage(w, 'B', { init: "try { localStorage.setItem('dlName', 'Alice_1'); } catch (e) {}" });
+  const g = await B.page.evaluate(() => document.getElementById('playername').value);
+  check(g === 'Alice_1', `a stored valid name is kept ("${g}")`);
+  await setName(B, '+host');
+  const m2 = await B.page.evaluate(() => document.getElementById('onlinemsg').textContent);
+  check(/must not start with a dash/.test(m2), 'a name starting with + is refused too');
+  await w.close();
+} };
+
+// Fix round 1, should-fix 4: `host` with a map that does not exist changed nothing, and the next host works.
+SCENARIOS['host-bad-map'] = { desc: 'the console\'s host with a map that does not exist says so and changes nothing; the next host works', run: async () => {
+  const w = await newWorld();
+  const A = await openPage(w, 'A');
+  await setName(A, 'Alice');
+  await clickStart(A);
+  await atTitle(A);
+  await down(A, 'Backquote'); await sleep(700);
+  await typeText(A, 'host deathmatch 4 nosuchmap'); await down(A, 'Enter'); await sleep(1500);
+  check(/there is no map 'nosuchmap' in this game: nothing started/.test(A.text()), 'host with a map that does not exist says so (the game\'s log)', A.text().split('\n').slice(-3).join(' | '));
+  check(!/vnet: (creating|room code)/.test(A.text()), 'and made no room');
+  await typeText(A, 'host coop 3 e1m2'); await down(A, 'Enter');
+  const p = await waitFor(async () => { const q = await A.panel(); return q && q.shown && q.room && q.room.map === 'E1M2' ? q : null; }, 60000);
+  check(!!p, 'the next host (E1M2) works: it made a room on E1M2', JSON.stringify(await A.panel()));
   await w.close();
 } };
 

@@ -549,6 +549,12 @@ checkfiles_e  CL_CheckFiles(void)
     cl_fileneed[0].status=FS_OPEN;
 
     ret = CFR_all_found;
+#ifdef DL_TEST_ASK_FOR_IWAD
+    // A throwaway test build only (tests/web/build-test-variant.sh): a client that asks the server for the IWAD too, as
+    // a hostile one would.  The server must never send it (brief 05, bugs.md L96).
+    cl_fileneed[0].status = FS_NOTFOUND;
+    ret = CFR_download_needed;
+#endif
     for (i=1; i<cl_num_fileneed; i++)
     {
         fnp = &cl_fileneed[i];
@@ -676,6 +682,15 @@ static void SV_SendFile(byte to_node, char *filename, char fileid)
         nameonly(wadfilename);
         if(strcasecmp(wadfilename, tx_filename)==0)
         {
+            if( i == 0 )
+            {
+                // The IWAD (the game's own data, which is commercial) is never sent to a client, whatever
+                // sv_download_files says: a room makes a host reachable by a code (brief 05, bugs.md L96).
+                GenPrintf( EMSG_warn, "Client %d asked for the IWAD, %s: not sent\n", to_node, filename );
+                free(tx_filename);
+                free(p);
+                return;
+            }
             // copy filename with full path
             dl_strncpy(tx_filename, wadfiles[i]->filename, MAX_WADPATH);
             goto send_found;

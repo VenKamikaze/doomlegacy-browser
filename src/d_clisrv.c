@@ -188,7 +188,11 @@
 
 // The addition of wait messages should be transparent to previous network
 // versions.
+#ifndef NETWORK_VERSION_OVERRIDE   // a throwaway test build only (tests/web/build-test-variant.sh)
 const int  NETWORK_VERSION = 27; // separate version number for network protocol (obsolete; 27: PT_STATE has a sequence number, and XD_NETWAIT)
+#else
+const int  NETWORK_VERSION = NETWORK_VERSION_OVERRIDE;
+#endif
 
 
 #define JOININGAME
@@ -3640,6 +3644,10 @@ void Command_connect(void)
         }
         address = "room-host";
     }
+    // A demo that is playing (the title screen's) must be stopped before the join: the savegame load only clears
+    // demoplayback, and the demo's settings would stay (the joiner then differs from the room 12 to 20 tics after the
+    // join, silently).  Also keeps the sequence from starting another over the game (brief 05, bugs.md L97).
+    D_DisableDemo();
     server = false;
     quit_netgame_status = 0;
 
@@ -3703,6 +3711,7 @@ void Command_connect(void)
 close_connection:
     D_CloseConnection();
     network_state = NETS_idle;
+    D_StartTitle();   // the demo sequence was stopped above
     return;
 }
 
@@ -3746,6 +3755,23 @@ void Command_host( void )
         else if( strcasecmp(a,"altdeath")==0 || strcasecmp(a,"altdm")==0 )  dm = 2;
         else if( a[0] >= '1' && a[0] <= '5' && a[1] == '\0' )  skill = a[0] - '0';
         else mapname = a;
+    }
+    // The map must exist before anything is changed: a failed `map` after netgame is set leaves every host and connect
+    // refused until exitgame (brief 05, bugs.md L98).
+    if( FIL_CheckExtension(mapname) )
+    {
+        if( ! findfile(mapname, NULL, false, NULL) )
+        {
+            CONS_Printf( "\2File %s not found: nothing started.\n", mapname );
+            printf( "host: file %s not found: nothing started\n", mapname );  fflush( stdout );
+            return;
+        }
+    }
+    else if( ! VALID_LUMP( W_CheckNumForName(mapname) ) )
+    {
+        CONS_Printf( "\2There is no map '%s' in this game: nothing started.\n", mapname );
+        printf( "host: there is no map '%s' in this game: nothing started\n", mapname );  fflush( stdout );
+        return;
     }
     // As the Create Server menu (M_StartServer), but with nobody to wait for.
     server = true;
@@ -3812,7 +3838,7 @@ static void CL_RemovePlayer( byte playernum )
     // Nothing of the player stays in the slot, on any machine: one that joins later loads a savegame, which holds
     // nothing of a player who is not in the game, and so has this slot all zero.  A host that kept the old struct
     // (autoaim, skin and the like, which the new player's config only overwrites some tics after it is added) differed
-    // from such a joiner on every re-join of the slot, in the players' hash of the test dump (brief 05, bugs.md L85).
+    // from such a joiner on every re-join of the slot, in the players' hash of the test dump (brief 05, bugs.md L86).
     memset( player, 0, sizeof(*player) );
 }
 
@@ -4080,7 +4106,7 @@ void SV_ResetServer( void )
         // A new game starts with every slot as a machine that joins it later has it: all zero (a savegame holds
         // nothing of a player who is not in the game).  A slot that kept the struct of the last game's player
         // differed from that joiner's, in the players' hash of the test dump, until the new player's config
-        // arrived (brief 05, bugs.md L85).
+        // arrived (brief 05, bugs.md L86).
         B_Destroy_Bot( &players[i] );
         memset( &players[i], 0, sizeof(players[i]) );
     }
@@ -5968,6 +5994,12 @@ static void Net_Packet_Handler(void)
                 server_askinfo_handler( nnode );
                 continue;
              case PT_REQUESTFILE :
+#ifdef __EMSCRIPTEN__
+                // A browser serves no files at all, whoever asks and whatever sv_download_files says: the game's own
+                // IWAD must not leave a page (brief 05, bugs.md L96).  Savegames go by SV_SendData, not by this.
+                GenPrintf(EMSG_ver, "RequestFile: Blocked, a browser serves no files\n" );
+                continue;
+#endif
                 if( cv_SV_download_files.EV == 0 )
                 {
                     GenPrintf(EMSG_ver, "RequestFile: Blocked, Not Allowed\n" );

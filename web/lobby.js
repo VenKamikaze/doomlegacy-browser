@@ -22,7 +22,8 @@
   var CODE_RE = /^[A-HJ-NP-Z2-9]{6}$/;
   var SKILLS = ['I\'m too young to die', 'Hey, not too rough', 'Hurt me plenty', 'Ultra-Violence', 'Nightmare!'];
   var MODES = ['Co-op', 'Deathmatch'];
-  var NAME_RE = /^[A-Za-z0-9 _.-]{1,20}$/;
+  // A name is a console argument and a game argument: it must not start with - or + ("-server" would host a room)
+  var NAME_RE = /^[A-Za-z0-9_.][A-Za-z0-9 _.-]{0,19}$/;
 
   var $ = function (id) { return document.getElementById(id); };
   var params = new URLSearchParams(location.search);
@@ -162,8 +163,9 @@
     if (/no such room/i.test(t)) { return 'There is no room with that code. Check the code, and that the host is still in the game.'; }
     if (/room is full/i.test(t)) { return 'The room is full: no more players can join.'; }
     if (/Incompatible client/i.test(t)) { return 'Different game version: your game and the host\'s are not the same version, so they cannot play together. Ask for the same version.'; }
-    if (/Different game data/i.test(t)) { return t.replace(/\s+$/, ''); }
-    if ((m = /Maximum players reached \(max:(\d+)\)/i.exec(t))) { return 'The game is full: it allows at most ' + m[1] + ' players.'; }
+    if ((m = /Different game data: the host plays (\S+) and you have (\S+?)\.\s+Both/i.exec(t))) { return 'You cannot join this game: the host plays ' + m[1] + ' and you have ' + m[2] + '. Both players need the same game file.'; }
+    if (/Different game data/i.test(t)) { return 'You cannot join this game: the host uses game files that this browser does not have. Game files are never sent between players, so both players need the same ones.'; }
+    if ((m = /Maximum players reached \(max:(\d+)\)/i.exec(t))) { return 'The game is full: it allows at most ' + m[1] + (m[1] === '1' ? ' player.' : ' players.'); }
     if (/refuses connection/i.test(t)) { return 'The host refused you: ' + t.replace(/^Server \d+ refuses connection:\s*/i, '').replace(/\s+/g, ' ') + '.'; }
     if (/kicked/i.test(t)) { return 'The host removed you from the game.'; }
     if (/Server has Shutdown|host ended the game/i.test(t)) { return 'The host ended the game.'; }
@@ -382,11 +384,14 @@
     $('playagain').addEventListener('click', function () { openOverlay(''); renderRoom(); });
     $('backtogame').addEventListener('click', closeOverlay);
     var name = $('playername');
-    try { name.value = localStorage.getItem('dlName') || ''; } catch (e) { /* no storage */ }
+    try {
+      var stored = (localStorage.getItem('dlName') || '').trim();
+      name.value = NAME_RE.test(stored) ? stored : '';     // a stored value that is no longer valid is empty
+    } catch (e) { /* no storage */ }
     name.addEventListener('change', function () {
       var ok = !name.value.trim() || NAME_RE.test(name.value.trim());
-      name.setCustomValidity(ok ? '' : 'Letters, digits, space, . _ - ; at most 20');
-      if (!ok) { message('The name may use letters, digits, spaces, dots, dashes and underscores, at most 20.', true); return; }
+      name.setCustomValidity(ok ? '' : 'Letters, digits, space, . _ -; not starting with - or +; at most 20');
+      if (!ok) { message('The name may use letters, digits, spaces, dots, dashes and underscores, must not start with a dash, and is at most 20 characters.', true); return; }
       try { localStorage.setItem('dlName', name.value.trim()); } catch (e) { /* no storage */ }
     });
   }
