@@ -16,3 +16,4 @@ PASS	16	tests/net/test-drone.sh	exit 0: drone: PASS
 PASS	34	tests/net/test-two-joiners.sh	exit 0: two-joiners: PASS
 PASS	60	tests/sprite-column-oob.sh	exit 0: 6 passed, 0 failed, 0 skipped
 PASS	92	tests/draw-independence.sh	exit 0: draw-independence: PASS, 92 s
+PASS	272	tests/demo-hash.sh	exit 0: demo-hash: 11 passed, 0 failed, 271 s
