@@ -588,7 +588,9 @@ consvar_t cv_oof_2s = {"oof_2s", "0", CV_SAVE|CV_CALL, CV_OnOff, DemoAdapt_p_map
 #ifdef ENABLE_TIRED_RUN
 CV_PossibleValue_t tired_cons_t[]={{0,"Off"},{1,"easy"},{2,"half"},{3,"med"},{4,"heavy"},{0,NULL}};
 CV_PossibleValue_t drown_cons_t[]={{0,"Off"},{1,"Legacy"},{2,"Boom"},{0,NULL}};
-consvar_t cv_tired_run        = {"tiredrun" ,"1",CV_SAVE | CV_NETVAR, tired_cons_t};
+// Off by default (upstream: "1"): a player slowed to a quarter of their speed after 45 s of running is not
+// what a Doom player expects (bugs.md L111). The menu's Game Options and "tiredrun 1" turn it on.
+consvar_t cv_tired_run        = {"tiredrun" ,"0",CV_SAVE | CV_NETVAR, tired_cons_t};
 consvar_t cv_drown            = {"drown"    ,"1",CV_SAVE | CV_NETVAR, drown_cons_t};
 #endif
 

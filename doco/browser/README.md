@@ -45,6 +45,7 @@ Don't reopen these inside a brief. If one proves wrong, stop and ask the user.
 - **D11. Upstream-friendly changes:** new files where possible, `#ifdef __EMSCRIPTEN__`, no reformatting of upstream code.
 - **D12. Git**, as below.
 - **D13. Bots may change, and so may demo compatibility** (the user, 27 Nov 2026: "Bots aren't part of original doom but are a feature of the port. I'm okay with changing that behaviour if it improves things"; "I'm also okay with breaking demo compatibility, we just would need to state so in doco"). F3 used it: the bots aim with the `tantoangle` table instead of libm's `atan`, and a demo recorded with bots before F3 does not play back as recorded (`bugs.md` L47, `building.md`). Any such break must be stated in the docs.
+  - **Tired Run off** (the user, 29 Nov 2026: "That's a terrible thing to turn on by default for a source port"): `tiredrun` defaults to "Off" (upstream "easy"; `bugs.md` L111). The menu and the console still turn it on.
 - **D14. The page downloads the shareware `DOOM1.WAD` by default** (the user, 27 Nov 2026: "Fetch the shareware wad by default"), served unmodified from the page's own origin. Freedoom stays available by configuration; a person's own copy (registered included) can be picked from disk; nothing registered is offered for download.
 
 ## Git

@@ -9,6 +9,7 @@
 #   scripts/build-wasm.sh clean        # remove build/wasm
 #   scripts/build-wasm.sh BUILD=build/other NOASYNC=1   # a copy without ASYNCIFY, to measure its size
 #   EMSDK_DIR=/opt/emsdk scripts/build-wasm.sh
+#   NOVNET=1 scripts/build-wasm.sh     # without network play (normally ext/vnet must be checked out)
 #   EM_CACHE=/tmp/cache scripts/build-wasm.sh   # a private Emscripten cache (seed it with
 #                                               # scripts/setup-emsdk.sh --with-ports)
 #
@@ -22,6 +23,18 @@ esac
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 EMSDK_DIR="${EMSDK_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/doomlegacy-browser/emsdk}"
+
+# Network play needs the vnet submodule. Without it the build would quietly make a game that refuses
+# -relay ("this build has no vnet support"), so stop unless that is asked for (NOVNET=1).
+case "${1:-}" in clean) ;; *)
+    if [ "${NOVNET:-}" = 1 ]; then
+        set -- "$@" VNETDIR=/nonexistent
+    elif [ ! -f "$root/ext/vnet/include/vnet.h" ]; then
+        echo "build-wasm: ext/vnet is not checked out, so this build would have no network play." >&2
+        echo "build-wasm: run  git submodule update --init  (or NOVNET=1 scripts/build-wasm.sh to build without it)" >&2
+        exit 1
+    fi ;;
+esac
 
 if [ ! -f "$EMSDK_DIR/emsdk_env.sh" ]; then
     echo "build-wasm: no emsdk in $EMSDK_DIR; run scripts/setup-emsdk.sh --with-ports first" >&2

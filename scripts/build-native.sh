@@ -8,6 +8,7 @@
 #   scripts/build-native.sh --clean           # make clean first
 #   scripts/build-native.sh -- DEBUG=1        # extra make variables after --
 #   scripts/build-native.sh --fast-math       # keep upstream's -ffast-math (build/native-fastmath)
+#   NOVNET=1 scripts/build-native.sh          # without network play (normally ext/vnet must be checked out)
 #
 # Options come from scripts/make_options_native (OS=LINUX SMIF=SDL SDL2=1
 # HAVE_MIXER=1). The upstream dependency step writes one shared temp file
@@ -40,6 +41,15 @@ while [ $# -gt 0 ]; do
 done
 
 cd "$root"
+# Network play needs the vnet submodule. Without it the build would quietly make a game that refuses
+# -relay ("this build has no vnet support"), so stop unless that is asked for (NOVNET=1).
+if [ "${NOVNET:-}" = 1 ]; then
+    extra+=(VNETDIR=/nonexistent)
+elif [ ! -f "$root/ext/vnet/include/vnet.h" ]; then
+    echo "build-native: ext/vnet is not checked out, so this build would have no network play." >&2
+    echo "build-native: run  git submodule update --init  (or NOVNET=1 scripts/build-native.sh to build without it)" >&2
+    exit 1
+fi
 [ "$fast" = 1 ] && [ "$build_set" = 0 ] && build="build/native-fastmath"
 args=(BUILD="$build" MAKE_OPTIONS="$root/scripts/make_options_native")
 # C17, whatever the compiler's default: GCC 15 compiles C23 by default, where true and false are
