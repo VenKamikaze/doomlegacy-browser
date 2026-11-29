@@ -10,3 +10,4 @@ PASS	0	node tests/web/iwad-table.js	exit 0: iwad-table: 40 passed, 0 failed
 PASS	57	tests/net/test-hot-join.sh	exit 0: hot-join: PASS
 PASS	97	tests/net/test-relay.sh	exit 0: PASS
 PASS	142	tests/net/test-relay-errors.sh	exit 0: PASS
+PASS	0	tests/net/pause-order.sh	exit 0: pause-order: PASS (285 cases)
