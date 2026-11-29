@@ -70,7 +70,8 @@ start=$(date +%s)
 
 echo "== the build of $oldrev"
 git -C "$root" worktree add --detach -q "$work/old" "$oldrev" || { echo "cannot make the worktree" >&2; exit 2; }
-if ( cd "$work/old" && scripts/build-native.sh --build "$work/old-build" > "$work/old-build.log" 2>&1 ); then
+# (the old revision's build-native.sh does not pin C17; make takes ENV_CFLAGS from the environment, bugs.md L83)
+if ( cd "$work/old" && ENV_CFLAGS=-std=gnu17 scripts/build-native.sh --build "$work/old-build" > "$work/old-build.log" 2>&1 ); then
     old="$work/old-build/bin/doomlegacy"
     ok "built $oldrev: $(git -C "$root" log -1 --format=%s "$oldrev" | cut -c1-70)"
 else
