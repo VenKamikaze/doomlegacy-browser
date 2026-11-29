@@ -75,6 +75,11 @@ static int opl_sdl_paused;
 
 static uint64_t pause_offset;
 
+// Doom Legacy: called at the start of each mixer callback, if set (the browser
+// build uses it to hold the music while the page is hidden).
+
+void (*OPL_SDL_PreMix)(void) = NULL;
+
 // Doom Legacy: the music volume is 0 (the emulator runs on, nothing is mixed).
 
 static int opl_sdl_silent = 0;
@@ -194,6 +199,11 @@ static void OPL_Mix_Callback(int chan, void *stream, int len, void *udata)
 {
     unsigned int filled, buffer_samples;
     Uint8 *buffer = (Uint8*)stream;
+
+    if (OPL_SDL_PreMix != NULL)
+    {
+        OPL_SDL_PreMix();
+    }
 
     // Repeatedly call the OPL emulator update function until the buffer is
     // full.

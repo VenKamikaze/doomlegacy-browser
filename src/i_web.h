@@ -26,6 +26,7 @@ int  I_Web_TestQuitAsked( void );  // test hook: the page asked the game to quit
 void I_Web_Wake( void * user ); // vnet's wake callback (brief 04b): a datagram came; ends a hidden pass's wait. Calls nothing of vnet.
 int  I_Web_Hidden_Net( void );  // the page is hidden and a vnet context exists: D_DoomLoop draws nothing and is driven by the network
 void I_Web_Hidden_Draw( void ); // a frame was prepared for a hidden page (counted for the tests)
+int  I_Web_Page_Hidden( void ); // the page is hidden (document.hidden); callable from the audio callback (brief M1)
 
 // Kinds of I_Web_NetStatus: what the page shows about the network game.
 #define NETSTAT_NONE        0   // nothing (not in a network game; the last notice is cleared)
@@ -45,6 +46,7 @@ void I_Web_Hidden_Draw( void ); // a frame was prepared for a hidden page (count
 #define I_Web_TestQuitAsked() 0
 #define I_Web_Hidden_Net() 0
 #define I_Web_Hidden_Draw() ((void)0)
+#define I_Web_Page_Hidden() 0
 
 #endif
 

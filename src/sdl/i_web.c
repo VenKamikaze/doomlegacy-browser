@@ -156,6 +156,8 @@ EM_JS(void, dl_hidden_init, (void), {
 
 EM_JS(int, dl_page_hidden, (void), { return document.hidden ? 1 : 0; });
 
+int I_Web_Page_Hidden( void ) { return dl_page_hidden(); }
+
 // vnet's wake callback: called from a browser event (a datagram or a state change reached vnet's queue),
 // must not call vnet. It only notes that something came and, if the game is waiting hidden, posts a message.
 EM_JS(void, dl_wake, (void), {

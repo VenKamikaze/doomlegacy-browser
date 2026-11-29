@@ -107,6 +107,9 @@
 
 #include "qmus2mid.h"
 
+#ifdef __EMSCRIPTEN__
+# include "i_web.h"
+#endif
 #ifdef OPL_MUSIC
 // Brief M1: music is played by Chocolate Doom's OPL player and the Nuked OPL3
 // emulator (src/opl/), from the instruments in the IWAD's GENMIDI lump, mixed
@@ -196,6 +199,28 @@ extern boolean nomusic;
 static boolean opl_active = false;
 // The registered song, if it is the OPL player's.
 static void * opl_song = NULL;
+// The game paused the song (the pause key, a network pause): S_PauseSound.
+static boolean opl_game_paused = false;
+// The page is hidden in a single player game and the music is held (the browser build only).
+static boolean opl_page_hold = false;
+# ifdef __EMSCRIPTEN__
+// A hidden page in a single player game holds the music: the game does not run (the page gets no frames),
+// so a song that played on by itself, in the audio thread's time, would run on and leave the game behind.
+// Checked at the start of each mix, which is where the page's audio runs.
+static void opl_hidden_hold(void)
+{
+  boolean hold = opl_song && !netgame && I_Web_Page_Hidden();
+  if (hold == opl_page_hold)
+      return;
+  opl_page_hold = hold;
+  if (opl_game_paused)
+      return;      // the game's own pause is in force; it will resume
+  if (hold)
+      I_OPL_PauseSong();
+  else
+      I_OPL_ResumeSong();
+}
+# endif
 #endif
 
 static boolean musicStarted = false;
@@ -778,7 +803,9 @@ void I_PlaySong(int handle, byte looping)
 # ifdef OPL_MUSIC
   if (opl_song)
   {
-      I_OPL_PlaySong(opl_song, looping);
+      I_OPL_PlaySong(opl_song, looping);   // (starts it, paused or not)
+      opl_game_paused = false;
+      opl_page_hold = false;               // the next mix holds it again if the page is hidden
       return;
   }
 # endif
@@ -799,6 +826,7 @@ void I_PauseSong(int handle)
 # ifdef OPL_MUSIC
   if (opl_song)
   {
+      opl_game_paused = true;
       I_OPL_PauseSong();
       return;
   }
@@ -816,7 +844,9 @@ void I_ResumeSong(int handle)
 # ifdef OPL_MUSIC
   if (opl_song)
   {
-      I_OPL_ResumeSong();
+      opl_game_paused = false;
+      if (!opl_page_hold)
+          I_OPL_ResumeSong();
       return;
   }
 # endif
@@ -834,6 +864,7 @@ void I_StopSong(int handle)
   if (opl_song)
   {
       I_OPL_StopSong();   // DMX stopped at once, with no fade
+      opl_game_paused = false;
       return;
   }
 # endif
@@ -1206,6 +1237,9 @@ void I_StartupSound(void)
               if (I_OPL_InitMusic(&why))
               {
                   opl_active = true;
+#  ifdef __EMSCRIPTEN__
+                  OPL_SDL_PreMix = opl_hidden_hold;
+#  endif
                   CONS_Printf(" Music: OPL3 emulation, GENMIDI instruments.\n");
               }
               else

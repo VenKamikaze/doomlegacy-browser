@@ -31,5 +31,6 @@ boolean I_OPL_MusicIsPlaying(void);
 
 // Nothing is mixed while the music volume is 0 (opl_sdl.c).
 void OPL_SDL_SetSilent(int silent);
+extern void (*OPL_SDL_PreMix)(void);   // called at the start of each mix, if set
 
 #endif

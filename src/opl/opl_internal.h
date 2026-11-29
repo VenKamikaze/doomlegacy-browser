@@ -68,6 +68,7 @@ extern opl_driver_t opl_sdl_driver;
 
 // Doom Legacy additions to opl_sdl.c (brief M1).
 void OPL_SDL_SetSilent(int silent);
+extern void (*OPL_SDL_PreMix)(void);
 void OPL_SDL_SetOfflineRate(unsigned int rate);
 void OPL_SDL_Render(int16_t *out, unsigned int nsamples);
 
