@@ -238,7 +238,7 @@ Put them in the Outcome and the guide:
 
 ## Outcome
 
-Status: **done, 29 Nov 2026, except AC6** (merged into `claudeai` after an independent review and one fix round; the coordinator's verification is at the end). **AC6 follows 05:** once 05 is merged, the guide's play step moves to `?host` and the invite link and `check-deploy.sh` is run again. The implementer's report follows. Branch `browser/06-deployment-guide`; `origin/claudeai` was merged twice (the gnu17 build fix, L83, and the large-screen fix, L84), without conflicts except `bugs.md` (both sides appended rows; both kept).
+Status: **done, 29 Nov 2026; AC6 done, review pending** (the rest merged into `claudeai` after an independent review and one fix round; the coordinator's verification is at the end; AC6 is the last section, written after 05 and M1 were merged). The implementer's report follows. Branch `browser/06-deployment-guide`; `origin/claudeai` was merged twice (the gnu17 build fix, L83, and the large-screen fix, L84), without conflicts except `bugs.md` (both sides appended rows; both kept).
 
 **What landed**
 - `doco/browser/deploy.md` (placeholders only), linked from the README, `building.md` (new section 14) and `data-hosting.md`; `data-hosting.md` corrected (a `*.wad` cache rule also caught `legacy.wad`: the guide and the example now name `doom1.wad`; the relay paragraph no longer says "until brief 05").
@@ -275,7 +275,7 @@ testMode: true in config.js: FAIL config.js has testMode: true: a link with ?tes
 
 **AC5.** Measured with `tests/deploy/measure-relay.sh N` (native players, Freedoom 1 E1M1, host counters, relay defaults except `-max-members`): host datagrams a second 35 (2 players), 105 (4), 247 (8), 387 (12), 462 (14), that is 35 per other player; host bytes a second 1.2 k, 5.3 k, 22.8 k, 47.8 k, 68.7 k; a guest 35 and 770 whatever the size. Defaults (600 pps, 600 kB/s, 8 members) are enough for 8 players (41 % of pps, 4 % of bps); the defaults also suffice up to 14 players (462/s is 77 % of 600): beyond 8 only `-max-members` must be raised, `-client-pps 1000` is optional headroom; 15 and 16 players starting together stall in the game (L90; with defaults 12,227 datagrams rate limited in the stall); 15 or 16 joining one at a time were not tried. Join burst: file fragments are paced at one a tic by the game (`net_bandwidth`), so +35 datagrams/s; with an 8-player room and a late joiner the relay's frames in were median 490/s, peak 550/s (0.1 s windows), `rate_limited` 0. Room full: "cannot join room CODE on relay ...: room is full", 0.9 s, room undisturbed. Timeouts (relay 15 s session, game 15 s node, 20 s join wait, 5 s keepalive, game poll gap at most 2 s) fit together; the guide says leave them.
 
-**AC6.** Not done: 05 is not merged. The guide's play step uses a test-mode copy and `args=`; it must be changed to `?host` and the invite link, and the "Desktop players" section to the menu entries.
+**AC6.** Done after 05 merged: see "AC6" below.
 
 **AC7.** Native build: 11 warnings after the merge with the gnu17 fix; `tests/demo-hash.sh` 11 passed, 0 failed (304 s); a fresh clone of the pushed branch with an empty `EM_CACHE` (`setup-emsdk.sh --with-ports`, then `build-wasm.sh`): builds in 36 s.
 
@@ -298,3 +298,31 @@ testMode: true in config.js: FAIL config.js has testMode: true: a link with ?tes
 
 **L91** (the review's diagnosis): a race when a player is added. The host has made tics past the tic that adds the player (after a stall), stores the joiner's early ticcmd in one of them (`d_clisrv.c` stores client ticcmds without checking that the player is in the game) and runs it; the tics it sends leave that player out (`cmd_player_mask`), so every other machine runs it with an empty ticcmd. With `DOOM1.WAD` the start faces 90 degrees, so one tic's angle differs and heals (absolute angles); a joiner moving or firing at that instant would differ for good. It goes to fix brief F5.
 
+### AC6: the guide with 05's entry points (29 Nov 2026, on `claudeai` at `1f73163`: 05 and M1 merged)
+
+**The guide (`deploy.md`).**
+- The play step has no test copy of the site (`test-7f3a91c2`, `?test=1&args=`) and no paragraph about 05 being absent. It reads as a visitor plays: the host presses "Host an online game" (or opens `?host`), the room panel shows the room code and the invite link (`.../?join=CODE`; Esc frees the mouse to reach its Copy button); the others open the link, type a name and click "Click to join room CODE"; both panels then say "Players: 2 of 8"; a desktop player joins with the code; the transport lines are the same as before. The "Test mode is off" check stays, as the step before.
+- Section 5 (desktop players) says which entries reach a relay: with `-relay HOST:PORT` on the command line, Multiplayer, Connect Server shows a "Room code" field, Start Server makes a room and shows its code, and the console takes `connect CODE`, `host [coop|deathmatch|altdeath] [skill] [map]` and `disconnect`; without `-relay` the menus are upstream's and do not reach the relay. The command line (`-relay HOST:7777 -connect CODE`) is what the check runs. The menus and the console are 05's code, tested by key presses in browsers (`lobby.js`), not natively, and the guide says so.
+- **A real gap the new check found:** the file table and the `rsync` line did not name `lobby.js`, which 05 added and `index.html` loads. A site deployed by the guide as it stood had no host or join buttons. Fixed in the table, the `rsync` line, `data-hosting.md`'s file lists and `check-site.sh` (which now checks `lobby.js`'s type). Also fixed: `data-hosting.md` no longer says 05 is not merged; "What was checked where" describes the new play check.
+
+**The check (`tests/web/site-play.js`, new; `check-deploy.sh` runs it).** It plays on the site's own page (`testMode: false`, the site's own `doom1.wad`), with no `?test=1` hook:
+1. Chromium A opens `https://game.example.org/games/doom/?host`, types a name, clicks; the room panel must show a code and an invite link, and the link must be the page's address plus `?join=CODE`.
+2. Chromium B opens the link read from A's panel, its start button must say "Click to join room CODE", it clicks.
+3. A native `doomlegacy -relay game.example.org:7777 -connect CODE` (the guide's desktop-join line).
+4. **How it tells the game is shared:** the panel is the game's own list of the players in the room (the game sends it to the page). Both pages must list the same three players and say "Players: 3 of 8"; B's panel must show A's room code and "You joined Alice's room"; the native log must say it joined a room; after 10 s all three are still listed, the native game's `-testdump` grew by at least 100 tics (it plays the level at 35 a second: 309 seen), both pages are `running`, and no log has a desync, kick, relay failure or page error. The pages' transport (`relay-wt` or `relay-ws`, from the console) must be the one expected. The pages' per-tic records are not available (they need test mode), so the earlier comparison of every machine's records (Freedoom, three machines) is not repeated here; `lobby.js` and `netplay.js` do it on the project's own server (`page-host-link` is this scenario with records), and the comparison of three machines through the deployed site is in the AC3 section above. The pages need no Freedoom copy now, so L91 does not enter. The only change to the page is that `requestPointerLock` is a no-op (headless Chromium stalls with a lock, L58).
+- `netplay.js site-page` is unchanged and still runs first (test mode off: `?test=1&args=-warp 1 3` ignored). The `site` scenario of `netplay.js` stays for others but `check-deploy.sh` no longer uses it. `building.md` section 14 is updated.
+
+**Run (Ubuntu 24.04, Apache 2.4.58, the container's CPU lock held).**
+- `sudo tests/deploy/check-deploy.sh` (default, WebTransport, 3 games): **PASS**, 65 ok lines; `site-play`: 48 passed, 0 failed (each game about 16 s); the relay's `/stats` after: 3 rooms, `rate_limited` 0, no queue or datagram drops. `--ws --runs 1`: PASS, `site-play` 16/0 over the WebSocket.
+- The first run, before the `lobby.js` fix, failed two checks: the `rsync` line against the build's file list, and `site-play` (no host button on the page: its start button said "Click to start").
+
+**Failure proofs** (`site-play.js` against a kept deployment, each restored afterwards):
+| Change | Result |
+|---|---|
+| second browser opens `?join=` with one letter of the code changed (`SITEPLAY_SABOTAGE=badcode`) | 6 passed, **2 failed**: its start button names the wrong room; the panels never list two players |
+| the native player given a wrong code (`nativecode`) | 11 passed, **4 failed**: no third player on either panel, the native log says `vnet: cannot ...`, a relay failure in the log |
+| the second browser opens the site's address without the code (`nolink`) | 6 passed, **2 failed** |
+| the host's invite link broken in the deployed `lobby.js` (`'?join='` to `'?joim='` in `inviteLink`, restored from a copy) | 5 passed, **3 failed**: the link is not `?join=CODE`, the joiner's button says "Click to start", no second player |
+| the guide's `rsync` line without `lobby.js` (the first run above: the guide as it stood) | the `rsync` check and `site-play` fail (no host button) |
+
+Not done or not tested: Arch's `httpd`, a real certificate, Firefox; the native menus and console by key presses (see above); a game of the default shareware data with per-tic records (L91; F5).

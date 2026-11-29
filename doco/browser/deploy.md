@@ -63,6 +63,7 @@ The site needs exactly these files, and nothing else from `build/wasm/bin`:
 | `config.js` | the site's settings: **your own copy**, see [section 2](#2-configjs-for-the-site) |
 | `iwads.js`, `data.js` | the game data download, check and cache |
 | `page.js` | the page's glue: start-up, keys, the pointer, the network line |
+| `lobby.js` | host and join from the page: the buttons, `?host` and `?join=CODE`, the room panel and the invite link (brief 05) |
 | `doomlegacy.js` | Emscripten's loader |
 | `doomlegacy.wasm` | the game, 2.9 MB (about 1 MB with gzip) |
 | `legacy.wad` | the port's own resources (about 960 KB); part of the build, not game data |
@@ -76,7 +77,7 @@ Copy them to the server, with your `config.js` (section 2) instead of the build'
 ```bash
 ssh -t you@game.example.org 'sudo install -d -o you /srv/http/games/doom'   # once (-t: sudo can ask for your password)
 rsync -av --delay-updates \
-    build/wasm/bin/{index.html,page.css,iwads.js,data.js,page.js,doomlegacy.js,doomlegacy.wasm,legacy.wad} \
+    build/wasm/bin/{index.html,page.css,iwads.js,data.js,page.js,lobby.js,doomlegacy.js,doomlegacy.wasm,legacy.wad} \
     ~/doom-site/config.js testdata/doom1.wad \
     you@game.example.org:/srv/http/games/doom/
 ```
@@ -456,7 +457,11 @@ build/native/bin/doomlegacy -iwad testdata/doom1.wad -relay game.example.org:777
 
 `-relay` takes the relay's UDP address, `HOST:PORT` (not a URL). `-connect CODE` joins the room, in progress too; `-server N` hosts and waits for N players, so a game starts when they are in.
 
-The game's own menus and console commands for hosting and joining by room code (brief 05) are not described here yet; the command line above works with them and without.
+The game's own menus and console reach the relay too when it was started with `-relay HOST:PORT` (the relay is only named on the command line: there is no setting for it in the menus), the same way as in a browser:
+- **Multiplayer, Connect Server**: a "Room code" field instead of the search for LAN and Internet servers (a relay cannot be searched); type the code, move down to "Join the room", Enter. **Multiplayer, Start Server** makes a room, does not wait for other players, and shows the room code in a box.
+- **The console** (the key under Esc): `connect CODE` joins, `host [coop|deathmatch|altdeath] [skill 1-5] [map]` hosts (`host deathmatch 4 e1m2`), `disconnect` leaves.
+
+The command line is what `check-deploy.sh` runs and is the route to rely on; the native menus and console are 05's code, tested in browsers by key presses (`tests/web/lobby.js`), not natively. Without `-relay` a native game's menus are the upstream ones (LAN and Internet search), which do not reach your relay.
 
 **The same IWAD as the host.** Every player of a game needs the same IWAD. A browser host serving `doom1.wad` (shareware) is joined with the shareware `doom1.wad`; a player with a different IWAD gets a refusal or a message box from the game instead of a game (a message box: "You cannot connect to this server since it uses ...; You are using ...", `src/d_netfil.c`). Registered IWADs are the players' own: the page's picker takes one, and natively `-iwad FILE` does.
 
@@ -524,21 +529,16 @@ The second shows the counters (the numbers are higher while people play). From a
 
 The `--http1.1` matters if your Apache also speaks HTTP/2: a WebSocket upgrade is an HTTP/1.1 request.
 
-**Test mode is off:** open `https://game.example.org/games/doom/?test=1&args=-warp%201%203`. The page must look exactly as without `?test=1`: no line starting "test mode: args=" under the game, and the game starts at its title screen, not in a level. The console (F12) says once, "?test=1 is ignored". (With `testMode: true` in `config.js` that line appears and the game starts in E1M3: never leave that on a public site.)
+**Test mode is off** (check it before you play): open `https://game.example.org/games/doom/?test=1&args=-warp%201%203`. The page must look exactly as without `?test=1`: no line starting "test mode: args=" under the game, and the game starts at its title screen, not in a level. The console (F12) says once, "?test=1 is ignored". (With `testMode: true` in `config.js` that line appears and the game starts in E1M3: never leave that on a public site.)
 
-Then play:
+Then play, as your visitors do (nothing here needs a test copy of the site or `?test=1`):
 
-The page's own host and join buttons and invite links (brief 05) are not in this branch yet, so until they are, a network game can be started on a page only with the test hooks, which your site rightly does not have. To play-test the site, make a **test copy** of it next to the site, with `testMode: true`. While it exists, anyone who knows its address can use the test hooks on it, so give it an unguessable name (`test-7f3a91c2` below: make up your own) and remove it when you are done:
+1. **Host.** In one browser open `https://game.example.org/games/doom/`, type a name, press **Host an online game** (or open `https://game.example.org/games/doom/?host` and click to start). The game starts at once and the **room panel** above the picture shows the room code (six letters and digits, say `ABC234`), the **invite link** (`https://game.example.org/games/doom/?join=ABC234`) and "Players: 1 of 8". The game has the mouse while a level plays: press Esc to use the panel's buttons, then **Copy invite link**.
+2. **Join from the link.** Send the link to the others (another machine, a private window, a phone). They open it, type a name and click **Click to join room ABC234**: the game starts for them, in the game that is already running. Both panels now say "Players: 2 of 8" and list the two names. More players, or a player joining later, use the same link. (A player who already has the page open can type the code into **Join with a code**; a pasted invite link works there too.)
+3. **A desktop player** joins the same room with its code (section 5): `build/native/bin/doomlegacy -iwad testdata/doom1.wad -relay game.example.org:7777 -connect ABC234`. The browsers' panels then say "Players: 3 of 8".
+4. **The transport.** In each browser's console (F12) the game says `vnet: transport relay-wt` (WebTransport), or `relay-ws` (the WebSocket, which works as well); a desktop player says `relay-udp`. On the server `curl -s 127.0.0.1:8081/stats` shows `"webtransports":2` (no space) while two browsers play with WebTransport, and `wt_rx_queue_drops`, `wt_datagram_drops` and `rate_limited` stay 0.
 
-```bash
-ssh you@game.example.org 'cd /srv/http/games/doom && mkdir test-7f3a91c2 && ln doomlegacy.js doomlegacy.wasm legacy.wad doom1.wad index.html page.css page.js iwads.js data.js test-7f3a91c2/ && sed "s/testMode: false/testMode: true/" config.js > test-7f3a91c2/config.js'
-```
-
-1. Open `https://game.example.org/games/doom/test-7f3a91c2/?test=1&args=-server%202%20-warp%201%201` in one browser and click to start. The line under the picture says "Hosting room ABC234 (WebTransport)" (the room code is six letters and digits; the console has `vnet: room code ABC234 ...`). The game waits for a second player.
-2. Open `https://game.example.org/games/doom/test-7f3a91c2/?test=1&args=-connect%20ABC234` in another browser (another machine, a private window, a phone) and click to start: the game starts on both. More players, or a player joining a game in progress, use the same address.
-3. A desktop player joins with the code (section 5): `build/native/bin/doomlegacy -iwad testdata/doom1.wad -relay game.example.org:7777 -connect ABC234`.
-4. The transport: in each browser's console (F12) the game says `vnet: transport relay-wt`: WebTransport (or `relay-ws`: the WebSocket, which works as well; a desktop player says `relay-udp`). On the server `curl -s 127.0.0.1:8081/stats` shows `"webtransports":2` (no space) while two browsers play, and `wt_rx_queue_drops`, `wt_datagram_drops` and `rate_limited` stay 0.
-5. `ssh you@game.example.org 'rm -r /srv/http/games/doom/test-7f3a91c2'`.
+If the panel never shows a code, or a joiner is told "There is no room with that code" for a code you just saw, see [Troubleshooting](#troubleshooting); the page says in plain words what failed, and the game's own line stays under it.
 
 ## Without TLS
 
@@ -617,9 +617,9 @@ This guide was followed end to end in the project's cloud container, which is Ub
 - runs Ubuntu's Apache with a small `httpd.conf` of its own in Arch's layout (`ServerRoot`, `modules/`, `<Directory "/srv/http">` with `Indexes` as Arch has it, the seven modules the game needs besides the module lines above, autoindex among them, and `Include` of `doom.conf`; not Arch's full default file with its 26 modules and its other `Include`s), a self-signed certificate for `game.example.org` in Let's Encrypt's layout instead of a real one, and `game.example.org` mapped to 127.0.0.1 in `/etc/hosts`; `apachectl configtest` says "Syntax OK";
 - builds the relay with the server build line and the aarch64 binary with the cross-compile line (checked to be an ARM aarch64 executable, not run), creates the user with the `useradd` line, runs the certificate hook as certbot would (and checks that it ignores another site's renewal), sets the two sysctl values with `sysctl -w` (and checks the file name), checks the unit with `systemd-analyze verify`, checks the unit's user and hardening lines, and runs the relay as that user with the unit's flags and capabilities, by hand (`setpriv`): the container has no systemd. It checks that the HTTP and stats listeners are on 127.0.0.1;
 - runs every `curl` check of section 6 as written and compares the answers with the ones given, and a few more: the 403 and the 503, the redirect on port 80, the ACME path, a `304` for a revalidated `doomlegacy.wasm` (with `DeflateAlterETag NoChange`), no directory listing, no COOP/COEP headers; then `tests/deploy/check-site.sh` against the site;
-- opens the deployed page with `?test=1&args=...` in Chromium (no test hooks, no test line, the game does not see the arguments, the IWAD downloaded through Apache and checked) and plays: a test-mode copy of the site (inside the game's directory, so under the guide's `<Directory>` settings, and there only while it runs) with Freedoom 1 as its data, in which two Chromium pages and a native `doomlegacy` joining over UDP 7777 play E1M1 for 30 s, three times, and every machine's per-tic record (`-testdump`) must equal the host's on every tic; with the guide's default, the pages used WebTransport; with `--ws`, the WebSocket;
+- opens the deployed page with `?test=1&args=...` in Chromium (no test hooks, no test line, the game does not see the arguments, the IWAD downloaded through Apache and checked), then plays as the guide's play step does, on the site's own page (`testMode: false`, its own `doom1.wad`; `tests/web/site-play.js`): one Chromium opens `?host` and clicks, reads the invite link from the room panel; a second Chromium opens that link and clicks; a native `doomlegacy` joins over UDP 7777 with the code from the guide's desktop block. They are in one game when both pages' panels list the same three players ("Players: 3 of 8"), the second page's start button and panel name the same room, the native game's `-testdump` keeps growing and no log shows a desync, kick, relay failure or page error; three times. With the guide's default the pages used WebTransport; with `--ws`, the WebSocket (the check reads `vnet: transport relay-wt` or `relay-ws` from the console). There are no per-tic records of the pages on a deployed site: that needs test mode, which the site rightly lacks (`tests/web/lobby.js` and `netplay.js` compare the records on the project's own server);
 - with `--no-tls`, the same over plain HTTP and `ws://`.
 
 Chromium reached `game.example.org` through `--host-resolver-rules` and trusted the self-signed certificate by its key hash (`--ignore-certificate-errors-spki-list`); for WebTransport it also needed `--webtransport-developer-mode` (without it Chromium refuses QUIC to a certificate that has no public root, even one it trusts otherwise). A real certificate needs none of that. The `rsync` line was run into a local directory.
 
-Not checked there: certbot and Let's Encrypt (no public host name), the renewal timer and the Apache reload hook, systemd itself (`systemctl`, `journalctl`), `sysctl --system` reading the file (the values were set with `sysctl -w` instead), `pacman`, `ssh` to a server, Arch's own `httpd.conf`, paths and package versions, an aarch64 machine, Firefox, and a real network between the players. The shareware `DOOM1.WAD` through the same set-up shows one difference between machines, in the record of a single tic a second into the game, when a browser is the guest (`bugs.md` L91): the page, the data and the game start were checked with it, the per-tic comparison with Freedoom. Rooms of more than 14 players were not played (`bugs.md` L90).
+Not checked there: certbot and Let's Encrypt (no public host name), the renewal timer and the Apache reload hook, systemd itself (`systemctl`, `journalctl`), `sysctl --system` reading the file (the values were set with `sysctl -w` instead), `pacman`, `ssh` to a server, Arch's own `httpd.conf`, paths and package versions, an aarch64 machine, Firefox, and a real network between the players. The shareware `DOOM1.WAD` through the same set-up shows one difference between machines, in the record of a single tic a second into the game, when a browser is the guest (`bugs.md` L91): the page, the data, the game start and the play step above are checked with it, and are what `check-deploy.sh` now plays (it no longer compares per-tic records; the earlier comparison of the records, with Freedoom, is in 06's Outcome). Rooms of more than 14 players were not played (`bugs.md` L90).
