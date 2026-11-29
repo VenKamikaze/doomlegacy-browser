@@ -3814,6 +3814,8 @@ static void CL_RemovePlayer( byte playernum )
     // Cannot trust an index from a network message.
     if( playernum >= MAXPLAYERS )  return;
     player = & players[playernum];
+    if( testdump_active )
+        GenPrintf( EMSG_warn, "TEST: player %d removed at gametic %u\n", playernum, (unsigned) gametic );
    
     if( server && !demoplayback )
     {
@@ -4485,6 +4487,8 @@ void Got_NetXCmd_AddPlayer(xcmd_t * xc)
     // Do not set playeringame until player is created.
     G_AddPlayer(newplayernum);
     playeringame[newplayernum]=true;  // enable this player
+    if( testdump_active )
+        GenPrintf( EMSG_warn, "TEST: player %d added at gametic %u\n", newplayernum, (unsigned) gametic );
     player_state[newplayernum]= PS_player;
     update_player_count_request = 1;  // cannot call update_player_counts() direct, as it is in use
 
@@ -5725,6 +5729,9 @@ static void servertic_handler( byte nnode )
         {
             // first packet for this tic, clear old stuff
             D_Clear_ticcmd(btic);
+            // The ticcmds of the players that are not in this packet's cmd_player_mask are empty, also
+            // for a slot that the tic of a player that has left or has yet to join left (bugs.md L91).
+            memset( netcmds[btic], 0, sizeof(netcmds[btic]) );
             netcmd_tic_hash[btic] = slot_hash;  // after clear
         }
         // The sections of a packet are recorded at its start tic's slot, which is the one
@@ -6263,6 +6270,14 @@ void SV_Maketic(void)
             }
         }
     }
+    // The tic goes out with the players of ticcmd_player_mask only and the other machines run an empty
+    // ticcmd for the rest: so does this one, for a player that is added after this tic (bugs.md L91).
+    // (A bot's ticcmd is made again by G_Ticker, on every machine.)
+    for( player=0; player<MAXPLAYERS; player++ )
+    {
+        if( ! (ticcmd_player_mask & (1<<player)) )
+            memset( &netcmds[btic][player], 0, sizeof(ticcmd_t) );
+    }
     // all tic are now present, make the next
     maketic++;
 }
@@ -6468,7 +6483,7 @@ static void SV_Send_Tic_Update( int count )
     // The server is a client too, but does not send cmdtic packets to itself.
     cl_need_tic=maketic;
     // Test-only (-testrunlag): its own game runs behind the tics it has made.
-    if( TestDump_RunLag() )
+    if( TestDump_RunLag() && gametic >= 20 )
         cl_need_tic = ( maketic > gametic + TestDump_RunLag() )? maketic - TestDump_RunLag() : gametic;
 }
 
