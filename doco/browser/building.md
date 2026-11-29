@@ -39,6 +39,7 @@ This produces `build/native/bin/doomlegacy`, with `legacy.wad` copied next to it
   - The ASan build is made by `tests/asan-demos.sh` (section 8).
 - **No `-ffast-math`.** Upstream adds it unconditionally (`src/Makefile:1357`) and there is no switch. Every flag source (`OPTS`, `OPTINC`, `make_options`) is reset or comes before it, so the build runs the compiler through `scripts/cc-no-fast-math.sh` (`CC_EXPLICIT_CMD`), which puts `-fno-fast-math` last on every command line (`gcc -Q --help=optimizers -ffast-math -fno-fast-math` shows `-funsafe-math-optimizations`, `-ffinite-math-only` and the rest disabled again, and `-fmath-errno` back on). To see it: `CC_WRAP_ECHO=1 scripts/build-native.sh --clean` prints each final command line.
   - `scripts/build-native.sh --fast-math` builds as upstream does, into `build/native-fastmath`, for the comparison in `tests/demo-hash.sh --fast-math`.
+  - **C17.** The build passes `-std=gnu17` (through the upstream Makefile's `ENV_CFLAGS`), whatever the compiler's default: GCC 15 (Arch) defaults to C23, where `true` and `false` are keywords and `doomtype.h` cannot define them (`bugs.md` L83). The wasm build does the same in `scripts/wasm.mk`.
   - `REAL_CC` chooses the compiler and may carry flags: `REAL_CC="gcc -g -O0" scripts/build-native.sh --build build/dbg`.
   - `CMakeLists.txt:86` still has `-ffast-math`; the project does not use CMake, so it was left alone.
 
