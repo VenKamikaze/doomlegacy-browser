@@ -76,7 +76,7 @@ In the browser, music starts with the game, inside the player's first click like
 
 ## Outcome
 
-Status: **done by the implementer, 29 Nov 2026; review pending.** Branch `browser/M1-opl-music` (from `claudeai` `e82c615`; 05 had not merged, so nothing was merged in: `web/page.js` has one changed argument, `src/d_clisrv.c` is untouched).
+Status: **done, 29 Nov 2026** (reviewed, one fix round, verified by the coordinator, merged into `claudeai`; the user's play-test: "it works well"). Branch `browser/M1-opl-music` (from `claudeai` `e82c615`; 05 had not merged, so nothing was merged in: `web/page.js` has one changed argument, `src/d_clisrv.c` is untouched).
 
 **Decisions**
 - **Input: the raw lump.** Chocolate Doom's own `mus2mid` turns MUS into MIDI in memory and its `midifile.c` parses it (a MIDI lump goes straight in). The player and its converter are one design, which the A/B compares; `qmus2mid` stays for the old path.
@@ -142,3 +142,21 @@ Open `http://127.0.0.1:8000/`, click "Click to start": the title music starts wi
 5. **Nits:** `I_ShutdownSound` frees the registered song; a PWAD's short `GENMIDI` falls back to the IWAD's; stale comment fixed; `third-party.md` completed (declarations, `OPL_SDL_Shutdown`, `GetSliceSize`, memio row reworded); `music-native.sh` checks which path was chosen (the game prints one `Music:` line on stderr; 7 of 7); `code-facts.md` says Ogg in wasm is not tested; the big-endian double swap is `bugs.md` L121 (not fixed, no machine to test).
 
 **Re-run after the round:** `music-render.sh` 32/32, `music-native.sh` 7/7, `opl-ab.sh` 10/10, `music.js` **44/44** (with the CPU scenario, about 8 min), `smoke` 36, `sound-rate` 9, `netplay.js ws ws-music` 28, `demo-hash.sh` 11/11 (375 s) and `--music` 11/11 (363 s), `asan-demos.sh` 53 known, 0 new (295 s). CPU, music on against off: 1x 35.0 / 35.0 frames a second, 4x 35.0 / 35.1, 6x 29.9 / 33.4.
+
+### Coordinator verification (29 Nov 2026, at `9e8012b`)
+
+A clean native and wasm build in a separate worktree (no new warnings in the seam; three set-but-unused globals in the upstream `src/opl/` files), then each test alone:
+
+| Test | Result |
+|---|---|
+| `tests/music-render.sh` | 32 passed, 0 failed (11 s) |
+| `tests/music-native.sh` | 7 passed, 0 failed |
+| `tests/opl-ab.sh` (Chocolate Doom at `a2dfd51f`) | 10 passed, 0 failed |
+| `smoke.js`, `sound-rate.js` | 36 and 9 passed |
+| `music.js` | 44 passed, 0 failed (425 s); frames with music on against off: 1x 35.0/35.0, 4x 35.0/35.0, 6x 34.1/34.5 |
+| `netplay.js ws ws-music` | 28 passed, 0 failed |
+| `demo-hash.sh` and `--music` | 11 of 11 each |
+| `asan-demos.sh --rebuild` | 53 sites, 53 known, 0 new; music stage no new site |
+| Fresh clone, empty `EM_CACHE` (seeded by `setup-emsdk.sh --with-ports`) | native and wasm build with no download; `music-render.sh` 32 of 32 |
+
+The user merged and played it (29 Nov 2026): "it works well".
