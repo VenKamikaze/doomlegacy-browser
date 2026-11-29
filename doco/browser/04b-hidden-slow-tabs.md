@@ -172,7 +172,7 @@ New `tests/web/netplay.js` scenarios:
 
 ## Outcome
 
-Status: **done by the implementer, 28 Nov 2026; review pending.** Branch `browser/04b-hidden-slow-tabs` (from `claudeai` at `3133ea3`, brief `30f2011`), commits `20bcb75` (L70 fix), `ed2aa87` (its deterministic test), `2c0be30` (the join wait, the test knobs), `28476f9` (the hidden tab, the browser scenarios), `6582a22` (test refinements) and the docs commit after them, all pushed. Nothing merged, no pull request, `claudeai` and `main` untouched, `ext/vnet` and jfsw-browser read only. No game data or binary committed.
+Status: **done, 29 Nov 2026; the play-test is pending** (merged into `claudeai` after an independent review, two re-reviews and three fix rounds; the coordinator's verification is at the end). The implementer's first report follows, then the fix rounds. Branch `browser/04b-hidden-slow-tabs` (from `claudeai` at `3133ea3`, brief `30f2011`), commits `20bcb75` (L70 fix), `ed2aa87` (its deterministic test), `2c0be30` (the join wait, the test knobs), `28476f9` (the hidden tab, the browser scenarios), `6582a22` (test refinements) and the docs commit after them, all pushed. Nothing merged, no pull request, `claudeai` and `main` untouched, `ext/vnet` and jfsw-browser read only. No game data or binary committed.
 
 **What changed**
 
@@ -264,3 +264,20 @@ Re-runs: `servertic-sections.sh` 9 of 9; `test-join-wait.sh` (drop, late ready, 
 | 2. `localplayer[]` never reset (L82) | `CL_Reset` sets both to 255. Checked: single player (`-warp`, `exitgame`, then `map e1m2`: the player plays again), demos (`demo-hash.sh`), the bots' level start | no test of the path itself (it needs a join from a running process); `bugs.md` L82 says brief 05 must test it |
 
 Re-runs: `servertic-sections.sh` 10 of 10; `test-join-wait.sh` all cases; `test-hot-join.sh` plain; lossy seeds 1 to 3 **3 of 3** (175 s); `test-relay.sh`; `bots-level-start.sh`; `netplay.js` `hot-join-browser`, `frozen-short`, `impaired`: 48 checks, 0 failed; `demo-hash.sh` **11 of 11** (286 s).
+
+### Review and coordinator verification
+
+| Step | Result |
+|---|---|
+| Independent review at `5239b05` | should fix: a joiner that finished loading as the limit passed hung with no message (L78); a late packet of the lap before wiped the next lap's slots (L76, older than 04b; the new hash made a stall a silent desync). The L70 fix itself found right, and a real-game failure of the old hash found (`--slowtics 60 60 --lossy`, the join's unpause applied twice) |
+| Fix round 1, re-review at `adc3508` | should fix: the repeated refusal went to every dropped node with the slow-joiner text (L80); skipping tics below `gametic` made a normal two-section packet unusable (L79). L77 read against every packet writer: it matches |
+| Fix round 2, re-review at `1033abf` | merge; two small items fixed in round 3: a cut packet's start slot left complete (L81, older than 04b), `localplayer[]` never reset (L82) |
+| Fix round 3 | diff read by the coordinator. Checked by hand: a single player game through E1M8's exit (`CL_Reset`, then the finale) and `map e1m1` plays on (the dumps differ from tic 62 and from tic 301 as they should; exit 0) |
+| Coordinator, at `9f7fc5d`, clean rebuild | relay 1 s, native 9 s (11 warnings), wasm 13 s |
+| `netplay.js`, 04b's 14 scenarios once each | `hidden-joiner` 13/0, `hidden-joiner-2s` 13/0, `hidden-host` 12/0, `hidden-thin` 14/0, `hidden-host-thin` 13/0, `hidden-from-start` 14/0, `hidden-level-change` 13/0, `hidden-local` 4/0, `frozen-short` 11/0, `frozen-long` 12/0, `frozen-host` 4/0, `join-drop` 13/0, `join-late-ready` 14/0, `slow-joiner` 9/0 |
+| `netplay.js`, 04's | `ws` 13/0, `hot-join-native` 14/0, `hot-join-into-browser` 14/0, `impaired-ws` 19/0, `errors` 123/0, `knobs` 50/0 |
+| Native network tests | `servertic-sections.sh` 10/10; `test-join-wait.sh` (drop and timed join, `--late-ready`, `--timed-out`) PASS; `test-hot-join.sh` and `--bots` PASS; lossy seeds 1 to 5: 5 of 5; `--slowtics 60 60` lossy seed 3 and `--slowtics 150 30` PASS; `test-relay.sh`, `test-relay-errors.sh`, `test-drone.sh`, `test-two-joiners.sh` PASS |
+| Other tests | `draw-independence.sh --net-only` PASS (245 s), `bots-level-start.sh` PASS, `demo-hash.sh` 11/11, web `smoke` 36/0, `demo-page` 11/0, `persist` 12/0, `exits` 18/0 |
+| Fresh clone, empty `EM_CACHE` | wasm 32 s, `VNET=yes`; native 9 s |
+
+The run took 62 minutes, one test at a time. Not run here (the implementer's runs cover them): 3 runs of each new scenario, seeds 6 to 20, `asan-demos.sh`, `savegame-portable.sh`.
