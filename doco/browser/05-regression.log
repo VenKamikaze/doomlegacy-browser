@@ -4,3 +4,4 @@ PASS	140	node tests/web/netplay.js --runs 3 impaired	exit 0: netplay: 57 passed,
 PASS	33	node tests/web/smoke.js	exit 0: smoke: 36 passed, 0 failed
 PASS	86	node tests/web/demo-page.js	exit 0: demo-page: 11 passed, 0 failed
 PASS	71	node tests/web/persist.js	exit 0: persist: 12 passed, 0 failed
+PASS	13	node tests/web/exits.js	exit 0: exits: 18 passed, 0 failed
