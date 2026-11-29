@@ -1,6 +1,6 @@
 // opl_test.c: test-only option -testmusic (brief M1).
 //
-//   -testmusic LUMP SECONDS FILE [RATE [VOLUME [TICSPERLOOP]]]
+//   -testmusic LUMP SECONDS FILE [RATE [VOLUME [PRELUDE]]]
 //
 // Renders SECONDS of the music lump LUMP (a MUS or MIDI lump of the loaded
 // WADs, for example D_E1M1) through the OPL player and the emulator, at
@@ -9,7 +9,11 @@
 // no wait: the song's clock advances by the samples rendered.  It prints one
 // line, "TEST: music ...", with the number of frames, how many samples are
 // not zero, the peak and a hash (FNV-1a, 64 bits) of the data, and exits.
-// The song loops, as the game's level music does.
+// The song loops, as the game's level music does.  PRELUDE (default 0) is the
+// number of frames the emulator runs, and nothing is written of, before the
+// song starts: the emulator's low-frequency oscillators (tremolo, vibrato) run
+// from the chip's reset, so a song that starts later is a little different;
+// the comparison with Chocolate Doom (doco/browser/M1-opl-music.md) uses it.
 //
 // The same code runs in the native and the wasm build and nothing in it
 // depends on the machine, so the files are byte for byte the same.
@@ -24,6 +28,7 @@
 #include "opl.h"
 #include "opl_internal.h"
 #include "opl_music.h"
+#include <SDL.h>
 
 #ifdef OPL_MUSIC
 
@@ -31,7 +36,7 @@ void Test_RenderMusic( void )
 {
     int p = M_CheckParm( "-testmusic" );
     const char * lump, * file;
-    int seconds, rate = 44100, volume = 31;
+    int seconds, rate = 44100, volume = 31, prelude = 0;
     FILE * out;
     lumpnum_t ln;
     void * data, * song;
@@ -40,6 +45,7 @@ void Test_RenderMusic( void )
     uint64_t hash = 0xcbf29ce484222325ULL;
     long nonzero = 0, peak = 0;
     static int16_t buf[1024 * 2];
+    uint32_t t0, t1;
 
     if( ! p )  return;
     if( p + 3 >= myargc )
@@ -54,7 +60,11 @@ void Test_RenderMusic( void )
     {
         rate = atoi( myargv[p + 4] );
         if( p + 5 < myargc && myargv[p + 5][0] != '-' && myargv[p + 5][0] != '+' )
+        {
             volume = atoi( myargv[p + 5] );
+            if( p + 6 < myargc && myargv[p + 6][0] != '-' && myargv[p + 6][0] != '+' )
+                prelude = atoi( myargv[p + 6] );
+        }
     }
     if( seconds < 1 || rate < 8000 || rate > 192000 || volume < 0 || volume > 31 )
     {
@@ -87,6 +97,12 @@ void Test_RenderMusic( void )
     }
     I_OPL_SetMusicVolume( volume * 127 / 31 );
     OPL_SDL_SetSilent( volume == 0 );
+    while( prelude > 0 )
+    {
+        int n = prelude > 1024 ? 1024 : prelude;
+        OPL_SDL_Render( buf, (unsigned int) n );
+        prelude -= n;
+    }
     I_OPL_PlaySong( song, true );
 
     out = fopen( file, "wb" );
@@ -96,6 +112,7 @@ void Test_RenderMusic( void )
         exit( 2 );
     }
     frames_total = (long) seconds * rate;
+    t0 = SDL_GetTicks();
     while( done < frames_total )
     {
         long n = frames_total - done;
@@ -118,6 +135,7 @@ void Test_RenderMusic( void )
         }
         done += n;
     }
+    t1 = SDL_GetTicks();
     fclose( out );
     I_OPL_StopSong();
     I_OPL_UnRegisterSong( song );
@@ -125,6 +143,9 @@ void Test_RenderMusic( void )
 
     printf( "TEST: music %s rate=%d volume=%d seconds=%d frames=%ld nonzero=%ld peak=%ld fnv1a=%016llx\n",
             lump, rate, volume, seconds, done, nonzero, peak, (unsigned long long) hash );
+    // The time is not part of the result (it is the machine's): a second line.
+    printf( "TEST: music-time %s: %d seconds of music in %u ms (includes writing the file)\n",
+            lump, seconds, (unsigned int)( t1 - t0 ) );
     fflush( stdout );
     exit( 0 );
 }
