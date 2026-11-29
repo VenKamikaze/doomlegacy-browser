@@ -37,6 +37,7 @@
 //                    the relay to the game as -relay URL; without ?test=1 the address bar cannot change it
 //   relay_wt=URL     the relay's WebTransport URL (https://HOST:PORT/vnet): tried first; needs relay_cert on a development relay
 //   relay_cert=HEX   the SHA-256 of the relay's -dev-cert certificate (64 hex digits), given to the browser as serverCertificateHashes
+//   wake_every=N     (brief 04b) a hidden tab is woken by only every Nth wake-up of vnet (a peer that is quiet); Module.dlHidden.stat has the counts
 //   impair=SPEC      vnet's impairment spec, e.g. lat=30,jit=10,loss=3,dup=2,reorder=3,seed=7 (VNET_IMPAIR: a browser has no environment)
 //                    a malformed or over-long value of these four is refused with a message and the game does not start
 //   relayraw=1       the four values go to the game as they are (a test of the game's own checks of them)
@@ -241,6 +242,7 @@
       window.addEventListener('resize', function () { canvas.style.display = 'none'; });
     }
     if (params.get('fastms')) { Module.dlFastMs = +params.get('fastms'); }
+    if (params.get('wake_every')) { Module.dlWakeEvery = +params.get('wake_every') | 0; }   // let only every Nth vnet wake through (a quiet peer; brief 04b)
     Module.dlFrameLog = [];
     Module.dlYields = [];     // each yield: [gave control away, resumed by the page, running again] (performance.now())
   }

@@ -1028,6 +1028,14 @@ void D_Display(void)
 // =========================================================================
 
 tic_t rendergametic;  // The last gametic that was rendered.
+
+// This pass draws nothing: the browser's page is hidden and a network game runs (I_Web_Hidden_Net), or
+// -testnodisplay (a test of the same: the state must not depend on drawing).
+#ifdef __EMSCRIPTEN__
+#define D_Hidden_Pass()  I_Web_Hidden_Net()
+#else
+#define D_Hidden_Pass()  TestDump_NoDisplay()
+#endif
 #ifdef CLIENTPREDICTION2
 boolean spirit_update;
 #endif
@@ -1039,6 +1047,7 @@ void D_DoomLoop(void)
 {
     char acbuf[_MAX_PATH ];
     tic_t oldentertics, entertic, realtics, rendertimeout = -1;
+    boolean hidden_pass;
 
     if (demorecording)
         G_BeginRecording();
@@ -1112,8 +1121,24 @@ void D_DoomLoop(void)
         }
 #endif
 
+        // A hidden browser tab in a network game (brief 04b, bugs.md L59): nothing is drawn and the
+        // pass runs the tics that are due. (Natively only -testnodisplay: a machine that never draws.)
+        hidden_pass = D_Hidden_Pass();
+        net_hidden_pass = hidden_pass;
+
         // process tics (but maybe not if realtic==0)
         TryRunTics(realtics);
+        if( hidden_pass )
+        {
+            if( gametic > rendergametic )
+            {
+                rendergametic = gametic;
+                if( ! dedicated )
+                    S_UpdateSounds();   // move positional sounds
+            }
+            NetUpdate();   // send out any new accumulation, which D_Display would have done
+        }
+        else
 #ifdef CLIENTPREDICTION2
         if (singletics || spirit_update)
 #else

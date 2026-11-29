@@ -303,6 +303,40 @@ Three runs of each of the ten game scenarios: 30 games, 453 checks, **21 minutes
 
 Other test-only things added: `-testconnectpasses` (`src/test_dump.c`); `window.dlTest.quit()` and `Module.dlQuitNow` (the page asks the game to quit at its next tic); `?relayraw=1` (the page passes the four knobs on unchecked, to test the game's own checks); `window.dlNet` (the page's network status: `{kind, text}`; kind 0 none, 1 connecting, 2 in a room, 3 ended, with the reason).
 
+## 13. Hidden and slow tabs, and the lossy join (brief 04b)
+
+**Native** (one multi-process test at a time; each game runs in real time):
+
+```bash
+tests/net/test-hot-join.sh --lossy loss=3,dup=2,reorder=3 --seed 1 --runs 20   # L70: seeds 1 to 20 (about 55 s a run); add --bots
+tests/net/test-hot-join.sh --slowtics 150 30     # a joiner that sleeps 150 ms in each of its first 30 tics after the load (-testslowtics); 100 behind real time
+tests/net/test-join-wait.sh                      # the join wait: a joiner that never says it is ready is refused after the limit (4 s: -testjoinwait), the room goes on; 1 timed join
+tests/net/test-join-wait.sh --time 5             # the time of a join, median of 5 (--bin FILE: another build, the "before")
+tests/net/servertic-sections.sh                  # 6 hand-made packet cases (the sixth is L70)
+tests/draw-independence.sh --net-only            # a network game in which one machine draws nothing (-testnodisplay), through a level exit: 3 games, about 4 min
+```
+
+New options of `test-hot-join.sh`: `--slowtics MS COUNT`, `--server-args "ARGS"` and `--client-args "ARGS"` (shell words; for example `"-testcmd 400 exitlevel -testcmd 520 'map e1m2'"`: the intermission waits for a key that nobody presses, so the next level is ordered by hand), `--expect-level-change` (the client's file must show the level end and a new level after it). Test-only game options (`src/test_dump.c`): `-testslowtics MS COUNT`, `-testnoready` (a joiner downloads the savegame but never loads it or says it is ready), `-testjoinwait SECONDS` (the server's limit for a joiner, 20 s by default), `-testnodisplay` (the machine never draws: `D_DoomLoop` does not call `D_Display`, as for a hidden tab).
+
+**Browser** (`node tests/web/netplay.js NAME`, one at a time; the pages are hidden by imitation, as headless Chromium never hides one: `document.hidden` and `visibilityState` overridden, a `visibilitychange` event, no animation frames, `setTimeout` and `setInterval` held to at least `NETPLAY_HIDE_MS` (1,000 by default), WebSocket, WebTransport and `MessageChannel` untouched):
+
+| Scenario | Machines | Time | What it shows |
+|---|---|---|---|
+| `hidden-joiner` | browser host, browser joiner hidden at tic 150 | 41 s | the rate on both over 30 s from 100 tics after the hide; the wake used; 0 frames prepared; identical dumps |
+| `hidden-host` | browser host hidden, native joiner | 42 s | the same |
+| `hidden-thin` | as `hidden-joiner`, only every 6th wake-up let through (`?wake_every=6`; `NETPLAY_THIN=N` another N) | 43 s | a quiet peer |
+| `hidden-host-thin` | hidden host, every 6th wake-up | 43 s | the server makes the tics that are due (the cap) |
+| `hidden-from-start` | a joiner hidden before its first frame | 69 s | nothing drawing-dependent; its first record 26.6 s after its start click (its own timers are throttled) |
+| `hidden-level-change` | hidden joiner, the host runs `exitlevel` at tic 450 and `map e1m2` at 570 | about 70 s | identical through the level change; the rate on the second level |
+| `hidden-local` | a single-player game in a hidden tab (a relay is configured, no network game) | 32 s | 0 hidden passes, 1 tic a second; its old speed when shown again |
+| `frozen-short` | a joiner's page stopped for 3 s | 42 s | it catches up; all agree; the room's rate afterwards |
+| `frozen-long` | a joiner stopped for 20 s (past the 15 s timeout) | 44 s | dropped, the page shows "Server Timeout" when it thaws, the others go on in step |
+| `frozen-host` | the host's page stopped for 20 s | 39 s | the joiner ends with "Server Timeout" |
+| `join-drop` | a browser joiner with `-testnoready`, the host with `-testjoinwait 4` | 26 s | refused with the message on its page, the room goes on |
+| `slow-joiner` | a browser joins in progress with Chromium's CPU throttled 6x (CDP `Emulation.setCPUThrottlingRate`) | 51 s | in step |
+
+The rate is read from the dumps of every machine every 300 ms, over 30 s starting 100 tics after the hide; the bound is 90% of 35. The hidden page's counters are `Module.dlHidden.stat` (`code-facts.md` §6). Failure proofs of the source changes are builds with the change reverted (`scripts/build-wasm.sh BUILD=build/wasm-sab`, then `WASM_DIR=build/wasm-sab/bin node tests/web/netplay.js ...`); the Outcome of the brief lists them.
+
 ## 14. Hosting and joining from the page (brief 05)
 
 How a person uses it is [`playing-online.md`](playing-online.md). What is new for the build and the tests:

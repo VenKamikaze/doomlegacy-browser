@@ -639,6 +639,7 @@ void CV_LoadNetVars(xcmd_t * xc);
 
 // Create any new ticcmds and broadcast to other players.
 void    NetUpdate (void);
+extern boolean  net_hidden_pass;  // this pass of D_DoomLoop draws nothing (a hidden browser tab; d_main.c)
 void    D_PredictPlayerPosition(void);
 
 byte    SV_get_player_num( void );
