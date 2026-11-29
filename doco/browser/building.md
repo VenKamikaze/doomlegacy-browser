@@ -302,3 +302,41 @@ Three runs of each of the ten game scenarios: 30 games, 453 checks, **21 minutes
 **Failure proofs of the test's own checks** are switches (`NETPLAY_SABOTAGE=nowt|flip|short|noerrpage`, `NETPLAY_GAPMAX=1000`; the header of `netplay.js`); of the source changes, a build with the change reverted (`WASM_DIR=build/wasm-sab/bin node tests/web/netplay.js ...`, built with `scripts/build-wasm.sh BUILD=build/wasm-sab`). The Outcome of brief 04 lists each run.
 
 Other test-only things added: `-testconnectpasses` (`src/test_dump.c`); `window.dlTest.quit()` and `Module.dlQuitNow` (the page asks the game to quit at its next tic); `?relayraw=1` (the page passes the four knobs on unchecked, to test the game's own checks); `window.dlNet` (the page's network status: `{kind, text}`; kind 0 none, 1 connecting, 2 in a room, 3 ended, with the reason).
+
+## 14. Hosting and joining from the page (brief 05)
+
+How a person uses it is [`playing-online.md`](playing-online.md). What is new for the build and the tests:
+
+- **The page** gained `web/lobby.js` (copied by `scripts/wasm.mk`): the start screen's online choices, `?host` and `?join=CODE`, the room panel and "Leave game". `page.js` only hands it what it needs (`DlLobby.init`, `dataReady`, `netStatus`, `netRoom`, `args`).
+- **Address parameters** (a normal page, no `?test=1`; only when `config.js` names a relay): `?host` and `?join=CODE`; `?map=E1M2` (an optional default for the host's map). The relay is never taken from the address. `?host&join=...`, a bad code, or no relay: a message, nothing starts, a link "Play on your own instead".
+- **Console and menus** (browser, or native with `-relay`): `connect CODE`, `host [coop|deathmatch|altdeath] [skill 1-5] [map]`, `disconnect`; the Multiplayer menu's Connect Server shows a room-code field instead of the search, and Create Server hosts a room. In a browser without a relay each of them says no relay is set up.
+- **Page commands:** `Module.dlCommands` (an array of console lines) is drained by the game at the end of each pass of its main loop (`I_Web_PassEnd`); the page's "Host" and "Join" buttons use it after a game was left, and `tests/web/lobby.js` uses it for `kick` and `sv_maxplayers` on the host.
+- **The room panel's data** comes from the game: `I_Web_NetRoom` (`src/sdl/i_web.c`), called from `I_VNet_Poll`, pushes one tab-separated line to `Module.dlNetRoom` when it changes (code, joining, most players, map, skill, deathmatch, host's name, then every player's name); `window.dlRoom` holds it parsed.
+
+**`tests/web/lobby.js`** (Playwright's Chromium, the native build, a relay of its own per scenario; the page is given its relay through its `config.js`, which the test server serves with the scenario's relay in it; one scenario at a time):
+
+```bash
+node tests/web/lobby.js --list
+node tests/web/lobby.js page-host-link buttons         # these
+node tests/web/lobby.js --runs 3 panel                 # 3 runs of each (default 1); no names: every scenario once
+tests/web/lobby-sabotage.py --list                     # the failure proofs (below)
+```
+
+| Scenario | What it does | Time |
+|---|---|---|
+| `page-host-link` | `?host`: the panel's code and link; the Copy button (and the clipboard); a page opened from the link in the panel joins; names; identical dumps | 25 s |
+| `buttons` | keyboard only: Tab to Host and Enter; a bad code (3, 10 characters, 0/1/I/O) starts nothing; a pasted invite link joins; a lower-case code joins; 3 machines, identical dumps | 30 s |
+| `host-options` | the IWAD's own maps in the list; deathmatch, skill 4 and E1M2 chosen on the page are the game's own state (the panel reads it from the game); a joiner gets the same | 25 s |
+| `no-relay` | a `config.js` with no relay: no buttons; `?host`, `?join=`, and both with `&relay=ws://...` say so and start nothing and no page opens a WebSocket; with a relay, `?join=CODE&relay=other` uses only config.js's relay; bad `?join=` values and `?host&join` are refused | 10 s |
+| `menu-host` | Escape, New Game, Multiplayer, Start Server, Start (key presses): a room, the code in a box and on the console; a native player joins with `-relay -connect` | 35 s |
+| `menu-join` | Connect Server, the code typed into the menu's field, Join: joins a running game in progress | 45 s |
+| `console-connect` | the console: `connect ABC` is refused, `connect code` joins | 35 s |
+| `panel` | the panel follows a join and a leave; Leave game; the second game in the same page: B joins again, then A hosts again and B joins that; identical dumps after each | 45 s |
+| `failures` | section D: no relay (the console), relay unreachable (host and join), no such room, room full (relay `-max-members 2`), the host quits, kicked, the most players, the host's tab closes, the relay is stopped, another game version (a throwaway build, `tests/web/build-other-version.sh`, both directions), other game data (Freedoom 1 against DOOM1.WAD; a native host with a PWAD): each with its bound, its game line, its plain line | 75 s |
+
+A scenario with games compares every machine's `-testdump` with the host's over the tics both have (the file of a machine that joined from its title screen, or in a second game, is cut where its game starts). The pages get `?test=1` for plumbing only: the IWAD put in place (`raw=1`), no IndexedDB, dummy audio, no pointer lock (`nolock=1`: headless Chromium stalls with one, `bugs.md` L58) and `-testdump`.
+
+**Failure proofs** (`tests/web/lobby-sabotage.py`): each mutation (the invite link built wrongly, the room-code check removed, the host's map not passed, the panel not updated on a leave, no-relay still offering buttons, the WAD refusal removed, Connect Server without its room-code entry, Create Server without its box, `connect CODE` not taking a code) is applied, the page and the game rebuilt, its scenario run, and the file put back with `git checkout`. The results are in the brief's Outcome.
+
+`LOBBY_DEBUG=1` prints the runs of tic numbers in each dump file; `LOBBY_STATE="FROM TO"` with it writes `-teststate` files of the pages to `/tmp/lobby-state-NAME.txt`.
+
