@@ -15,7 +15,8 @@
 //                 declared: it must be an IWAD whose lump directory lies inside the file, and it is named after what it is.
 //   ?test=1       test hooks, below
 //
-// Test hooks, only with ?test=1:
+// Test hooks, only with ?test=1, and ?test=1 acts only on a page served from this machine or when config.js has testMode: true
+// (brief 06; see "Test mode" below):
 //   args=JSON|TEXT   game arguments after the page's own (a JSON array, or words split at spaces)
 //   files=URL,...    fetched into the game's working directory /work before the game starts
 //   persist=0        no IndexedDB: config and saved games are in memory (the control run)
@@ -55,7 +56,18 @@
   'use strict';
 
   var params = new URLSearchParams(location.search);
-  var TEST = params.get('test') === '1';
+  // ---- Test mode (brief 06) ---------------------------------------------------------------------------
+  // ?test=1 and every hook it turns on act only when config.js has testMode: true, or when the page is served from this
+  // machine (a loopback host name: scripts/serve-wasm.sh and the tests). On a deployed page with testMode false (the
+  // default) ?test=1 does nothing, and the console says so once: otherwise a crafted link could hand a visitor's game any
+  // command-line argument (args=), a room on another relay, files from the browser's storage and so on.
+  // fakehost=NAME (a test hook, so only read after ?test=1) makes the page believe it is served from NAME: it can only take
+  // the loopback permission away, to test this gate and the relay's, never give it.
+  var LOOPBACK_RE = /^(localhost|127(\.[0-9]{1,3}){3}|\[::1\]|::1)$/i;
+  var TEST_ASKED = params.get('test') === '1';
+  var LOOPBACK = LOOPBACK_RE.test(location.hostname) && !(TEST_ASKED && params.get('fakehost') && !LOOPBACK_RE.test(params.get('fakehost')));
+  var TEST = TEST_ASKED && (LOOPBACK || (window.DL_CONFIG && window.DL_CONFIG.testMode === true));
+  if (TEST_ASKED && !TEST) { console.warn('?test=1 is ignored: this page is not served from this machine and config.js does not set testMode: true.'); }
   var PERSIST = !(TEST && params.get('persist') === '0');
   var HOME_DIR = (TEST && params.get('home')) || '/persist';
   var WORK_DIR = '/work';
@@ -67,15 +79,14 @@
   // (a loopback host name) can take one from the address bar, with the knobs for a development relay; on any other host
   // they are ignored too. When config.js names one, the address bar cannot change the relay
   // or its WebTransport address and certificate (relay=, relay_wt=, relay_cert= are ignored, with a note in the console):
-  // any deployed page accepts ?test=1, and a crafted link must not send visitors to another relay. impair= and args=
-  // stay test hooks. Nothing in the address bar has any effect without ?test=1.
+  // a page with testMode: true (a test copy) or served from this machine acts on ?test=1, and a crafted link must not send
+  // visitors to another relay there either. impair= and args= stay test hooks. Nothing in the address bar has any effect
+  // without ?test=1, and ?test=1 has none on a deployed page with testMode: false.
   // The scheme is lower case only: vnet compares it case-sensitively. MAX_RELAY is the game's limit too (src/i_vnet.c).
   var MAX_RELAY = 159;
-  // relay=, relay_wt= and relay_cert= act only on a page served from this machine (a loopback host name): a deployed page whose
-  // config.js names no relay offers no network game, and a link must not give it one (it could send the visitor's game to
-  // another relay). fakehost=NAME (a test hook) can only take this away, to test it: it never makes a page loopback.
-  var LOOPBACK_RE = /^(localhost|127(\.[0-9]{1,3}){3}|\[::1\]|::1)$/i;
-  var LOOPBACK = LOOPBACK_RE.test(location.hostname) && !(params.get('test') === '1' && params.get('fakehost') && !LOOPBACK_RE.test(params.get('fakehost')));
+  // relay=, relay_wt= and relay_cert= act only on a page served from this machine (a loopback host name, LOOPBACK, above): a
+  // deployed page whose config.js names no relay offers no network game, and a link must not give it one (it could send the
+  // visitor's game to another relay), also with testMode: true.
   var RELAY_RE = /^wss?:\/\/(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9.-]+)(:[0-9]{1,5})?\/[\x21-\x7e]*$/;
   var NET = { relay: '', relayWt: '', relayCert: '', impair: '', error: '', note: '', locked: false };
   (function () {
@@ -87,7 +98,7 @@
       else if (!RELAY_RE.test(cfg)) { NET.note = 'config.js: relay is not a ws:// or wss:// URL in lower case (ws://HOST:PORT/vnet): no network game is offered.'; }
       else { NET.relay = cfg; }
     }
-    if (!(params.get('test') === '1')) { return; }
+    if (!TEST) { return; }
     // relayraw=1 (a test of the game's own checks): the values go to the game as they are
     var raw = params.get('relayraw') === '1';
     function knob(name, max, re, what) {
@@ -114,6 +125,8 @@
   var startBtn = document.getElementById('start');
   var reloadBtn = document.getElementById('reload');
   var helpEl = document.getElementById('help');
+  var stageEl = document.getElementById('stage');
+  var fullscreenBtn = document.getElementById('fullscreen');
   var dataInfoEl = document.getElementById('datainfo');
   var notesEl = document.getElementById('notes');
   var pickWrap = document.getElementById('pickwrap');
@@ -154,6 +167,8 @@
     progressEl.hidden = true;
     startBtn.hidden = true;
     helpEl.hidden = true;
+    fullscreenBtn.hidden = true;
+    if (document.fullscreenElement) { document.exitFullscreen().catch(function () {}); }
     dataUi(false);
     if (window.DlLobby) { DlLobby.ended(); }
     showStatus(message, isError);
@@ -599,6 +614,7 @@
     startBtn.hidden = true;
     overlay.hidden = true;
     helpEl.hidden = false;
+    fullscreenBtn.hidden = !stageEl.requestFullscreen;
     running = true;
     window.dlStarts++;
     setState('running');
@@ -634,6 +650,10 @@
     });
     var availW = document.documentElement.clientWidth - 32;
     var availH = window.innerHeight - helpH - 32;
+    if (document.fullscreenElement === stageEl) {            // the game alone on the screen: all of it
+      availW = window.innerWidth;
+      availH = window.innerHeight;
+    }
     var scale = Math.max(0.25, Math.min(availW / w, availH / shapeH));
     canvas.style.width = Math.floor(w * scale) + 'px';
     canvas.style.height = Math.floor(shapeH * scale) + 'px';
@@ -645,7 +665,7 @@
   // ---- Keys the browser would use -----------------------------------------------------------------------
 
   // While the game runs, the keys it uses must not scroll or navigate the page: arrows, Space, Tab, Backspace,
-  // page keys and F1 to F11 (F5 reloads and F11 is full screen in a browser, and both are game keys), also with Alt held
+  // page keys and F1 to F10 (F5 reloads in a browser and is a game key; F11 is the page's full screen, below), also with Alt held
   // (Alt+Left is "back"; Alt is the game's strafe key). F12 (developer tools) and Ctrl+R, Ctrl+L stay the browser's.
   // Ctrl is the game's fire key.
   // Not the keys that type text (Space, ' and /): preventing the default of their keydown stops the browser's
@@ -659,12 +679,37 @@
   ['keydown', 'keyup', 'keypress'].forEach(function (type) {
     window.addEventListener(type, function (e) {
       if (!running) { return; }
+      // F11 is the page's: the game alone on the screen, or back (not the browser's full screen, which keeps the
+      // page's text under the picture, and not the game's gamma, which its Options menu still sets).
+      if (e.code === 'F11') {
+        e.stopImmediatePropagation(); e.preventDefault();
+        if (type === 'keydown' && !e.repeat) { toggleFullscreen(); }
+        return;
+      }
       if (type !== 'keypress' && browserKey(e)) { e.stopImmediatePropagation(); return; }
       if (type === 'keydown' && GAME_KEYS.test(e.code)) { e.preventDefault(); }
       if (type === 'keypress' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); }
     }, true);
   });
   window.addEventListener('keydown', function (e) { if (e.code === 'Escape') { lastEscape = performance.now(); } }, true);
+
+  // ---- Full screen ------------------------------------------------------------------------------------
+
+  // The game alone on the screen: the stage (the picture and its overlay) in the browser's full screen, by the
+  // button under the picture or F11. Escape (the browser's) leaves it. The browser may drop the pointer lock on
+  // the way in or out; that is not an Escape for the game (see pointerlockchange), and the next click locks again.
+  var lastFullscreenChange = 0;
+  function toggleFullscreen() {
+    if (document.fullscreenElement) { document.exitFullscreen().catch(function () {}); return; }
+    if (!stageEl.requestFullscreen) { return; }
+    stageEl.requestFullscreen({ navigationUI: 'hide' }).then(function () { canvas.focus(); }, function (e) { console.warn('full screen refused:', describe(e)); });
+  }
+  fullscreenBtn.addEventListener('click', function () { toggleFullscreen(); canvas.focus(); });
+  document.addEventListener('fullscreenchange', function () {
+    lastFullscreenChange = performance.now();
+    fullscreenBtn.textContent = document.fullscreenElement ? 'Leave full screen (F11)' : 'Full screen (F11)';
+    fit();
+  });
 
   // ---- Escape and the mouse ---------------------------------------------------------------------------
 
@@ -712,6 +757,7 @@
     if (document.pointerLockElement) { gameReleasedLock = false; return; }
     if (gameReleasedLock) { gameReleasedLock = false; return; }
     if (!running || !document.hasFocus() || performance.now() - lastEscape < 300) { return; }
+    if (performance.now() - lastFullscreenChange < 500) { return; }   // full screen on or off, not an Escape
     var init = { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true };
     window.dispatchEvent(new KeyboardEvent('keydown', init));
     // Held long enough for the game's next pass over its input.
