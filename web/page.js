@@ -241,6 +241,7 @@
   window.dlNet = { kind: 0, text: '' };
   Module.dlNetStatus = function (kind, text) {
     window.dlNet = { kind: kind, text: text };
+    if (window.DlPwads && kind !== 1) { DlPwads.progress(0, 0, '', 0, 0); }      // no download is going on any more
     netBar.textContent = text;
     netBar.className = kind === 3 ? 'ended' : '';
     netBar.hidden = !(kind > 0 && text);

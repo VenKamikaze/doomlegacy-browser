@@ -139,7 +139,7 @@ async function openPage(w, name, o) {
   m.page.on('crash', () => { m.errors.push('the page crashed'); m.lines.push('pageerror: the page crashed'); });
   m.page.on('dialog', (d) => { m.errors.push('dialog: ' + d.message()); d.dismiss().catch(() => {}); });
   m.text = () => m.lines.join('\n');
-  m.out = async () => { try { return (await m.page.evaluate(() => window.dlOut)).join('\n'); } catch (err) { return ''; } };
+  m.out = async () => { try { return (await m.page.evaluate(() => window.dlOut.concat(window.dlErr))).join('\n'); } catch (err) { return ''; } };
   m.state = async () => { try { return await m.page.evaluate(() => window.dlState); } catch (err) { return 'gone'; } };
   m.alive = async () => (await m.state()) === 'running';
   m.dump = async () => {
@@ -391,7 +391,8 @@ SCENARIOS['page'] = { desc: 'AC1: add, order, remove, clear, reload; the game st
   await A.page.click('#pwadlist li[data-name="map-b.wad"] .down');
   check(JSON.stringify(await listNames(A)) === JSON.stringify(['map-a.wad', 'map-b.wad', 'res.wad']), 'order: map-a, map-b, res', JSON.stringify(await listNames(A)));
 
-  // the list survives a reload
+  // the list survives a reload (the page counts a change done when it is stored: settle)
+  await settle(A);
   await A.page.reload();
   await L.waitState(A.page, ['ready'], 60000);
   await settle(A);
@@ -776,6 +777,7 @@ SCENARIOS['room-refuse'] = { desc: 'AC2: the IWAD is never sent (a hostile joine
   const e8 = await endNote(J7, 60000);
   check(!!e8, 'when the host leaves during the download the page ends the join with a note', JSON.stringify(e8));
   check(!!e8 && /host (left|stopped|ended)|Server Timeout|stopped answering|sending/i.test(e8.say + e8.text), 'in plain words about the host', JSON.stringify(e8));
+  console.log('  (the page says: ' + JSON.stringify(e8) + ')');
   console.log('  (the note came ' + ((now() - t0) / 1000).toFixed(1) + ' s after the host was killed)');
   const dl = await J7.page.evaluate(() => document.getElementById('pwadget').hidden);
   check(dl === true, 'and the download display is gone');
