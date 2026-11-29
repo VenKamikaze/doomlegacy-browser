@@ -174,4 +174,14 @@ Each scenario compares every machine's `-testdump` where there is a game, as 04 
 
 ## Outcome
 
-Status: **not started**.
+Status: **in progress** (implementation and tests done; the regression run and the 04b merge are still to do). Progress is recorded so that a container restart loses little.
+
+### State and how to resume (29 Nov 2026)
+
+- Everything done is committed and pushed on `browser/05-host-and-join`. Engine: `connect CODE`, `host`, the room panel's data, page commands, failure texts, the menu entries. Page: `web/lobby.js`. Tests: `tests/web/lobby.js` (10 scenarios, `failures` 69 checks), `tests/web/lobby-sabotage.py` (9 failure proofs, all fail as they should), `tests/web/build-other-version.sh`. Docs: `playing-online.md`, `building.md` 14, `code-facts.md` 13, `bugs.md` L85 to L90.
+- **The regression** is `tests/regress-05.sh`: every test of `tests/`, one at a time; each result is one line of `doco/browser/05-regression.log`, committed and pushed after each test; a test that has a PASS line is skipped on the next run. After a restart: the set-up of `building.md` (setup.sh, setup-emsdk.sh --with-ports, fetch-test-data.sh, build-relay.sh, build-native.sh, build-wasm.sh), then `tests/regress-05.sh`.
+- **Still to do:** the regression (above); the 04b merge when the coordinator says `claudeai` has it (`git fetch origin claudeai && git merge origin/claudeai`; a trial merge showed two small conflicts: the README row, and `I_Web_PassEnd` in `src/sdl/i_web.c`, where both sides' first lines stay: `run_page_commands();` then 04b's hidden branch), then 04's and 04b's `netplay.js` scenarios once and `impaired` three times; a fresh clone with an empty `EM_CACHE`; this Outcome's numbers, the play-test steps, the README row; the report to the coordinator.
+
+### Proposed next chunk: PWADs and zips (the user, 29 Nov 2026)
+
+Not in 05 (05 refuses every game-file download in the browser, and the tests prove it). The user wants a server that can begin with PWADs, loaded from a page as several `.wad` files or one `.zip`, and offering them to clients for download when they connect. That changes brief 05's rule "never download an IWAD or PWAD from the host" for PWADs only; IWADs stay excluded and a joiner needs the host's IWAD file name. It needs the coordinator's word. A sketch: the page unpacks a zip (or takes several files) into `/work` and passes `-file` in a fixed order; the game's own file transfer (`Send_RequestFile`, `SV_SendFile`) serves them, so the browser branch in `Send_RequestFile` becomes "PWADs yes, IWAD no" with a size limit; the joiner stores them in `/work`; the name-and-md5 check on join stays. Open: whether the wasm build reads zip and pk3 (the native build has `HAVE_LIBZIP`, the wasm flags do not), the load order, and quotas.
