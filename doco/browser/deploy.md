@@ -576,6 +576,7 @@ The page's line under the picture (`window.dlNet`) and the game's own message bo
 | Message or symptom | Likely cause |
 |---|---|
 | the page says "Could not load doomlegacy.js. Is the page served with the build next to it?" | a file is missing from the site: run `check-site.sh` |
+| the game stops at start with "FullGraphics: setup drawmode failed" on a large screen (over 1600 x 1200 CSS pixels, every 1080p desktop) | a build from before `bugs.md` L84 was fixed: rebuild from a later `claudeai`; zooming the page to 125 % works around it |
 | "The game could not start: ..." or "The game crashed: LinkError: WebAssembly.instantiate(): ..." | `doomlegacy.js` and `doomlegacy.wasm` from different builds: a cached old wasm (check `Cache-Control: no-cache` with `curl`) or a copy still in progress; reload |
 | "The game data could not be downloaded: ... answered 404" (or 403, 500) | `doom1.wad` is not on the site, or `data.url` in `config.js` is wrong (`data-hosting.md`) |
 | "The game data could not be downloaded from ...: the server may be down or unreachable, or does not allow this page to read it" | a data server on another origin without CORS headers; or a certificate the browser does not trust |
