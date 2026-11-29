@@ -535,8 +535,11 @@ boolean  CL_waiting_on_fileneed( void )
             fileneed_t * fnp = & cl_fileneed[i];
             if( (fnp->status==FS_DOWNLOADING || fnp->status==FS_REQUESTED) && ! shown )
             {
+                char  shortname[MAX_WADPATH];
                 shown = 1;
-                I_Web_Pwad_Progress( done + 1, web_dl_count, fnp->filename, fnp->totalsize,
+                strcpy( shortname, fnp->filename );
+                nameonly( shortname );
+                I_Web_Pwad_Progress( done + 1, web_dl_count, shortname, fnp->totalsize,
                                      fnp->status==FS_DOWNLOADING ? fnp->bytes_recv : 0 );
             }
             else if( i > 0 && fnp->status == FS_FOUND )  done++;

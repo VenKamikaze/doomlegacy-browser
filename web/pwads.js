@@ -599,6 +599,7 @@
         try { FS.mkdir(dir + '/DOWNLOAD'); } catch (e) { /* there */ }
         FS.writeFile(dir + '/DOWNLOAD/' + name, bytes);
         r.used = Date.now();
+        if (window.dlPwadLog) { window.dlPwadFetched = (window.dlPwadFetched || []).concat([md5hex]); }    // (test pages only: dlPwadLog)
         return putIndex(r).then(function () { return true; });
       });
     }).catch(function (e) { console.warn('the file store failed:', e); return false; });
@@ -613,7 +614,7 @@
       return putFile({ md5: md5hex, name: name, size: size, used: Date.now(), listed: false }, new Uint8Array(bytes))
         .then(function () { return trim(); });
     }).catch(function (e) { console.warn('could not keep ' + name + ' for later:', e); });
-    window.dlPwadKept = (window.dlPwadKept || []).concat([md5hex]);
+    if (window.dlPwadLog) { window.dlPwadKept = (window.dlPwadKept || []).concat([md5hex]); }
     return p;
   }
 
