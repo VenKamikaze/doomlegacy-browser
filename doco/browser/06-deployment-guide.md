@@ -238,4 +238,47 @@ Put them in the Outcome and the guide:
 
 ## Outcome
 
-Status: **not started**.
+Status: **done by the implementer, 29 Nov 2026 (review pending). AC6 is not done: 05 is not merged.** Branch `browser/06-deployment-guide`; `origin/claudeai` was merged twice (the gnu17 build fix, L83, and the large-screen fix, L84), without conflicts except `bugs.md` (both sides appended rows; both kept).
+
+**What landed**
+- `doco/browser/deploy.md` (placeholders only), linked from the README, `building.md` (new section 14) and `data-hosting.md`; `data-hosting.md` corrected (a `*.wad` cache rule also caught `legacy.wad`: the guide and the example now name `doom1.wad`; the relay paragraph no longer says "until brief 05").
+- `config.js` `testMode` (default `false`) and the gate in `web/page.js` (one block: `TEST = TEST_ASKED && (LOOPBACK || testMode === true)`); `code-facts.md` section 13.
+- The game prints `vnet: bytes: sent B, received R` when it leaves a room (one `printf` in `src/i_vnet.c`).
+- `tests/deploy/`: `check-site.sh` (operator script), `check-deploy.sh` and `run-block.py` (the guide followed in the container; adapted from jfSW's), `measure-relay.sh`.
+- `tests/web/netplay.js`: scenarios `testmode`, `site`, `site-page` (the last two only with `NETPLAY_SITE`), `NETPLAY_IWAD`, `NETPLAY_KEEP_DUMPS`; the `knobs` fakehost case is served with a `testMode: true` config (otherwise the new gate would switch off the hooks that case checks; its checks are unchanged).
+- Bugs: L90 (a room of 15 or more does not get going), L91 (one-record difference with shareware data and a browser guest).
+
+**AC1.** Done (see above).
+
+**AC2.** `testmode`: 14 checks pass (10 s); with `NETPLAY_SABOTAGE=nogate` (page.js served with the gate removed) it fails 3 checks (hooks present, `-warp 1 3` reached `callMain`, no "ignored" line). Full `netplay.js` once: 489 passed, 10 failed, all in `frozen-long` (2), `join-drop` (1) and `join-late-ready` (7). During that run another session was running `demo-hash.sh` on this machine (load average 16). The three scenarios rerun on a quiet machine: 39 passed, 0 failed. Other browser tests: `smoke` 36/0 (its first run in the chain exited 2 under the same load; rerun 36/0), `demo-page` 11/0, `persist` 12/0, `exits` 18/0, `data` 159/0, `iwad-table` 40/0. A full `netplay.js` run on a quiet machine was not repeated.
+
+**AC3.** Ubuntu 24.04, Apache 2.4.58 (`apache2`), the guide's blocks taken as written by `check-deploy.sh` (self-signed certificate for `game.example.org`, `/etc/hosts`, relay as its own user through `setpriv`; no systemd). Default run PASS and `--ws` run PASS. Every `curl` check gave the guide's answer:
+```
+doomlegacy.wasm: HTTP/1.1 200 OK | Cache-Control: no-cache | Content-Type: application/wasm | Content-Encoding: gzip
+doom1.wad: 200 | ETag | Cache-Control: public, max-age=86400 | application/octet-stream | gzip
+curl -s --compressed .../doom1.wad | sha256sum -> 1d7d43be...c771
+config.js: testMode: false, relay: 'wss://game.example.org/vnet'
+/vnet upgrade: HTTP/1.1 101 Switching Protocols (403 foreign Origin; 503 relay stopped; 400 without upgrade=websocket)
+127.0.0.1:8080/healthz -> ok ; 127.0.0.1:8081/stats -> {"rooms":0,...}
+```
+Also: 304 on revalidating the wasm, redirect on port 80, ACME path, no listing, no COOP/COEP; sizes 2,866,610 bytes wasm (1,070,694 gzip), `doom1.wad` 4,196,020 (1,773,647 gzip). Games through a test-mode copy of the site (Freedoom 1; two Chromium pages and a native player over UDP 7777, 30 s each): **3 of 3 identical dumps over WebTransport** (relay-wt, records 1069/1072/1076) and **3 of 3 over the WebSocket through Apache's `wss://`** (relay-ws), relay `/stats`: 0 rate limited, 0 dropped. WebTransport works in the container with `--webtransport-developer-mode` and the certificate's key hash given to Chromium; a real certificate needs neither. `site-page` (the deployed page): IWAD downloaded and checked through Apache, `?test=1&args=-warp 1 3` ignored (game gets only the page's own arguments), console line once.
+**Caveat (L91):** the same games with the shareware `DOOM1.WAD` (the site's own data) are not identical: with a browser guest one tic's record (33 to 38) differs, all others agree (`bb` through Apache 3/3 differ, `bn` 3/3 identical). The per-tic comparison therefore uses Freedoom; everything else uses the site's `doom1.wad`.
+
+**AC4.** `check-site.sh`: 36 checks pass on the guide's site, and it fails on each broken one (output of `tests/deploy/check-site.sh` after changing Apache's configuration or the file, then restoring it):
+```
+AddType text/plain .wasm:   FAIL doomlegacy.wasm: Content-Type is "text/plain", not application/wasm ...
+                            FAIL doomlegacy.wasm: Content-Encoding is "", not gzip ...   (FAILED: 2)
+no upgrade=websocket:       FAIL the WebSocket upgrade: 400 Bad Request: ProxyPass /vnet has no upgrade=websocket (FAILED: 1)
+testMode: true in config.js: FAIL config.js has testMode: true: a link with ?test=1 hands a visitor's game any command-line arguments (FAILED: 1)
+```
+(A first version of the script had a pipefail race and a comment-stripping bug that dropped `wss://` URLs; both found by these runs and fixed.)
+
+**AC5.** Measured with `tests/deploy/measure-relay.sh N` (native players, Freedoom 1 E1M1, host counters, relay defaults except `-max-members`): host datagrams a second 35 (2 players), 105 (4), 247 (8), 387 (12), 462 (14), that is 35 per other player; host bytes a second 1.2 k, 5.3 k, 22.8 k, 47.8 k, 68.7 k; a guest 35 and 770 whatever the size. Defaults (600 pps, 600 kB/s, 8 members) are enough for 8 players (41 % of pps, 4 % of bps); beyond 8 raise `-max-members` and `-client-pps 1000`; 14 is the most that works: 15 and 16 stall in the game (L90; with defaults 12,227 datagrams rate limited in the stall). Join burst: file fragments are paced at one a tic by the game (`net_bandwidth`), so +35 datagrams/s; with an 8-player room and a late joiner the relay's frames in were median 490/s, peak 550/s (0.1 s windows), `rate_limited` 0. Room full: "cannot join room CODE on relay ...: room is full", 0.9 s, room undisturbed. Timeouts (relay 15 s session, game 15 s node, 20 s join wait, 5 s keepalive, game poll gap at most 2 s) fit together; the guide says leave them.
+
+**AC6.** Not done: 05 is not merged. The guide's play step uses a test-mode copy and `args=`; it must be changed to `?host` and the invite link, and the "Desktop players" section to the menu entries.
+
+**AC7.** Native build: 11 warnings after the merge with the gnu17 fix; `tests/demo-hash.sh` 11 passed, 0 failed (304 s); a fresh clone of the pushed branch with an empty `EM_CACHE` (`setup-emsdk.sh --with-ports`, then `build-wasm.sh`): builds in 36 s.
+
+**Decisions.** `<Files "doom1.wad">` instead of a `*.wad` rule; the per-tic comparison on Freedoom because of L91 (not loosened: the shareware runs are reported as failures of that comparison); `measure-relay.sh` is run with `-testnodisplay`; 16 players are reported as not working rather than measured; the page gate reuses the loopback rule with `fakehost` so that the existing tests keep their meaning; Caddy and nginx are only pointed to.
+
+**Not tested.** Arch, certbot, systemd itself, aarch64 (cross-built only), Firefox, a real network; rooms over 14; 15 and 16 over plain UDP; the cause of L91.
