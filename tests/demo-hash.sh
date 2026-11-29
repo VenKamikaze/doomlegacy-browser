@@ -8,6 +8,8 @@
 #   tests/demo-hash.sh --only fd1demo2      # demos whose name matches (grep -E)
 #   tests/demo-hash.sh --fast-math          # also: the native -ffast-math build, as information
 #   tests/demo-hash.sh --jobs 3             # demos run at once (default 3)
+#   tests/demo-hash.sh --music              # the native build plays with music on (the OPL player, SDL's dummy
+#                                           # audio device) and without -nosound: music must not touch the simulation (brief M1)
 #   tests/demo-hash.sh --native-bin FILE --wasm-dir DIR
 #
 # Needs scripts/build-native.sh, scripts/build-wasm.sh, scripts/fetch-test-data.sh.
@@ -26,11 +28,13 @@ wasmdir="$root/build/wasm/bin"
 only="."
 jobs=3
 fast=0
+audio_args="-nosound -nomusic"
 while [ $# -gt 0 ]; do
     case "$1" in
         --only) only="${2:?}"; shift 2 ;;
         --jobs) jobs="${2:?}"; shift 2 ;;
         --fast-math) fast=1; shift ;;
+        --music) audio_args=""; shift ;;
         --native-bin) native="${2:?}"; shift 2 ;;
         --wasm-dir) wasmdir="${2:?}"; shift 2 ;;
         -h|--help) sed -n '2,/^set -uo/p' "${BASH_SOURCE[0]}" | sed '$d;s/^# \{0,1\}//'; exit 0 ;;
@@ -63,7 +67,7 @@ run_native() {
     local bin="$1" dir="$2" iwad="$3" demo="$4"; shift 4
     mkdir -p "$dir"; cp "$demo" "$dir/"
     ( cd "$dir" && SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout 240 "$bin" -home "$dir" \
-        -iwad "$iwad" -nosound -nomusic -noendtext \
+        -iwad "$iwad" $audio_args -noendtext \
         -timedemo "$(basename "$demo")" -testdump o.bin "$@" > out.txt 2>&1; echo $? > exit )
 }
 

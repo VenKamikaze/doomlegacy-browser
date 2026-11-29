@@ -10,6 +10,9 @@
 #   tests/music-render.sh --update        # write the hashes the native build gives into tests/music-expected.txt
 #   tests/music-render.sh --bin FILE      # test another native binary
 #   tests/music-render.sh --keep DIR      # keep the files in DIR
+#   MUSIC_RENDER_SABOTAGE=flip|short|silent tests/music-render.sh   # failure proofs of the test's own checks: one byte of every
+#       wasm file changed (the comparison must FAIL), every native file cut short (the length must FAIL), every native file
+#       made silence (the "it is music" check, and the hash, must FAIL)
 #
 # A case is: the IWAD, the music lump, the length in seconds, the rate in Hz and the music volume
 # (0 to 31) the game's own menu sets. For each case the test checks
@@ -75,6 +78,10 @@ for c in "${cases[@]}"; do
     line="$(cd "$home" && SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy "$bin" -iwad "$iwad" -home "$home" \
         -nosound -noendtext -testmusic "$lump" "$secs" "$work/$f.native.raw" "$rate" "$vol" 2>&1 | grep '^TEST: music ')"
     want=$((secs * rate * 4))
+    case "${MUSIC_RENDER_SABOTAGE:-}" in
+        short) head -c $((want / 2)) "$work/$f.native.raw" > "$work/$f.cut" && mv "$work/$f.cut" "$work/$f.native.raw" ;;
+        silent) head -c "$want" /dev/zero > "$work/$f.native.raw"; line="TEST: music nonzero=0 peak=0" ;;
+    esac
     got="$(stat -c %s "$work/$f.native.raw" 2>/dev/null || echo 0)"
     if [ "$got" = "$want" ]; then ok "$id: the file is $want bytes"; else bad "$id: the file is $got bytes, want $want ($line)"; continue; fi
     nonzero="$(sed -n 's/.* nonzero=\([0-9]*\) .*/\1/p' <<<"$line")"
@@ -97,6 +104,7 @@ for c in "${cases[@]}"; do
     if [ "$wasm" = 1 ]; then
         node "$root/tests/tools/run-wasm.js" --iwad "$iwad" --get "w.raw=$work/$f.wasm.raw" --timeout 120 \
             -- -testmusic "$lump" "$secs" w.raw "$rate" "$vol" > "$work/$f.wasm.log" 2>&1
+        if [ "${MUSIC_RENDER_SABOTAGE:-}" = flip ]; then printf '\377' | dd of="$work/$f.wasm.raw" bs=1 seek=1000 conv=notrunc 2>/dev/null; fi
         if cmp -s "$work/$f.native.raw" "$work/$f.wasm.raw"; then
             ok "$id: wasm and native files are identical"
         else
