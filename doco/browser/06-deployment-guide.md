@@ -238,7 +238,7 @@ Put them in the Outcome and the guide:
 
 ## Outcome
 
-Status: **done by the implementer, 29 Nov 2026 (review pending). AC6 is not done: 05 is not merged.** Branch `browser/06-deployment-guide`; `origin/claudeai` was merged twice (the gnu17 build fix, L83, and the large-screen fix, L84), without conflicts except `bugs.md` (both sides appended rows; both kept).
+Status: **done, 29 Nov 2026, except AC6** (merged into `claudeai` after an independent review and one fix round; the coordinator's verification is at the end). **AC6 follows 05:** once 05 is merged, the guide's play step moves to `?host` and the invite link and `check-deploy.sh` is run again. The implementer's report follows. Branch `browser/06-deployment-guide`; `origin/claudeai` was merged twice (the gnu17 build fix, L83, and the large-screen fix, L84), without conflicts except `bugs.md` (both sides appended rows; both kept).
 
 **What landed**
 - `doco/browser/deploy.md` (placeholders only), linked from the README, `building.md` (new section 14) and `data-hosting.md`; `data-hosting.md` corrected (a `*.wad` cache rule also caught `legacy.wad`: the guide and the example now name `doom1.wad`; the relay paragraph no longer says "until brief 05").
@@ -282,3 +282,19 @@ testMode: true in config.js: FAIL config.js has testMode: true: a link with ?tes
 **Decisions.** `<Files "doom1.wad">` instead of a `*.wad` rule; the per-tic comparison on Freedoom because of L91 (not loosened: the shareware runs are reported as failures of that comparison); `measure-relay.sh` is run with `-testnodisplay`; 16 players are reported as not working rather than measured; the page gate reuses the loopback rule with `fakehost` so that the existing tests keep their meaning; Caddy and nginx are only pointed to.
 
 **Not tested.** Arch, certbot, systemd itself, aarch64 (cross-built only), Firefox, a real network; rooms over 14; 15 and 16 over plain UDP; the cause of L91.
+
+### Review and coordinator verification
+
+| Step | Result |
+|---|---|
+| Independent review at `d4c745e` | accept, with three small fixes: `check-site.sh` passed a `config.js` that turned test mode on in a later statement; certbot ran before Apache served port 80; the limits text said more than the table (the default `-client-pps` is enough up to 14 players). Checked and right: the gate against 16 crafted page loads through a real host name, Arch's paths and modules, `upgrade=websocket`, the systemd unit's capability and the certificate permissions, the relay flags, the cache headers, no real names in the guide. The review also diagnosed L91 (below) |
+| Fix round 1 (`071c250`) | `check-site.sh` evaluates `config.js` with node (two new negative cases fail as they should); the guide starts Apache on 80, runs certbot, then adds the 443 vhost; the limits text matches the table; the nits |
+| Coordinator, at `64fa223` (06 with `claudeai`'s play-test fixes merged in), clean rebuild | relay, native (11 warnings), wasm |
+| `tests/deploy/check-deploy.sh` (as root: Apache 2.4.58, self-signed certificate, the relay by hand; the guide's blocks; 3 games over WebTransport and 3 over `wss://` through Apache with a native player) | PASS (128 s) |
+| `netplay.js` | `testmode` 14/0, `knobs` 50/0, `ws` 13/0, `hot-join-browser` 18/0, `errors` 123/0, `hidden-joiner` 13/0 |
+| Browser tests | `smoke` 36/0, `exits` 18/0, `persist` 12/0, `data` 159/0, `iwad-table` 40/0, `demo-page` 11/0, `screen-size` 24/0, `sound-rate` 9/0 |
+| Other | `defaults.sh` PASS, `test-relay.sh` PASS, `demo-hash.sh` 11/11 |
+| Fresh clone, empty `EM_CACHE` | wasm 47 s (`VNET=yes`), native 16 s |
+
+**L91** (the review's diagnosis): a race when a player is added. The host has made tics past the tic that adds the player (after a stall), stores the joiner's early ticcmd in one of them (`d_clisrv.c` stores client ticcmds without checking that the player is in the game) and runs it; the tics it sends leave that player out (`cmd_player_mask`), so every other machine runs it with an empty ticcmd. With `DOOM1.WAD` the start faces 90 degrees, so one tic's angle differs and heals (absolute angles); a joiner moving or firing at that instant would differ for good. It goes to fix brief F5.
+

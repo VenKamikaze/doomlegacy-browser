@@ -9,7 +9,7 @@ You work **one chunk at a time**. For each chunk you write a brief, have it impl
 
 ## 0. Where things stand (hand-off: update this after every merge)
 
-**29 Nov 2026.** The set-up, F1, **brief 00**, **brief 01**, **F2**, **F3**, **brief 02**, **brief 03**, **F4**, **brief 04** and **brief 04b** are done and merged into `claudeai` (each by a `--no-ff` merge of its `browser/NN-*` or `browser/Fn-*` branch; the play-tests of 02, 03, 04 and 04b by the user are pending). **05** is in progress in a second cloud session (the user asked on 28 Nov 2026 for it to run in parallel with 04b, to be deployable and playable soon); and **06** (deployment, `06-deployment-guide.md`) in this session at the same time (started 29 Nov 2026, so that the game is deployable soon).
+**29 Nov 2026.** The set-up, F1, **brief 00**, **brief 01**, **F2**, **F3**, **brief 02**, **brief 03**, **F4**, **brief 04**, **brief 04b** and **brief 06** (all but its AC6) are done and merged into `claudeai` (each by a `--no-ff` merge of its `browser/NN-*` or `browser/Fn-*` branch; the user is play-testing the network game; fixes from it so far: L84, L110, L111, L112). **05** is in its fix round in a second cloud session. Queued, the user's word (29 Nov 2026): F5 (L91, the join race) after 05; M1 (music) in the second session once 05 is merged; then 07 (PWADs: the host loads them in the page, joiners are offered them; never an IWAD).
 
 - The repository is tidied into upstream's SVN trunk layout (r1749). `main` keeps the pristine extract of the release archives (`b1daf91`).
 - vnet is at `ext/vnet` (`v0.5.0`, `8572c74`). Its datagrams are unordered (`ext/vnet/README.md:17`).
@@ -45,7 +45,7 @@ You work **one chunk at a time**. For each chunk you write a brief, have it impl
   - test data is Freedoom and `DOOM1.WAD`;
   - the git model is `claudeai`, `browser/NN-*` and `fix/*`.
 - **Not checked yet:** whether upstream SVN has fixed L1, L13, L15, L21 or L22, and whether its maintainer accepts patches. SourceForge can't be read from the cloud container; the user can check (F1's Outcome has the command).
-- **Next:** 05 (`05-host-and-join.md`, in a second cloud session, branch `browser/05-host-and-join`; it merges `claudeai` with 04b into its branch before its report), then 06. 04b is done (29 Nov 2026). 04 is done (28 Nov 2026). F4 is done (28 Nov 2026). Briefs 02 and 03 are done (27 and 28 Nov 2026); their play-test steps are in their Outcomes. 03's default data is the shareware `DOOM1.WAD` (D14).
+- **Next:** 05's fix round and merge, then 06's AC6, F5, M1 and 07 (above). 06 is done but for AC6 (29 Nov 2026). 04b is done (29 Nov 2026). 04 is done (28 Nov 2026). F4 is done (28 Nov 2026). Briefs 02 and 03 are done (27 and 28 Nov 2026); their play-test steps are in their Outcomes. 03's default data is the shareware `DOOM1.WAD` (D14).
 
 ## 1. Read first, in this order
 
