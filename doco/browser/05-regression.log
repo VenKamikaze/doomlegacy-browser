@@ -7,3 +7,4 @@ PASS	71	node tests/web/persist.js	exit 0: persist: 12 passed, 0 failed
 PASS	13	node tests/web/exits.js	exit 0: exits: 18 passed, 0 failed
 PASS	38	node tests/web/data.js	exit 0: data: 159 passed, 0 failed
 PASS	0	node tests/web/iwad-table.js	exit 0: iwad-table: 40 passed, 0 failed
+PASS	57	tests/net/test-hot-join.sh	exit 0: hot-join: PASS
