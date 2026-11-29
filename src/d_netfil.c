@@ -77,6 +77,8 @@
 
 
 #include <stdio.h>
+#include <stdarg.h>
+#include <ctype.h>
 #include <fcntl.h>
 
 #ifdef __OS2__
@@ -131,6 +133,9 @@
 #include "d_main.h"
   // DOOMWADDIR
 #include "md5.h"
+#ifdef __EMSCRIPTEN__
+#include "i_web.h"
+#endif
 
 // sender structure
 typedef struct filetx_s {
@@ -189,6 +194,207 @@ void update_download_done( void )
     netfile_download = 0;
 }
 
+
+
+#ifdef __EMSCRIPTEN__
+// ---- The browser's side of the file transfer (brief 07) ----------------------------------------------------------------
+// A browser takes PWADs from the host, and only those: never the IWAD (slot 0), never legacy.wad (part of the build), nothing
+// that is not a .wad.  The page keeps the files by MD5: a file it has is put in place without a download (I_Web_Pwad_Fetch).
+// Everything a joiner is told is checked here before it is loaded: the size, the file's MD5 and its PWAD header.
+#define WEB_PWAD_LIMIT  (64u * 1024u * 1024u)   // what the page takes from a host in all (web/pwads.js: LIMIT_BYTES)
+#define WEB_STALL_TICS  (30 * TICRATE)          // no fragment for this long: the host has stopped sending
+
+static boolean web_dl_failed = false;   // a download the joiner gave up on; net_end_notice says why
+static tic_t   web_last_frag = 0;       // the tic of the last fragment (or of the request)
+static int     web_dl_count = 0;        // files this join downloads or takes from the page's store
+
+static void web_md5hex( const byte * md5, char * out )   // out: 33 bytes
+{
+    int i;
+    for( i=0; i<16; i++ )  sprintf( &out[2*i], "%02x", md5[i] );
+}
+
+static void web_fail( const char * fmt, ... )
+{
+    va_list ap;
+    va_start( ap, fmt );
+    vsnprintf( net_end_notice, sizeof(net_end_notice), fmt, ap );
+    va_end( ap );
+    GenPrintf( EMSG_warn, "%s\n", net_end_notice );
+    web_dl_failed = true;
+}
+
+static boolean web_is_legacy_wad( const char * name )  { return strcasecmp( name, "legacy.wad" ) == 0; }
+
+// A file name the page can keep and the game can open: letters, digits and . _ - + ( ) and spaces, ending in .wad.
+static boolean web_name_ok( const char * name )
+{
+    const char * p;
+    size_t n = strlen( name );
+    if( n < 5 || n > 60 )  return false;
+    if( strcasecmp( name + n - 4, ".wad" ) != 0 )  return false;
+    if( name[0] == '.' || name[0] == ' ' )  return false;
+    for( p = name; *p; p++ )
+    {
+        if( ! ( isalnum( (unsigned char)*p ) || strchr( "._-+() ", *p ) ) )  return false;
+    }
+    return true;
+}
+
+static void web_mb( uint32_t n, char * out, size_t len )  { snprintf( out, len, "%.1f MB", (double)n / 1048576.0 ); }
+
+// The files the host lists, for the room panel: PWADs only ("name TAB size TAB md5hex" a line).
+static void web_room_files( void )
+{
+    char text[FILENEED_BUFF_LEN + 256];
+    int  i, n = 0;
+    text[0] = '\0';
+    for( i=1; i<cl_num_fileneed; i++ )
+    {
+        char hex[33];
+        if( web_is_legacy_wad( cl_fileneed[i].filename ) )  continue;
+        if( n > (int)sizeof(text) - 200 )  break;
+        web_md5hex( cl_fileneed[i].md5sum, hex );
+        n += snprintf( text + n, sizeof(text) - n, "%s%s\t%u\t%s", n ? "\n" : "", cl_fileneed[i].filename,
+                       (unsigned) cl_fileneed[i].totalsize, hex );
+    }
+    I_Web_Room_Files( text );
+}
+
+// The files this game has loaded must be the host's first ones, in its order: a joiner with other PWADs, or the same ones in
+// another order, would see another game (lumps are found from the last file back).  false: it cannot join; the notice says why.
+static boolean web_check_loaded( void )
+{
+    int j;
+    char name[MAX_WADPATH];
+    for( j=1; j<numwadfiles && wadfiles[j]; j++ )
+    {
+        strcpy( name, wadfiles[j]->filename );
+        nameonly( name );
+        if( j >= cl_num_fileneed )
+        {
+            snprintf( net_end_notice, sizeof(net_end_notice),
+                      "Different game data: you have %.50s loaded and the host does not. Leave this game and join from a page with no extra PWADs.", name );
+            return false;
+        }
+        if( strcasecmp( name, cl_fileneed[j].filename ) != 0 )
+        {
+            snprintf( net_end_notice, sizeof(net_end_notice),
+                      "Different game data: you have %.40s loaded where the host has %.40s. PWADs must be the same, in the same order.",
+                      name, cl_fileneed[j].filename );
+            return false;
+        }
+        if( memcmp( wadfiles[j]->md5sum, cl_fileneed[j].md5sum, 16 ) != 0 )
+        {
+            if( web_is_legacy_wad( name ) )
+                snprintf( net_end_notice, sizeof(net_end_notice),
+                          "Different game version: the host's legacy.wad is not this page's. Both players need the same version of the game." );
+            else
+                snprintf( net_end_notice, sizeof(net_end_notice),
+                          "Different game data: you have another version of %.50s loaded than the host's.", name );
+            return false;
+        }
+    }
+    return true;
+}
+
+// Before the request: what the host's missing files come to, whether each is one this page takes, and which the page's store
+// already has.  true: carry on (CL_Web_All_Here says whether anything is left to download); false: the notice says why not.
+static boolean web_plan_download( void )
+{
+    int i;
+    uint32_t total = 0;
+    char a[24], b[24];
+
+    web_dl_count = 0;
+    for( i=1; i<cl_num_fileneed; i++ )
+    {
+        fileneed_t * fnp = & cl_fileneed[i];
+        if( fnp->status != FS_NOTFOUND && fnp->status != FS_MD5SUMBAD )  continue;
+        if( web_is_legacy_wad( fnp->filename ) )
+        {
+            web_fail( "Different game version: the host's legacy.wad is not this page's. Both players need the same version of the game." );
+            return false;
+        }
+        if( ! web_name_ok( fnp->filename ) )
+        {
+            web_fail( "The host's file \"%.50s\" is not one this page takes: only .wad files (PWADs) with plain names are sent.", fnp->filename );
+            return false;
+        }
+        if( fnp->totalsize > WEB_PWAD_LIMIT )
+        {
+            web_mb( fnp->totalsize, a, sizeof(a) );  web_mb( WEB_PWAD_LIMIT, b, sizeof(b) );
+            web_fail( "The host's file %.50s is %s, more than this page takes (%s in all).", fnp->filename, a, b );
+            return false;
+        }
+        total += fnp->totalsize;
+        web_dl_count++;
+    }
+    if( total > WEB_PWAD_LIMIT )
+    {
+        web_mb( total, a, sizeof(a) );  web_mb( WEB_PWAD_LIMIT, b, sizeof(b) );
+        web_fail( "The host's PWADs that you do not have come to %s, more than this page takes (%s in all).", a, b );
+        return false;
+    }
+    // what the page's store has: found by MD5, put in DOWNLOAD/
+    I_mkdir( downloaddir, 0755 );
+    for( i=1; i<cl_num_fileneed; i++ )
+    {
+        fileneed_t * fnp = & cl_fileneed[i];
+        char hex[33], path[MAX_WADPATH];
+        if( fnp->status != FS_NOTFOUND && fnp->status != FS_MD5SUMBAD )  continue;
+        web_md5hex( fnp->md5sum, hex );
+        if( I_Web_Pwad_Fetch( fnp->filename, hex, fnp->totalsize ) )
+        {
+            cat_filename( path, downloaddir, fnp->filename );
+            strcpy( fnp->filename, path );
+            fnp->status = FS_FOUND;
+            web_dl_count--;
+            GenPrintf( EMSG_info, "File %s: from the page's store\n", path );
+        }
+    }
+    web_last_frag = I_GetTime();
+    return true;
+}
+
+// Every file the host listed is here (found, in the store, or already loaded)?
+static boolean web_all_here( void )
+{
+    int i;
+    for( i=1; i<cl_num_fileneed; i++ )
+        if( cl_fileneed[i].status != FS_FOUND && cl_fileneed[i].status != FS_OPEN )  return false;
+    return true;
+}
+
+// Before a file is loaded: it is the file the host listed (its MD5), and a PWAD.
+static boolean web_verify_files( void )
+{
+    int i;
+    for( i=1; i<cl_num_fileneed; i++ )
+    {
+        fileneed_t * fnp = & cl_fileneed[i];
+        FILE * f;
+        byte head[4] = { 0, 0, 0, 0 };
+        char name[MAX_WADPATH];
+        if( fnp->status != FS_FOUND )  continue;
+        strcpy( name, fnp->filename );
+        nameonly( name );
+        if( checkfile_md5( fnp->filename, fnp->md5sum ) != FS_FOUND )
+        {
+            web_fail( "The file %.50s from the host did not arrive intact (its checksum is not the host's). Join again to try once more.", name );
+            return false;
+        }
+        f = fopen( fnp->filename, "rb" );
+        if( f ) { if( fread( head, 1, 4, f ) != 4 ) memset( head, 0, 4 );  fclose( f ); }
+        if( memcmp( head, "PWAD", 4 ) != 0 )
+        {
+            web_fail( "The file %.50s from the host is not a PWAD (it does not start with PWAD): it is not loaded.", name );
+            return false;
+        }
+    }
+    return true;
+}
+#endif
 
 // By server.
 // Fill the serverinfo packet with wad files loaded by the game on the server.
@@ -261,6 +467,9 @@ void CL_Got_Fileneed(int num_fileneed_parm, byte *fileneed_str)
         // char array, is endian safe
         READMEM(p,fnp->md5sum,16);
     }
+#ifdef __EMSCRIPTEN__
+    web_room_files();   // the room panel lists the host's PWADs
+#endif
     return;
 
 bad_packet:
@@ -317,6 +526,29 @@ boolean  CL_waiting_on_fileneed( void )
       }
     }
 
+#ifdef __EMSCRIPTEN__
+    {
+        // The page shows the download: the file in progress, among those this join takes
+        int done = 0, shown = 0;
+        for(i=0; i<cl_num_fileneed; i++)
+        {
+            fileneed_t * fnp = & cl_fileneed[i];
+            if( (fnp->status==FS_DOWNLOADING || fnp->status==FS_REQUESTED) && ! shown )
+            {
+                shown = 1;
+                I_Web_Pwad_Progress( done + 1, web_dl_count, fnp->filename, fnp->totalsize,
+                                     fnp->status==FS_DOWNLOADING ? fnp->bytes_recv : 0 );
+            }
+            else if( i > 0 && fnp->status == FS_FOUND )  done++;
+        }
+        if( waiting && (I_GetTime() - web_last_frag) > WEB_STALL_TICS )
+        {
+            web_fail( "The host has stopped sending its files (nothing came for %d seconds). Try joining again.", WEB_STALL_TICS / TICRATE );
+            waiting = false;
+        }
+        if( ! waiting )  I_Web_Pwad_Progress( 0, 0, "", 0, 0 );
+    }
+#endif
     if( verbose>1 && ! waiting )
     {
         // Print final Stat
@@ -352,6 +584,12 @@ void CL_Cancel_download_savegame( void )
 }
 
 
+#ifdef __EMSCRIPTEN__
+boolean  CL_Web_Plan_Download( void )  { return web_plan_download(); }
+boolean  CL_Web_All_Here( void )  { return web_all_here(); }
+boolean  CL_Web_Download_Failed( void )  { boolean f = web_dl_failed;  web_dl_failed = false;  return f; }
+#endif
+
 // By Client.
 // Send to the server the names of requested files.
 // Files who status is FS_NOTFOUND in the fileneed table are sent.
@@ -366,9 +604,6 @@ reqfile_e  Send_RequestFile(void)
 
     if( M_CheckParm("-nodownload")
       || (cv_download_files.EV == 0)    // download not allowed
-#ifdef __EMSCRIPTEN__
-      || 1   // a browser never takes game files from another player (brief 05)
-#endif
       )
     {
         int j;
@@ -421,11 +656,10 @@ reqfile_e  Send_RequestFile(void)
 #ifdef __EMSCRIPTEN__
         I_SoftError("To play with this server you should have these files:\n"
                     "%s\n"
-                    "A browser never downloads game files from another player.\n",
+                    "Downloads are turned off here (download_files 0).\n",
                      s );
         snprintf( net_end_notice, sizeof(net_end_notice),
-                  "Different game data: the host has game files this browser does not have, or other versions of them. "
-                  "Game files are never sent between players: both need the same ones." );
+                  "Different game data: the host has PWADs this browser does not have, and downloads are turned off (download_files 0)." );
 #else
         I_SoftError("To play with this server you should have these files:\n"
                     "%s\n"
@@ -548,6 +782,13 @@ checkfiles_e  CL_CheckFiles(void)
         return CFR_iwad_error;
     }
     cl_fileneed[0].status=FS_OPEN;
+#ifdef __EMSCRIPTEN__
+    if( ! web_check_loaded() )
+    {
+        GenPrintf( EMSG_warn, "%s\n", net_end_notice );
+        return CFR_iwad_error;
+    }
+#endif
 
     ret = CFR_all_found;
 #ifdef DL_TEST_ASK_FOR_IWAD
@@ -598,6 +839,9 @@ boolean  CL_Load_ServerFiles(void)
     int i;
     fileneed_t * fnp;
 
+#ifdef __EMSCRIPTEN__
+    if( ! web_verify_files() )  return false;
+#endif
     // File 0 is the game IWAD.
     for (i=1; i<cl_num_fileneed; i++)
     {
@@ -612,6 +856,15 @@ boolean  CL_Load_ServerFiles(void)
         {
             P_AddWadFile(fnp->filename,NULL);
             fnp->status = FS_OPEN;
+#ifdef __EMSCRIPTEN__
+            {
+                // the page keeps a copy by its MD5 (a join again, or a reload, finds it)
+                char hex[33], name[MAX_WADPATH];
+                web_md5hex( fnp->md5sum, hex );
+                strcpy( name, fnp->filename );  nameonly( name );
+                I_Web_Pwad_Got( fnp->filename, name, hex, fnp->totalsize );
+            }
+#endif
         }
         else
         if( fnp->status == FS_MD5SUMBAD) 
@@ -695,6 +948,38 @@ static boolean SV_SendFile(byte to_node, char *filename, char fileid)
                 free(p);
                 SV_Send_Refuse( to_node, text );
                 return true;
+            }
+            // Only PWADs leave a host, judged by the file's own bytes and not by its slot or its name: a PWAD slot can hold
+            // a renamed IWAD (brief 07, bugs.md L96).  (A native host also sends the DEH and BEX files that it loaded.)
+            {
+                byte  head[4] = { 0, 0, 0, 0 };
+                FILE * hf = fopen( wadfiles[i]->filename, "rb" );
+                const char * refuse = NULL;
+                if( hf )
+                {
+                    if( fread( head, 1, 4, hf ) != 4 )  memset( head, 0, 4 );
+                    fclose( hf );
+                }
+                if( memcmp( head, "IWAD", 4 ) == 0 )
+                    refuse = "it is an IWAD";
+                else if( memcmp( head, "PWAD", 4 ) != 0 )
+                {
+#ifndef __EMSCRIPTEN__
+                    int  n = strlen( wadfilename );
+                    if( n < 4 || (strcasecmp( wadfilename + n - 4, ".deh" ) != 0 && strcasecmp( wadfilename + n - 4, ".bex" ) != 0) )
+#endif
+                        refuse = "it is not a PWAD";
+                }
+                if( refuse )
+                {
+                    char  text[120];
+                    GenPrintf( EMSG_warn, "Client %d asked for %s: not sent, %s\n", to_node, filename, refuse );
+                    snprintf( text, sizeof(text), "The host does not send %.28s: %s", wadfilename, refuse );
+                    free(tx_filename);
+                    free(p);
+                    SV_Send_Refuse( to_node, text );
+                    return true;
+                }
             }
             // copy filename with full path
             dl_strncpy(tx_filename, wadfiles[i]->filename, MAX_WADPATH);
@@ -969,6 +1254,9 @@ void Got_Filetxpak(void)
 
     int filenum = netbuffer->u.filetxpak.fileid;
     fileneed_t * fnp;
+#ifdef __EMSCRIPTEN__
+    web_last_frag = I_GetTime();
+#endif
     char * fname; // filename
     FILE * fp;
 

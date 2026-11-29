@@ -41,6 +41,8 @@
 #include "d_clisrv.h"
 #include "d_netcmd.h"
 #include "i_web.h"
+#include "w_wad.h"
+#include "d_netfil.h"
 #include "i_vnet.h"
 #include <emscripten.h>
 #include <SDL.h>
@@ -74,6 +76,7 @@ void dl_mouse_motion( int dx, int dy )
 EM_JS_DEPS(dl_net_deps, "$UTF8ToString")
 EM_JS(void, dl_net_status, (int kind, const char * text), { if (Module.dlNetStatus) { Module.dlNetStatus(kind, UTF8ToString(text)); } });
 
+EM_JS(void, dl_room_files, (const char * text), { if (Module.dlRoomFiles) { Module.dlRoomFiles(UTF8ToString(text)); } });
 static char  net_room_last[1200];   // the room panel's last line (I_Web_NetRoom)
 
 void I_Web_NetStatus( int kind, const char * text )
@@ -103,6 +106,30 @@ void I_Web_NetRoom( const char * code, int joining, int max_players )
 
     if( now == last_tic )  return;   // at most once a tic
     last_tic = now;
+    if( ! joining )
+    {
+        // the host's PWADs, for the room panel (a joiner is told them in CL_Got_Fileneed): once, when they change
+        static char  files_last[2048];
+        char  text[2048];
+        int   k, len = 0;
+        text[0] = '\0';
+        for( k=1; k<numwadfiles && wadfiles[k]; k++ )
+        {
+            char  name[MAX_WADPATH];
+            int   j;
+            strcpy( name, wadfiles[k]->filename );
+            nameonly( name );
+            if( strcasecmp( name, "legacy.wad" ) == 0 )  continue;
+            if( len > (int) sizeof(text) - MAX_WADPATH - 64 )  break;
+            len += snprintf( text + len, sizeof(text) - len, "%s%s\t%u\t", len ? "\n" : "", name, (unsigned) wadfiles[k]->filesize );
+            for( j=0; j<16; j++ )  len += snprintf( text + len, sizeof(text) - len, "%02x", wadfiles[k]->md5sum[j] );
+        }
+        if( strcmp( text, files_last ) != 0 )
+        {
+            strcpy( files_last, text );
+            dl_room_files( text );
+        }
+    }
     if( gamestate == GS_LEVEL )
     {
         if( gamemode == doom2_commercial )
@@ -135,6 +162,39 @@ void I_Web_NetRoom( const char * code, int joining, int max_players )
     if( strcmp( buf, net_room_last ) == 0 )  return;
     memcpy( net_room_last, buf, n + 1 );
     dl_net_room( buf );
+}
+
+
+// ---- PWADs (brief 07) -----------------------------------------------------------------------------------------------
+// The files of a room, as the page shows them and keeps them.  All of it is the page's side of Doom Legacy's file
+// transfer (src/d_netfil.c); the game still does the transfer itself.
+
+// Module.dlRoomFiles(text): the room's PWADs, one per line, "name TAB size TAB md5 in hex" (the host's own list, or the
+// list a joiner was told); the room panel shows them.  An empty text: none.
+void I_Web_Room_Files( const char * text )  { dl_room_files( text ? text : "" ); }
+
+// Module.dlPwadFetch(name, md5, size) -> Promise of true when the page's store has that file (found by its MD5) and has put it
+// in the game's working directory as DOWNLOAD/name.  The game waits for the answer.
+EM_ASYNC_JS(int, dl_pwad_fetch, (const char * name, const char * md5, unsigned int size), {
+    if (!Module.dlPwadFetch) { return 0; }
+    try { return (await Module.dlPwadFetch(UTF8ToString(name), UTF8ToString(md5), size)) ? 1 : 0; }
+    catch (e) { console.warn('the file store failed:', e); return 0; }
+});
+int I_Web_Pwad_Fetch( const char * name, const char * md5hex, unsigned int size )  { return dl_pwad_fetch( name, md5hex, size ); }
+
+// Module.dlPwadGot(path, name, md5, size): a file the game now holds and has checked (downloaded, or from the store): the page
+// keeps a copy by its MD5 for the next join.
+EM_JS(void, dl_pwad_got, (const char * path, const char * name, const char * md5, unsigned int size),
+      { if (Module.dlPwadGot) { Module.dlPwadGot(UTF8ToString(path), UTF8ToString(name), UTF8ToString(md5), size); } });
+void I_Web_Pwad_Got( const char * path, const char * name, const char * md5hex, unsigned int size )  { dl_pwad_got( path, name, md5hex, size ); }
+
+// Module.dlPwadProgress(index, count, name, size, received): the download in progress (one file of the host's list at a
+// time; the game asks for them together).  count 0 says there is none.
+EM_JS(void, dl_pwad_progress, (int index, int count, const char * name, unsigned int size, unsigned int got),
+      { if (Module.dlPwadProgress) { Module.dlPwadProgress(index, count, UTF8ToString(name), size, got); } });
+void I_Web_Pwad_Progress( int index, int count, const char * name, unsigned int size, unsigned int got )
+{
+    dl_pwad_progress( index, count, name ? name : "", size, got );
 }
 
 // Commands from the page (brief 05): the page's Host and Join buttons start a network game in the game that is

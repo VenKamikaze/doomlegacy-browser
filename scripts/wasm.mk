@@ -101,7 +101,7 @@ FORCE:
 $(BUILD)/objs/sdl/i_web.o $(BUILD)/objs/i_vnet.o: $(FLAGS_STAMP)
 
 TARGET := $(BUILD)/bin/doomlegacy.js
-PAGE   := index.html page.js page.css config.js iwads.js data.js lobby.js
+PAGE   := index.html page.js page.css config.js iwads.js data.js pwads.js lobby.js
 SITE   := $(addprefix $(BUILD)/bin/,$(PAGE) legacy.wad)
 
 all: $(TARGET) $(SITE)

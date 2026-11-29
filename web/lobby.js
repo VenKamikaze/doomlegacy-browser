@@ -164,8 +164,11 @@
     if (/room is full/i.test(t)) { return 'The room is full: no more players can join.'; }
     if (/Incompatible client/i.test(t)) { return 'Different game version: your game and the host\'s are not the same version, so they cannot play together. Ask for the same version.'; }
     if ((m = /Different game data: the host plays (.+?) and you have (.+?)\.\s+Both players/i.exec(t))) { return 'You cannot join this game: the host plays ' + m[1] + ' and you have ' + m[2] + '. Both players need the same game file.'; }
+    // the words of the game's own PWAD notices (src/d_netfil.c) are already plain: shown as they are
+    if (/^Different game data: (you have|the host has PWADs)|^Different game version: the host's legacy|^The host's (file|PWADs)|^The host has stopped sending|^The file .* from the host did not|^The file .* from the host is not a PWAD|^The host's file .* is not one this page takes/i.test(t)) { return t; }
+    if ((m = /The host does not send (.+?): (it is an IWAD|it is not a PWAD)/i.exec(t))) { return 'The host does not send ' + m[1] + ': ' + m[2] + '. Only PWADs are sent, never game data.'; }
+    if (/This host does not send files/i.test(t)) { return 'The host does not send its PWADs (it has file sending turned off), so you need the same PWADs as the host. Ask for them.'; }
     if (/Different game data/i.test(t)) { return 'You cannot join this game: the host uses game files that this browser does not have. Game files are never sent between players, so both players need the same ones.'; }
-    if ((m = /This host sends no files: you need the same (.+?) and the same game version/i.exec(t))) { return 'The host sends no files, and your ' + m[1] + ' is not the host\'s. Use the same version of the game as the host.'; }
     if ((m = /The host does not send the IWAD (.+?): use your own copy/i.exec(t))) { return 'The host does not send the game file ' + m[1] + ': use your own copy of it.'; }
     if ((m = /Maximum players reached \(max:(\d+)\)/i.exec(t))) { return 'The game is full: it allows at most ' + m[1] + (m[1] === '1' ? ' player.' : ' players.'); }
     if (/refuses connection/i.test(t)) { return 'The host refused you: ' + t.replace(/^Server \d+ refuses connection:\s*/i, '').replace(/\s+/g, ' ') + '.'; }
@@ -202,8 +205,27 @@
   }
 
   // The start screen, before the game runs, once the game data is there. page.js calls it from accept().
+  var iwadPath = '', pwadPaths = [], theFS = null;
+  function allMaps() {
+    var all = readMaps(theFS, iwadPath);
+    pwadPaths.forEach(function (p) {
+      readMaps(theFS, p).forEach(function (m) { if (all.indexOf(m) < 0) { all.push(m); } });     // a PWAD's maps after the IWAD's
+    });
+    return all;
+  }
+  // The person's PWADs changed (web/pwads.js): the host's map list holds their maps too.
+  function pwadsChanged(FS, paths) {
+    pwadPaths = paths.slice();
+    if (!iwadPath) { return; }
+    theFS = FS;
+    var sel = $('hostmap'), keep = sel.value;
+    maps = allMaps();
+    fillMaps();
+    if (maps.indexOf(keep) >= 0) { sel.value = keep; }
+  }
   function dataReady(FS, path) {
-    maps = readMaps(FS, path);
+    theFS = FS; iwadPath = path;
+    maps = allMaps();
     fillMaps();
     var h = $('hostmap');
     if (params.get('map') && maps.indexOf(String(params.get('map')).toUpperCase()) >= 0) { h.value = String(params.get('map')).toUpperCase(); }
@@ -412,6 +434,7 @@
       updateStart();
     },
     dataReady: dataReady,
+    pwadsChanged: pwadsChanged,
     netStatus: netStatus,
     netRoom: netRoom,
     // the game ended (the page's end state): nothing of the network game is left on the page

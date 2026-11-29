@@ -3442,6 +3442,19 @@ static void CL_ConnectToServer( void )
                 }
                 break;
             case CLM_download_req:
+#ifdef __EMSCRIPTEN__
+                // A browser takes PWADs only, within the page's limit, and asks its store first (brief 07).
+                if( ! CL_Web_Plan_Download() )
+                {
+                    CL_Web_Download_Failed();
+                    goto reset_to_title_exit;   // net_end_notice says why
+                }
+                if( CL_Web_All_Here() )
+                {
+                    cl_mode = CLM_askjoin;   // the store had everything: nothing to download
+                    break;
+                }
+#endif
                 // Must download something.
                 // Check -nodownload switch, cv_download_files, or request downloads.
                 switch( Send_RequestFile() )
@@ -3463,6 +3476,10 @@ static void CL_ConnectToServer( void )
                 // Wait test, and display loading files.
                 if( CL_waiting_on_fileneed() )
                     break; // continue looping
+#ifdef __EMSCRIPTEN__
+                if( CL_Web_Download_Failed() )
+                    goto reset_to_title_exit;   // the host stopped sending (net_end_notice says it)
+#endif
                 // Have all downloaded files.
                 cl_mode = CLM_askjoin;
                 // continue into next case
@@ -6030,23 +6047,11 @@ static void Net_Packet_Handler(void)
                 server_askinfo_handler( nnode );
                 continue;
              case PT_REQUESTFILE :
-#ifdef __EMSCRIPTEN__
-                // A browser serves no files at all, whoever asks and whatever sv_download_files says: the game's own
-                // IWAD must not leave a page (brief 05, bugs.md L96).  Savegames go by SV_SendData, not by this.
-                {
-                    // Answer the node, or it waits for the file for ever (a refusal ends its join with the reason)
-                    char  name[32], text[120];
-                    const char * req = (const char *) netbuffer->u.bytepak.b + 1;   // after the file id
-                    dl_strncpy( name, req, sizeof(name) );
-                    snprintf( text, sizeof(text), "This host sends no files: you need the same %.28s and the same game version", name );
-                    GenPrintf(EMSG_warn, "RequestFile: refused, a browser serves no files (asked for %s)\n", name );
-                    SV_Send_Refuse( nnode, text );
-                }
-                continue;
-#endif
                 if( cv_SV_download_files.EV == 0 )
                 {
                     GenPrintf(EMSG_ver, "RequestFile: Blocked, Not Allowed\n" );
+                    // answer it, or a browser waits for the file (its join ends with these words)
+                    SV_Send_Refuse( nnode, "This host does not send files (sv_download_files 0): you need the same PWADs" );
                     continue;
                 }
                 Got_RequestFilePak(nnode);
