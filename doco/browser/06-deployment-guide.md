@@ -238,7 +238,7 @@ Put them in the Outcome and the guide:
 
 ## Outcome
 
-Status: **done, 29 Nov 2026, except AC6** (merged into `claudeai` after an independent review and one fix round; the coordinator's verification is at the end). **AC6 follows 05:** once 05 is merged, the guide's play step moves to `?host` and the invite link and `check-deploy.sh` is run again. The implementer's report follows. Branch `browser/06-deployment-guide`; `origin/claudeai` was merged twice (the gnu17 build fix, L83, and the large-screen fix, L84), without conflicts except `bugs.md` (both sides appended rows; both kept).
+Status: **done, 29 Nov 2026, AC6 included** (AC6 reviewed, two fix rounds, verified by the coordinator and merged; the rest merged into `claudeai` after an independent review and one fix round; the coordinator's verification is at the end; AC6 is the last section, written after 05 and M1 were merged). The implementer's report follows. Branch `browser/06-deployment-guide`; `origin/claudeai` was merged twice (the gnu17 build fix, L83, and the large-screen fix, L84), without conflicts except `bugs.md` (both sides appended rows; both kept).
 
 **What landed**
 - `doco/browser/deploy.md` (placeholders only), linked from the README, `building.md` (new section 14) and `data-hosting.md`; `data-hosting.md` corrected (a `*.wad` cache rule also caught `legacy.wad`: the guide and the example now name `doom1.wad`; the relay paragraph no longer says "until brief 05").
@@ -275,7 +275,7 @@ testMode: true in config.js: FAIL config.js has testMode: true: a link with ?tes
 
 **AC5.** Measured with `tests/deploy/measure-relay.sh N` (native players, Freedoom 1 E1M1, host counters, relay defaults except `-max-members`): host datagrams a second 35 (2 players), 105 (4), 247 (8), 387 (12), 462 (14), that is 35 per other player; host bytes a second 1.2 k, 5.3 k, 22.8 k, 47.8 k, 68.7 k; a guest 35 and 770 whatever the size. Defaults (600 pps, 600 kB/s, 8 members) are enough for 8 players (41 % of pps, 4 % of bps); the defaults also suffice up to 14 players (462/s is 77 % of 600): beyond 8 only `-max-members` must be raised, `-client-pps 1000` is optional headroom; 15 and 16 players starting together stall in the game (L90; with defaults 12,227 datagrams rate limited in the stall); 15 or 16 joining one at a time were not tried. Join burst: file fragments are paced at one a tic by the game (`net_bandwidth`), so +35 datagrams/s; with an 8-player room and a late joiner the relay's frames in were median 490/s, peak 550/s (0.1 s windows), `rate_limited` 0. Room full: "cannot join room CODE on relay ...: room is full", 0.9 s, room undisturbed. Timeouts (relay 15 s session, game 15 s node, 20 s join wait, 5 s keepalive, game poll gap at most 2 s) fit together; the guide says leave them.
 
-**AC6.** Not done: 05 is not merged. The guide's play step uses a test-mode copy and `args=`; it must be changed to `?host` and the invite link, and the "Desktop players" section to the menu entries.
+**AC6.** Done after 05 merged: see "AC6" below.
 
 **AC7.** Native build: 11 warnings after the merge with the gnu17 fix; `tests/demo-hash.sh` 11 passed, 0 failed (304 s); a fresh clone of the pushed branch with an empty `EM_CACHE` (`setup-emsdk.sh --with-ports`, then `build-wasm.sh`): builds in 36 s.
 
@@ -298,3 +298,56 @@ testMode: true in config.js: FAIL config.js has testMode: true: a link with ?tes
 
 **L91** (the review's diagnosis): a race when a player is added. The host has made tics past the tic that adds the player (after a stall), stores the joiner's early ticcmd in one of them (`d_clisrv.c` stores client ticcmds without checking that the player is in the game) and runs it; the tics it sends leave that player out (`cmd_player_mask`), so every other machine runs it with an empty ticcmd. With `DOOM1.WAD` the start faces 90 degrees, so one tic's angle differs and heals (absolute angles); a joiner moving or firing at that instant would differ for good. It goes to fix brief F5.
 
+### AC6: the guide with 05's entry points (29 Nov 2026, on `claudeai` at `1f73163`: 05 and M1 merged)
+
+**The guide (`deploy.md`).**
+- The play step has no test copy of the site (`test-7f3a91c2`, `?test=1&args=`) and no paragraph about 05 being absent. It reads as a visitor plays: the host presses "Host an online game" (or opens `?host`), the room panel shows the room code and the invite link (`.../?join=CODE`; Esc frees the mouse to reach its Copy button); the others open the link, type a name and click "Click to join room CODE"; both panels then say "Players: 2 of 8"; a desktop player joins with the code; the transport lines are the same as before. The "Test mode is off" check stays, as the step before.
+- Section 5 (desktop players) says which entries reach a relay: with `-relay HOST:PORT` on the command line, Multiplayer, Connect Server shows a "Room code" field, Start Server makes a room and shows its code, and the console takes `connect CODE`, `host [coop|deathmatch|altdeath] [skill] [map]` and `disconnect`; without `-relay` the menus are upstream's and do not reach the relay. The command line (`-relay HOST:7777 -connect CODE`) is what the check runs. The menus and the console are 05's code, tested by key presses in browsers (`lobby.js`), not natively, and the guide says so.
+- **A real gap the new check found:** the file table and the `rsync` line did not name `lobby.js`, which 05 added and `index.html` loads. A site deployed by the guide as it stood had no host or join buttons. Fixed in the table, the `rsync` line, `data-hosting.md`'s file lists and `check-site.sh` (which now checks `lobby.js`'s type). Also fixed: `data-hosting.md` no longer says 05 is not merged; "What was checked where" describes the new play check.
+
+**The check (`tests/web/site-play.js`, new; `check-deploy.sh` runs it).** It plays on the site's own page (`testMode: false`, the site's own `doom1.wad`), with no `?test=1` hook:
+1. Chromium A opens `https://game.example.org/games/doom/?host`, types a name, clicks; the room panel must show a code and an invite link, and the link must be the page's address plus `?join=CODE`.
+2. Chromium B opens the link read from A's panel, its start button must say "Click to join room CODE", it clicks.
+3. A native `doomlegacy -relay game.example.org:7777 -connect CODE` (the guide's desktop-join line).
+4. **How it tells the game is shared:** the panel is the game's own list of the players in the room (the game sends it to the page). Both pages must list the same three players and say "Players: 3 of 8"; B's panel must show A's room code and "You joined Alice's room"; the native log must say it joined a room; after 10 s all three are still listed, the native game is in E1M1 with a rising level time (see Fix round 1: read from its `-teststate` text), both pages are `running`, and no log has a desync, kick, relay failure or page error. The pages' transport (`relay-wt` or `relay-ws`, from the console) must be the one expected. The pages' per-tic records are not available on the site itself (they need test mode), so this check does not compare records; `check-deploy.sh` does it next to this check, through its own test-mode copy of the site (`netplay.js site`, three machines, identical records; added back in fix round 1), which plays Freedoom 1 instead of the site's shareware `doom1.wad` because of L91. `site-play.js` itself plays the site's own `doom1.wad`. The only change to the page is that `requestPointerLock` is a no-op (headless Chromium stalls with a lock, L58).
+- `netplay.js site-page` is unchanged and still runs first (test mode off: `?test=1&args=-warp 1 3` ignored). The `site` scenario of `netplay.js` stays for others but `check-deploy.sh` no longer uses it. `building.md` section 14 is updated.
+
+**Run (Ubuntu 24.04, Apache 2.4.58, the container's CPU lock held).**
+- `sudo tests/deploy/check-deploy.sh` (default, WebTransport, 3 games): **PASS**, 65 ok lines; `site-play`: 48 passed, 0 failed (each game about 16 s); the relay's `/stats` after: 3 rooms, `rate_limited` 0, no queue or datagram drops. `--ws --runs 1`: PASS, `site-play` 16/0 over the WebSocket.
+- The first run, before the `lobby.js` fix, failed two checks: the `rsync` line against the build's file list, and `site-play` (no host button on the page: its start button said "Click to start").
+
+**Failure proofs** (`site-play.js` against a kept deployment, each restored afterwards):
+| Change | Result |
+|---|---|
+| second browser opens `?join=` with one letter of the code changed (`SITEPLAY_SABOTAGE=badcode`) | 6 passed, **2 failed**: its start button names the wrong room; the panels never list two players |
+| the native player given a wrong code (`nativecode`) | 11 passed, **4 failed**: no third player on either panel, the native log says `vnet: cannot ...`, a relay failure in the log |
+| the second browser opens the site's address without the code (`nolink`) | 6 passed, **2 failed** |
+| the host's invite link broken in the deployed `lobby.js` (`'?join='` to `'?joim='` in `inviteLink`, restored from a copy) | 5 passed, **3 failed**: the link is not `?join=CODE`, the joiner's button says "Click to start", no second player |
+| the guide's `rsync` line without `lobby.js` (the first run above: the guide as it stood) | the `rsync` check and `site-play` fail (no host button) |
+
+Not done or not tested: Arch's `httpd`, a real certificate, Firefox; the native menus and console by key presses (see above); a game of the default shareware data with per-tic records (L91; F5).
+
+### AC6, fix round 1 (the independent review found no blocker)
+
+1. **"The native plays on" passed for a native that never joined** (`-testdump` writes a record every gametic, title demos included; `nativecode` passed that check with `vnet: ending the network game` in the log). It now reads the native's `-teststate 0 3000` text (the game's own header line for each tic: `gamestate`, `leveltime`, `map`, `episode`) and requires at least 100 tics in the last 10 s with `gamestate=1` (a level), E1M1, a level time that rose by at least 100, the game alive, and no `vnet: ending`, `vnet: cannot` or relay-session failure in its log. AC6 point 4 above is corrected. The text file is about 120 KB a tic, so a run writes 40 to 60 MB in the temporary directory, deleted at the end; the window ends at tic 3000, which a join in the first 85 s of a game stays inside.
+2. **The per-tic records are back in `check-deploy.sh`**, next to `site-play.js`: the script makes its own test-mode copy of the site (Freedoom 1, removed afterwards) and runs `netplay.js site` (two Chromium pages and a native player, every machine's `-testdump` identical). The guide does not mention the copy; its "What was checked where" says so.
+3. `deploy.md`: the room panel is **under** the picture.
+4. **Nits:** the menu path is Esc, New Game, Multiplayer, and Start Server opens a settings page where you choose Start; `site-play.js` checks B's transport, the joiner's panel text `You joined Alice's room`, and the room code in the native's `vnet: joined room CODE` line (the old `||` made the code check void); the stale "(or hosts)" comment is gone; native games are killed on SIGINT, SIGTERM, SIGHUP, an uncaught error and exit; a hung page ends in 15 s per `evaluate` (30 s per Playwright call) and `check-deploy.sh` wraps its node runs in `timeout`; `lobby.js` is in `building.md`'s page files. `netplay.js` and `lobby.js` have the same detached-native pattern: `bugs.md` L122 (recorded, not planned).
+
+**Runs.** `sudo tests/deploy/check-deploy.sh` (default): **PASS**; `site-play` 51 passed, 0 failed (3 games), `netplay.js site-page` 7/0, `netplay.js site` (three machines, identical records, 3 games) 45/0. `--ws --runs 1`: PASS; `site-play` 17/0, `netplay.js site` 15/0.
+
+**Failure proofs that changed** (against a kept deployment; restored):
+| Change | Result |
+|---|---|
+| native given a wrong code (`nativecode`) | 11 passed, **5 failed**, including the new check "the native player is in E1M1 and its level time rises" (0 tics in the level; log `vnet: cannot`) |
+| second browser with a wrong code (`badcode`) | 6 passed, 2 failed |
+| the host's invite link broken in the deployed `lobby.js` (`?join=` to `?joim=`) | 5 passed, 3 failed |
+
+### AC6, fix round 2
+
+1. **The native's `-teststate` text could grow very large when the native was not in the room** (about 210 KB a tic in title demos; 500 MB in 78 s in a `nativecode` run), and `heads()` read it whole. The 28-byte `-testdump` record cannot replace it: its `total` word hashes `gamestate`, `leveltime` and `gamemap` (`record_tic`), and its world word is non-zero in any level, a title demo's included, so it tells a level from the title but not E1M1 from a demo. So `-teststate` stays, with three limits: `heads()` streams the file and keeps only the `tic ` header lines (never the whole text in memory); the wait for the third player stops at once when the native's log says it failed (`vnet: ending`, `vnet: cannot`, a relay-session end) or it exited, or when its state text passes 150 MB, and the native is killed then; and after a failed join nothing waits the further 10 s. A normal run writes about 60 MB (15 s in the level); a failing run writes what the native wrote before its failure line (a wrong code: it failed within a second, one tic of text, a few KB) and at most about 150 MB if the native sits silently in a title demo. The file is deleted with the run's directory.
+2. `deploy.md`'s last paragraph no longer says `check-deploy.sh` "no longer compares per-tic records"; point 4 of AC6 above no longer says the comparison is "not repeated" and names the Freedoom copy and L91.
+
+### AC6: coordinator verification (29 Nov 2026, at `402bfd8`)
+
+An independent review of AC6 (no blocker; three should-fix and the nits, fixed in round 1), a re-review of round 1 (all fixed; one new should-fix, the native state text's size, fixed in round 2, which I read). Then a clean native, wasm and relay build, and the full default `tests/deploy/check-deploy.sh` (WebTransport, 3 games): **PASS**, 169 ok lines; `netplay.js site-page` 7 passed, `site-play.js` 51 passed, `netplay.js site` through the script's test-mode copy (identical per-tic records, three machines) 45 passed, 0 failed in each. Afterwards no `/srv/http`, no `game.example.org` line in `/etc/hosts`, no `vnet-relay` user, and no Apache, relay or game of the check running.
