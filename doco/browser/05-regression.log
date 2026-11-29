@@ -20,3 +20,4 @@ PASS	272	tests/demo-hash.sh	exit 0: demo-hash: 11 passed, 0 failed, 271 s
 PASS	208	tests/savegame-old.sh	exit 0: savegame-old: 12 passed, 0 failed, 208 s
 PASS	209	tests/savegame-f3.sh	exit 0: savegame-f3: 10 passed, 0 failed, 209 s
 PASS	47	tests/savegame-malformed.sh	exit 0: savegame-malformed: 8 passed, 0 failed
+PASS	21	tests/bots-level-start.sh	exit 0: bots-level-start: PASS
