@@ -125,6 +125,8 @@
   var startBtn = document.getElementById('start');
   var reloadBtn = document.getElementById('reload');
   var helpEl = document.getElementById('help');
+  var stageEl = document.getElementById('stage');
+  var fullscreenBtn = document.getElementById('fullscreen');
   var dataInfoEl = document.getElementById('datainfo');
   var notesEl = document.getElementById('notes');
   var pickWrap = document.getElementById('pickwrap');
@@ -165,6 +167,8 @@
     progressEl.hidden = true;
     startBtn.hidden = true;
     helpEl.hidden = true;
+    fullscreenBtn.hidden = true;
+    if (document.fullscreenElement) { document.exitFullscreen().catch(function () {}); }
     dataUi(false);
     showStatus(message, isError);
     reloadBtn.hidden = false;
@@ -603,6 +607,7 @@
     startBtn.hidden = true;
     overlay.hidden = true;
     helpEl.hidden = false;
+    fullscreenBtn.hidden = !stageEl.requestFullscreen;
     running = true;
     window.dlStarts++;
     setState('running');
@@ -632,6 +637,10 @@
     var helpH = helpEl.hidden ? 0 : helpEl.offsetHeight + 10;
     var availW = document.documentElement.clientWidth - 32;
     var availH = window.innerHeight - helpH - 32;
+    if (document.fullscreenElement === stageEl) {            // the game alone on the screen: all of it
+      availW = window.innerWidth;
+      availH = window.innerHeight;
+    }
     var scale = Math.max(0.25, Math.min(availW / w, availH / shapeH));
     canvas.style.width = Math.floor(w * scale) + 'px';
     canvas.style.height = Math.floor(shapeH * scale) + 'px';
@@ -643,7 +652,7 @@
   // ---- Keys the browser would use -----------------------------------------------------------------------
 
   // While the game runs, the keys it uses must not scroll or navigate the page: arrows, Space, Tab, Backspace,
-  // page keys and F1 to F11 (F5 reloads and F11 is full screen in a browser, and both are game keys), also with Alt held
+  // page keys and F1 to F10 (F5 reloads in a browser and is a game key; F11 is the page's full screen, below), also with Alt held
   // (Alt+Left is "back"; Alt is the game's strafe key). F12 (developer tools) and Ctrl+R, Ctrl+L stay the browser's.
   // Ctrl is the game's fire key.
   // Not the keys that type text (Space, ' and /): preventing the default of their keydown stops the browser's
@@ -657,12 +666,37 @@
   ['keydown', 'keyup', 'keypress'].forEach(function (type) {
     window.addEventListener(type, function (e) {
       if (!running) { return; }
+      // F11 is the page's: the game alone on the screen, or back (not the browser's full screen, which keeps the
+      // page's text under the picture, and not the game's gamma, which its Options menu still sets).
+      if (e.code === 'F11') {
+        e.stopImmediatePropagation(); e.preventDefault();
+        if (type === 'keydown' && !e.repeat) { toggleFullscreen(); }
+        return;
+      }
       if (type !== 'keypress' && browserKey(e)) { e.stopImmediatePropagation(); return; }
       if (type === 'keydown' && GAME_KEYS.test(e.code)) { e.preventDefault(); }
       if (type === 'keypress' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); }
     }, true);
   });
   window.addEventListener('keydown', function (e) { if (e.code === 'Escape') { lastEscape = performance.now(); } }, true);
+
+  // ---- Full screen ------------------------------------------------------------------------------------
+
+  // The game alone on the screen: the stage (the picture and its overlay) in the browser's full screen, by the
+  // button under the picture or F11. Escape (the browser's) leaves it. The browser may drop the pointer lock on
+  // the way in or out; that is not an Escape for the game (see pointerlockchange), and the next click locks again.
+  var lastFullscreenChange = 0;
+  function toggleFullscreen() {
+    if (document.fullscreenElement) { document.exitFullscreen().catch(function () {}); return; }
+    if (!stageEl.requestFullscreen) { return; }
+    stageEl.requestFullscreen({ navigationUI: 'hide' }).then(function () { canvas.focus(); }, function (e) { console.warn('full screen refused:', describe(e)); });
+  }
+  fullscreenBtn.addEventListener('click', function () { toggleFullscreen(); canvas.focus(); });
+  document.addEventListener('fullscreenchange', function () {
+    lastFullscreenChange = performance.now();
+    fullscreenBtn.textContent = document.fullscreenElement ? 'Leave full screen (F11)' : 'Full screen (F11)';
+    fit();
+  });
 
   // ---- Escape and the mouse ---------------------------------------------------------------------------
 
@@ -710,6 +744,7 @@
     if (document.pointerLockElement) { gameReleasedLock = false; return; }
     if (gameReleasedLock) { gameReleasedLock = false; return; }
     if (!running || !document.hasFocus() || performance.now() - lastEscape < 300) { return; }
+    if (performance.now() - lastFullscreenChange < 500) { return; }   // full screen on or off, not an Escape
     var init = { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true };
     window.dispatchEvent(new KeyboardEvent('keydown', init));
     // Held long enough for the game's next pass over its input.
