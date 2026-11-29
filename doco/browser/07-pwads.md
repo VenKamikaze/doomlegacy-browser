@@ -211,7 +211,7 @@ L123 to L126 in `bugs.md` (a test that could not fail; a host with `sv_download_
    ```
 
    Or use your own map packs and `.zip` files from idgames.
-3. **Single player.** Open "PWADs: map packs and mods", press "Add PWADs..." and pick `/tmp/pw/map-a.wad` and `/tmp/pw/map-b.wad` (or a map pack's `.zip`). They appear in order; try Up, Down, Remove, Clear list, then add them again and reload the page: the list is still there. Press "Click to start", start a new game: E1M1 is the second file's (map-b has 20 imps). Try `/tmp/pw/doom1.wad`-like refusals: pick `testdata/doom1.wad`: "is the game's own data ..., not a PWAD".
+3. **Single player.** Open "PWADs: map packs and mods", press "Add PWADs..." and pick `/tmp/pw/map-a.wad` and `/tmp/pw/map-b.wad` (or a map pack's `.zip`). They appear in order; try Up, Down, Remove, Clear list, then add them again and reload the page: the list is still there. Press "Click to start", start a new game: E1M1 is the second file's (map-b has 20 imps). To see a refusal pick `testdata/doom1.wad`: "is the game's own data ..., not a PWAD".
 4. **Host with PWADs.** Add `map-a.wad`, `map-b.wad`, `res.wad` and `pad-5.wad`, press "Host an online game". The room panel names the four files with their sizes. Copy the invite link.
 5. **Join from another browser** (a private window or another browser has an empty store): paste the link. Under the picture: "Getting the host's PWADs: ... (n of 4), x of 5.0 MB, KB/s". It joins when it is done; leave and join again: nothing is downloaded this time (no progress line).
 6. **A native player**:
@@ -220,5 +220,5 @@ L123 to L126 in `bugs.md` (a test that could not fail; a host with `sv_download_
    build/native/bin/doomlegacy -iwad testdata/doom1.wad -relay 127.0.0.1:7777 -connect CODE
    ```
 
-   (the code from the panel): it downloads the files into `DOWNLOAD/` first (about 37 KB/s on this path: the native build uses the old rate unless the relay is selected; with `-relay` it is 400,000). Or host natively: `build/native/bin/doomlegacy -iwad testdata/doom1.wad -relay 127.0.0.1:7777 -server 1 -warp 1 1 -file /tmp/pw/map-a.wad /tmp/pw/map-b.wad` and join from the browser with `http://127.0.0.1:8000/?join=CODE`.
+   (the code from the panel): it downloads the files into `DOWNLOAD/` first, at the host's rate. Or host natively: `build/native/bin/doomlegacy -iwad testdata/doom1.wad -relay 127.0.0.1:7777 -server 1 -warp 1 1 -file /tmp/pw/map-a.wad /tmp/pw/map-b.wad` and join from the browser with `http://127.0.0.1:8000/?join=CODE`.
 7. **Refusals to look at.** Add `/tmp/pw/truncated.wad`, `/tmp/pw/notawad.wad`, `/tmp/pw/cut.zip` and `/tmp/pw/damaged.zip`: each says what is wrong. Host natively with `-file` an IWAD copied under another name: the browser joiner says "The host does not send renamed.wad: it is an IWAD. Only PWADs are sent, never game data."
