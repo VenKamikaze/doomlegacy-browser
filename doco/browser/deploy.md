@@ -443,6 +443,8 @@ build/native/bin/doomlegacy -iwad testdata/doom1.wad -relay game.example.org:777
 build/native/bin/doomlegacy -iwad testdata/doom1.wad -relay game.example.org:7777 -server 4 -warp 1 1    # host a room of 4; prints its code
 ```
 
+(Arch's default compiler is GCC 15, which compiles C23 unless told otherwise; the `claudeai` branch builds as `-std=gnu17`, `bugs.md` L83, so use that branch or a later one.)
+
 `-relay` takes the relay's UDP address, `HOST:PORT` (not a URL). `-connect CODE` joins the room, in progress too; `-server N` hosts and waits for N players, so a game starts when they are in.
 
 The game's own menus and console commands for hosting and joining by room code (brief 05) are not described here yet; the command line above works with them and without.
