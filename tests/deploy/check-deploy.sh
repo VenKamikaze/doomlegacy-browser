@@ -40,7 +40,9 @@
 # Then tests/deploy/check-site.sh against the site; the deployed page (?test=1 ignored, the data downloaded, the game starts);
 # and games on the site's own page, as its visitors play (tests/web/site-play.js): a browser opens ?host and clicks, a second
 # browser opens the invite link the room panel shows, a native player joins with the code; they are in one game when both pages
-# list the same three players and the native game goes on (testMode stays false: no test hooks, no per-tic records).
+# list the same three players and the native game is in E1M1 with a rising level time (testMode stays false: no test hooks);
+# then, through a test-mode copy of the site that this script makes and removes (the guide never mentions it), games of two Chromium
+# pages and a native player whose per-tic records (-testdump) must all be identical (tests/web/netplay.js, scenario `site`).
 #
 # It changes the machine while it runs: game.example.org in /etc/hosts, the game in /srv/http/games/doom, the vnet-relay user,
 # /etc/vnet-relay and two sysctl values (not with --ws or --no-tls); it uses the guide's own ports (TCP 80 and 443, UDP 7777,
@@ -420,15 +422,32 @@ if [ "$quick" = 0 ]; then
     cargs="[\"--host-resolver-rules=MAP $HOST 127.0.0.1\",\"--ignore-certificate-errors-spki-list=$spki\"$([ "$wt" = 1 ] && echo ',"--webtransport-developer-mode"')]"
     export NETPLAY_CHROMIUM_ARGS="$cargs" NETPLAY_SITE="$base/" NETPLAY_SITE_PUBLIC="$base/" NETPLAY_SITE_UDP="$udp"
     export NETPLAY_SITE_TRANSPORT="$([ "$wt" = 1 ] && echo wt || echo ws)"
-    ( cd "$root" && node tests/web/netplay.js site-page ) 2>&1 | sed 's/^/    /'; pst=${PIPESTATUS[0]}
+    ( cd "$root" && timeout 300 node tests/web/netplay.js site-page ) 2>&1 | sed 's/^/    /'; pst=${PIPESTATUS[0]}
     [ "$pst" = 0 ] && ok "the deployed page: ?test=1 ignored, the data downloaded from the site, the game starts" || bad "the deployed page checks (netplay.js site-page) failed: status $pst"
     # The play check is a person's: the site's own page (testMode false, its own doom1.wad), ?host and the invite link the room panel
     # shows, a second browser that opens that link, a native player with the code; they are in one game when both pages list the same
     # three players and the native game plays on (tests/web/site-play.js says how).
     export SITEPLAY_URL="$base/" SITEPLAY_UDP="$udp" SITEPLAY_IWAD="$root/testdata/doom1.wad" SITEPLAY_TRANSPORT="$NETPLAY_SITE_TRANSPORT" SITEPLAY_CHROMIUM_ARGS="$cargs"
-    ( cd "$root" && node tests/web/site-play.js --runs "$runs" ) 2>&1 | sed 's/^/    /'; pst=${PIPESTATUS[0]}
+    ( cd "$root" && timeout 900 node tests/web/site-play.js --runs "$runs" ) 2>&1 | sed 's/^/    /'; pst=${PIPESTATUS[0]}
     [ "$pst" = 0 ] && ok "$runs games on the site's own page ($([ "$wt" = 1 ] && echo WebTransport || echo WebSocket)): ?host, the invite link from the room panel, a second browser from the link, a native player with the code; all three in one game" \
         || bad "the games on the site's page (site-play.js) failed: status $pst"
+    # The per-tic records, for the determinism check of AC3: pages cannot write them on a site with testMode false, so this script (not the
+    # guide, which never mentions it) makes a test-mode copy of the site next to it, only while the games run, and runs netplay.js `site`:
+    # two Chromium pages and a native player, every machine's -testdump identical. The copy plays Freedoom 1, not the shareware IWAD the
+    # site serves: with DOOM1.WAD a browser guest differs in the record of one tic about a second into the game (bugs.md L91).
+    [ -f "$root/testdata/freedoom1.wad" ] || die "testdata/freedoom1.wad is missing (scripts/fetch-test-data.sh --only freedoom)"
+    TESTSITE="$SITE/check-deploy-test"
+    note "test-mode copy for the per-tic records: $TESTSITE (inside the game's directory, under the guide's settings; Freedoom 1; removed afterwards)"
+    mkdir -p "$TESTSITE"
+    for f in $brace; do ln "$SITE/$f" "$TESTSITE/$f" 2>/dev/null || cp "$SITE/$f" "$TESTSITE/"; done
+    cp "$root/testdata/freedoom1.wad" "$TESTSITE/freedoom1.wad"
+    { cat "$SITE/config.js"; printf '\nwindow.DL_CONFIG.testMode = true;\nwindow.DL_CONFIG.data = window.DL_CONFIG_EXAMPLES.freedoom1;\n'; } > "$TESTSITE/config.js"
+    chmod -R a+rX "$TESTSITE"
+    export NETPLAY_SITE_IWAD="$root/testdata/freedoom1.wad" NETPLAY_SITE_MACHINES=bbn NETPLAY_SITE="$base/check-deploy-test/"
+    ( cd "$root" && timeout 900 node tests/web/netplay.js --runs "$runs" site ) 2>&1 | sed 's/^/    /'; pst=${PIPESTATUS[0]}
+    rm -rf "$TESTSITE"
+    [ "$pst" = 0 ] && ok "$runs games of two browsers ($([ "$wt" = 1 ] && echo WebTransport || echo WebSocket)) and a native player over UDP, through a test-mode copy: identical per-tic records (Freedoom, three machines)" \
+        || bad "the games through the test-mode copy (netplay.js site) failed: status $pst"
     st="$(curl -s http://127.0.0.1:8081/stats)"
     ok "the relay's /stats after the games: $(printf '%s' "$st" | python3 -c 'import json,sys; d=json.load(sys.stdin); print({k: d[k] for k in ("rooms_created","rate_limited","ws_queue_drops","wt_datagram_drops","wt_rx_queue_drops","websockets","webtransports") if k in d})')"
     printf '%s' "$st" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if not (d["rate_limited"] or d["ws_queue_drops"] or d["wt_datagram_drops"] or d["wt_rx_queue_drops"]) else 1)' \

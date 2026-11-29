@@ -6,13 +6,14 @@
 //
 //   A  a browser opens  SITE?host  and clicks the start button; the room panel shows the room code and the invite link.
 //   B  a second browser opens the invite link the panel showed (read from the panel, as a person would copy it), clicks.
-//   C  a native game joins with the code: doomlegacy -iwad IWAD -relay HOST:PORT -connect CODE   (or hosts, see below).
+//   C  a native game joins with the code: doomlegacy -iwad IWAD -relay HOST:PORT -connect CODE.
 //
 // How it tells that they are in one game: the panel of each page is the game's own list of the players in the room
 // (the game sends it to the page: web/lobby.js). Every page must list the same three names -- Alice, Bob and a third
 // -- and say "Players: 3 of ..."; the joiner's panel names the host's room and code; the native game prints that it
-// joined that room code and goes on running (its -testdump file keeps growing: it plays the level), and none of the three
-// logs shows a desync, kick, relay failure or page error. A wrong code, a broken link or a relay that is not reached ends
+// joined that room code and is playing the level: its -teststate text (the game's own gamestate, level time and map, one
+// header line a tic) must show gamestate 1 (a level), E1M1 and a level time that keeps rising, while its log shows no
+// `vnet: ending` or relay failure; and none of the three logs shows a desync, kick, relay failure or page error. A wrong code, a broken link or a relay that is not reached ends
 // in a timeout of a check, not in a pass.
 //
 //   SITEPLAY_URL=https://game.example.org/games/doom/ SITEPLAY_UDP=game.example.org:7777 \
@@ -50,6 +51,11 @@ const CODE = /^[A-HJ-NP-Z2-9]{6}$/;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'doom-siteplay-'));
 const machines = new Set();
 let browser = null;
+// A native game is a detached process group: kill it on every way out (a signal, an error, a normal end).
+function killNativesNow() { for (const m of machines) { if (m.kind === 'native') { try { process.kill(-m.child.pid, 'SIGKILL'); } catch (e) { /* gone */ } } } }
+process.on('exit', killNativesNow);
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) { process.on(sig, () => { killNativesNow(); process.exit(130); }); }
+process.on('uncaughtException', (e) => { console.error(e && e.stack || e); killNativesNow(); process.exit(1); });
 process.on('exit', () => { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* best effort */ } });
 
 async function waitFor(fn, ms) {
@@ -73,14 +79,16 @@ async function openPage(name, url) {
   m.page.on('crash', () => { m.lines.push('pageerror: the page crashed'); });
   m.page.on('dialog', (d) => { m.lines.push('pageerror: dialog ' + d.message()); d.dismiss().catch(() => {}); });
   m.text = () => m.lines.join('\n');
-  m.state = async () => { try { return await m.page.evaluate(() => window.dlState); } catch (e) { return 'gone'; } };
+  m.page.setDefaultTimeout(30000);      // a hung page ends a call in 30 s, not never
+  const bound = (p) => Promise.race([p, new Promise((r) => setTimeout(() => r(null), 15000))]);   // page.evaluate on a frozen page
+  m.state = async () => { try { return (await bound(m.page.evaluate(() => window.dlState))) || 'hung'; } catch (e) { return 'gone'; } };
   m.panel = async () => {
     try {
-      return await m.page.evaluate(() => {
+      return await bound(m.page.evaluate(() => {
         const t = (id) => document.getElementById(id).textContent;
         return { shown: !document.getElementById('room').hidden, role: t('roomrole'), code: t('roomcode'), link: document.getElementById('roomlink').value,
           count: t('roomcount'), names: t('roomnames'), line: document.getElementById('status').textContent + ' | ' + document.getElementById('netbar').textContent };
-      });
+      }));
     } catch (e) { return null; }
   };
   m.kill = async () => { try { await m.context.close(); } catch (e) { /* gone */ } };
@@ -96,13 +104,23 @@ function startNative(name, args) {
   const m = { name, kind: 'native', buf: '', dumpPath: path.join(dir, name + '.bin') };
   const env = Object.assign({}, process.env, { SDL_VIDEODRIVER: 'dummy', SDL_AUDIODRIVER: 'dummy' });
   delete env.VNET_IMPAIR;
-  m.child = spawn(GAME, ['-home', dir, '-iwad', IWAD, '-nosound', '-nomusic', '-noendtext', '-skill', '3', '-relay', UDP].concat(args, ['-testdump', m.dumpPath]),
+  m.child = spawn(GAME, ['-home', dir, '-iwad', IWAD, '-nosound', '-nomusic', '-noendtext', '-skill', '3', '-relay', UDP].concat(args, ['-testdump', m.dumpPath, '-teststate', '0', '3000']),
     { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
   m.child.stdout.on('data', (d) => { m.buf += d; });
   m.child.stderr.on('data', (d) => { m.buf += d; });
   m.text = () => m.buf;
   m.alive = () => m.child.exitCode === null && m.child.signalCode === null;
-  m.tics = () => (fs.existsSync(m.dumpPath) ? Math.floor(fs.statSync(m.dumpPath).size / 28) : 0);
+  // What the game was doing: the header line of each tic of its -teststate text ("tic N gamestate=1 leveltime=L map=1 episode=1").
+  m.heads = () => {
+    const f = m.dumpPath + '.state';
+    if (!fs.existsSync(f)) { return []; }
+    const out = [];
+    for (const line of fs.readFileSync(f, 'latin1').split('\n')) {
+      const r = /^tic (\d+) gamestate=(-?\d+) leveltime=(\d+) map=(\d+) episode=(\d+)/.exec(line);
+      if (r) { out.push({ tic: +r[1], state: +r[2], level: +r[3], map: +r[4], episode: +r[5] }); }
+    }
+    return out;
+  };
   m.kill = async () => { try { process.kill(-m.child.pid, 'SIGKILL'); } catch (e) { /* gone */ } };
   machines.add(m);
   return m;
@@ -147,24 +165,30 @@ async function game(run) {
   const two = await waitFor(async () => { const a = await A.panel(), b = await B.panel(); return listed(a, ['Alice', 'Bob']) && listed(b, ['Alice', 'Bob']) && /Players: 2 of/.test(a.count) && /Players: 2 of/.test(b.count) ? [a, b] : null; }, 60000);
   check(!!two, `${label}: both pages list Alice and Bob, "Players: 2"`, 'A ' + JSON.stringify(await A.panel()) + ' B ' + JSON.stringify(await B.panel()));
   if (!two) { return; }
-  check(two[1].code === code && /joined/.test(two[1].role), `${label}: the joiner's panel shows the same room code and says it joined (${two[1].role})`, JSON.stringify(two[1]));
+  check(two[1].code === code && two[1].role === "You joined Alice's room", `${label}: the joiner's panel shows the same room code and says "You joined Alice's room" (${two[1].role})`, JSON.stringify(two[1]));
+  const tb = await waitFor(async () => (/vnet: transport (relay-\w+)/.exec(B.text()) || [])[1], 15000);
+  check(tb === 'relay-' + TRANSPORT, `${label}: the joiner's page reached the relay by ${TRANSPORT === 'wt' ? 'WebTransport' : 'the WebSocket'}`, String(tb));
 
   // C: a native player with the code
   const nativeCode = SABOTAGE === 'nativecode' ? wrong(code) : code;
   const C = startNative('C', ['-connect', nativeCode]);
   const three = await waitFor(async () => { const a = await A.panel(), b = await B.panel(); return listed(a, ['Alice', 'Bob']) && listed(b, ['Alice', 'Bob']) && /Players: 3 of/.test(a.count) && /Players: 3 of/.test(b.count) ? [a, b] : null; }, 60000);
   check(!!three, `${label}: both pages list three players after the native player joined with the code`, 'A ' + JSON.stringify(await A.panel()) + ' B ' + JSON.stringify(await B.panel()) + ' | C: ' + C.text().split('\n').slice(-5).join(' | '));
-  check(new RegExp('vnet: joined room ' + nativeCode).test(C.text()) || /vnet: joined room/.test(C.text()), `${label}: the native player's log says it joined a room`, C.text().split('\n').slice(-5).join(' | '));
+  check(C.text().includes('vnet: joined room ' + nativeCode + ' '), `${label}: the native player's log says it joined room ${nativeCode}`, C.text().split('\n').slice(-5).join(' | '));
   if (three) {
     const set = (t) => t.split(', ').map((x) => x.replace(/ \(host\)$/, '')).sort().join(',');
     check(set(three[0].names).split(',').length === 3 && set(three[0].names) === set(three[1].names), `${label}: the two pages list the same three players (${three[0].names})`, three[0].names + ' / ' + three[1].names);
   }
 
-  // they stay in one game and play: nobody drops, the native game keeps ticking, no fault in any log
-  const t0 = C.tics();
+  // they stay in one game and play: nobody drops, the native game is in the level (E1M1) and its level time rises, no fault in any log
+  const h0 = C.heads().filter((x) => x.state === 1 && x.map === 1 && x.episode === 1).length;
   await sleep(10000);
-  const t1 = C.tics();
-  check(C.alive() && t1 - t0 >= 100, `${label}: the native player plays on (${t1 - t0} tics in 10 s)`, `alive ${C.alive()}, tics ${t0} to ${t1}`);
+  const hs = C.heads();
+  const inLevel = hs.filter((x) => x.state === 1 && x.map === 1 && x.episode === 1);
+  const rise = inLevel.length ? inLevel[inLevel.length - 1].level - inLevel[0].level : 0;
+  const ended = /vnet: ending|vnet: (cannot|the relay session ended)/.exec(C.text());
+  check(C.alive() && !ended && inLevel.length - h0 >= 100 && rise >= 100, `${label}: the native player is in E1M1 and its level time rises (${inLevel.length} tics in the level, ${inLevel.length - h0} in the last 10 s, level time +${rise})`,
+    `alive ${C.alive()}, tics read ${hs.length}, gamestates ${[...new Set(hs.map((x) => x.state))]}, log: ${ended ? ended[0] : C.text().split('\n').slice(-3).join(' | ')}`);
   const a2 = await A.panel(), b2 = await B.panel();
   check(listed(a2, ['Alice', 'Bob']) && listed(b2, ['Alice', 'Bob']) && /Players: 3 of/.test(a2.count) && /Players: 3 of/.test(b2.count), `${label}: after 10 s both pages still list the three players`, JSON.stringify(a2) + JSON.stringify(b2));
   const states = [await A.state(), await B.state()];
