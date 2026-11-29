@@ -18,3 +18,4 @@ PASS	60	tests/sprite-column-oob.sh	exit 0: 6 passed, 0 failed, 0 skipped
 PASS	92	tests/draw-independence.sh	exit 0: draw-independence: PASS, 92 s
 PASS	272	tests/demo-hash.sh	exit 0: demo-hash: 11 passed, 0 failed, 271 s
 PASS	208	tests/savegame-old.sh	exit 0: savegame-old: 12 passed, 0 failed, 208 s
+PASS	209	tests/savegame-f3.sh	exit 0: savegame-f3: 10 passed, 0 failed, 209 s
