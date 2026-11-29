@@ -174,7 +174,7 @@ Each scenario compares every machine's `-testdump` where there is a game, as 04 
 
 ## Outcome
 
-Status: **fix round 1 done by the implementer, 29 Nov 2026 (review pending)**. Branch `browser/05-host-and-join`, from `claudeai` at `3133ea3`; `claudeai` at `e82c615` (04b, 06, the GCC 15 build fix and the play-test fixes) is merged in. The numbers in the sections below the fix round were taken before it unless they say otherwise; the fix round has its own.
+Status: **done, 29 Nov 2026; the play-test is pending** (merged into `claudeai` after an independent review, a re-review and three fix rounds; the coordinator's verification is at the end). The implementer's report follows. Branch `browser/05-host-and-join`, from `claudeai` at `3133ea3`; `claudeai` at `e82c615` (04b, 06, the GCC 15 build fix and the play-test fixes) is merged in. The numbers in the sections below the fix round were taken before it unless they say otherwise; the fix round has its own.
 
 ### What landed
 
@@ -285,3 +285,18 @@ L85: a join from the menu started a title-screen demo over the joined game (fixe
 ### Proposed next chunk: PWADs and zips (the user, 29 Nov 2026)
 
 Not in 05 (05 refuses every game-file download in the browser, and the tests prove it). The user wants a server that can begin with PWADs, loaded from a page as several `.wad` files or one `.zip`, and offering them to clients for download when they connect. That changes brief 05's rule "never download an IWAD or PWAD from the host" for PWADs only; IWADs stay excluded and a joiner needs the host's IWAD file name. It needs the coordinator's word. A sketch: the page unpacks a zip (or takes several files) into `/work` and passes `-file` in a fixed order; the game's own file transfer (`Send_RequestFile`, `SV_SendFile`) serves them, so the browser branch in `Send_RequestFile` becomes "PWADs yes, IWAD no" with a size limit; the joiner stores them in `/work`; the name-and-md5 check on join stays. Open: whether the wasm build reads zip and pk3 (the native build has `HAVE_LIBZIP`, the wasm flags do not), the load order, and quotas.
+
+### Review and coordinator verification
+
+| Step | Result |
+|---|---|
+| Independent review at `d413a82` | must fix: a browser host served its IWAD to anyone who asked (a hostile client got 1.3 MB of `doom1.wad`); joining while a title demo played desynced silently (5 of 5). Also: a name starting with `-` became a game argument; `host` with a missing map left the game stuck. Found sound: L85, L86, no console injection from the page, every page sink `textContent`, the relay gate |
+| Fix round 1, re-review at `c3012e8` | merge; one gap: a refused file request left the client waiting with no message |
+| Fix round 2 (`b815e08`) | the refusal answers the node (`PT_SERVERREFUSE`, plain words); a failed `connect` in a single-player level leaves it running |
+| Coordinator, at `b815e08` | all lobby scenarios, the browser tests, `demo-hash` 11/11 passed; **two failures**: the native host segfaulted when the relay died (`relay-dies`, then 1 of 8 runs under ASan: SEGV at `r_main.c:1669`, `players[displayplayer].mo` NULL), and `netplay.js errors` "vnet_create fails (a joiner)" stalled at the title |
+| Fix round 3 (`6c61dbd`, `11c405f`) | L104: a player slot is zeroed when a new player is added (`G_AddPlayer`), not when a game ends or a player leaves (the relay's death ends the game inside `R_RenderPlayerView`'s `NetUpdate`, and the next line read the zeroed `mo`); deterministic case `relay-errors --only exit-in-poll` (a test build ends the game at that point: 3 of 3 crash before, 5 of 5 pass after). L105: the failed-connect restore runs only when a level is running |
+| Coordinator, at `6c61dbd`, clean rebuild | lobby: all 15 scenarios pass (`failures` 84/0, `panel` 26/0, `join-at-title` 13/0); `netplay.js errors` 3 runs, 123/0 each; `ws`, `hot-join-browser`, `hot-join-native`, `impaired`, `knobs`, `testmode`, `hidden-joiner`, `join-drop` pass; `smoke`, `exits`, `persist`, `fullscreen` pass; `test-relay-errors.sh` 3 of 3 PASS; `test-relay.sh`, `test-hot-join.sh` and `--bots`, `test-join-wait.sh`, `bots-level-start.sh` PASS; `demo-hash` 11/11 |
+| Coordinator, at `11c405f` | the hook under `#ifdef` leaves a normal build's `r_main.o` byte-identical; `exit-in-poll` PASS |
+| Coordinator, `claudeai` (`3c76b4d`) merged in (`bacf337`) | builds; `lobby.js page-host-link` 21/0, `smoke` 36/0, `defaults.sh` PASS |
+| Earlier (at `b815e08`): fresh clone with an empty `EM_CACHE` | wasm 39 s (`VNET=yes`), native 10 s |
+
