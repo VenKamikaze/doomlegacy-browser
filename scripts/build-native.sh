@@ -42,6 +42,10 @@ done
 cd "$root"
 [ "$fast" = 1 ] && [ "$build_set" = 0 ] && build="build/native-fastmath"
 args=(BUILD="$build" MAKE_OPTIONS="$root/scripts/make_options_native")
+# C17, whatever the compiler's default: GCC 15 compiles C23 by default, where true and false are
+# keywords, and doomtype.h defines them as an enum (bugs.md L83). The upstream Makefile adds
+# ENV_CFLAGS to CFLAGS; an ENV_CFLAGS of the caller's own is kept after it.
+args+=("ENV_CFLAGS=-std=gnu17${ENV_CFLAGS:+ $ENV_CFLAGS}")
 if [ "$fast" = 0 ]; then
     export REAL_CC="${REAL_CC:-gcc}"
     args+=("CC_EXPLICIT_CMD=$root/scripts/cc-no-fast-math.sh")
@@ -50,7 +54,7 @@ args+=("${extra[@]}")
 mkdir -p "$build"
 # Objects built with other flags must not be reused: a change of --fast-math,
 # REAL_CC or the extra variables forces a clean rebuild of that build directory.
-stamp="fast=$fast REAL_CC=${REAL_CC:-} extra=${extra[*]:-} wrapper=$(cksum < "$root/scripts/cc-no-fast-math.sh" | cut -d" " -f1)"
+stamp="fast=$fast std=gnu17 REAL_CC=${REAL_CC:-} extra=${extra[*]:-} wrapper=$(cksum < "$root/scripts/cc-no-fast-math.sh" | cut -d" " -f1)"
 if [ -d "$build/objs" ] && [ "$(cat "$build/.flags" 2>/dev/null)" != "$stamp" ]; then
     echo "build flags changed since the last build in $build: rebuilding from scratch"
     clean=1
