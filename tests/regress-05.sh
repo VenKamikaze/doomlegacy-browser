@@ -27,6 +27,14 @@ TESTS=(
   "tests/sprite-column-oob.sh" "tests/draw-independence.sh" "tests/demo-hash.sh" "tests/savegame-old.sh" "tests/savegame-f3.sh"
   "tests/savegame-malformed.sh" "tests/bots-level-start.sh" "tests/bots-native-wasm.sh" "tests/savegame-portable.sh"
 )
+# QUICK=1: only what a merge of another brief could change (the named netplay scenarios, join-wait, smoke, demo-hash)
+if [[ -n ${QUICK:-} ]]; then
+  TESTS=(
+    "node tests/web/netplay.js hidden-joiner frozen-short join-drop join-late-ready hot-join-browser errors knobs"
+    "node tests/web/netplay.js --runs 3 impaired"
+    "tests/net/test-join-wait.sh" "node tests/web/smoke.js" "tests/demo-hash.sh"
+  )
+fi
 for t in "${TESTS[@]}"; do
   if awk -F'\t' -v c="$t" '$1=="PASS" && $3==c {f=1} END {exit !f}' "$LOG"; then
     echo "skip (passed): $t"; continue
