@@ -434,7 +434,7 @@ if [ "$quick" = 0 ]; then
     # The per-tic records, for the determinism check of AC3: pages cannot write them on a site with testMode false, so this script (not the
     # guide, which never mentions it) makes a test-mode copy of the site next to it, only while the games run, and runs netplay.js `site`:
     # two Chromium pages and a native player, every machine's -testdump identical. The copy plays Freedoom 1, not the shareware IWAD the
-    # site serves: with DOOM1.WAD a browser guest differs in the record of one tic about a second into the game (bugs.md L91).
+    # site serves. (It did so because with DOOM1.WAD a browser guest differed in the record of one tic about a second into the game: bugs.md L91, fixed by F5. The IWAD is unchanged here.)
     [ -f "$root/testdata/freedoom1.wad" ] || die "testdata/freedoom1.wad is missing (scripts/fetch-test-data.sh --only freedoom)"
     TESTSITE="$SITE/check-deploy-test"
     note "test-mode copy for the per-tic records: $TESTSITE (inside the game's directory, under the guide's settings; Freedoom 1; removed afterwards)"

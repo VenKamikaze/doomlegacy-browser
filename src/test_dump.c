@@ -29,6 +29,11 @@
 //   -testwalk FROM TO     the local player (the first one) walks forward, running, with
 //                         this machine's ticcmds built for game tics FROM to TO: a human
 //                         who is moving at the join, with no input device
+//   -testrunlag N         (F5, server) this machine runs its own game tics N tics behind the
+//                         ones it has made, as a host does after a stall: it makes tics past
+//                         the one that adds a joining player (bugs.md L91)
+//   -teststall MS EVERY   (F5) from game tic 20, sleep MS ms after every EVERYth game tic: a host that
+//                         stalls its frame loop and makes several tics at once past an add (bugs.md L91)
 //   -testconnectpasses    (brief 04) every 2 s, while CL_ConnectToServer or the repair download
 //                         loop runs, print how many passes it made: "TEST: connect passes: ..."
 //   -testcensus           print how many thinkers of each kind the level has,
@@ -1283,6 +1288,21 @@ void TestImpair_Report( void )
     impair_on = 0;  // once
 }
 
+// -testrunlag N: how many tics the server's own game runs behind the tics it has made.
+int TestDump_RunLag( void )
+{
+    static int  lag = -1;
+    int i;
+    if( lag < 0 )
+    {
+        lag = 0;
+        i = M_CheckParm( "-testrunlag" );
+        if( i && M_IsNextParm() )  lag = atoi( M_GetNextParm() );
+        if( lag < 0 )  lag = 0;
+    }
+    return lag;
+}
+
 // -testwalk: called at the end of G_BuildTiccmd for the local player.
 void TestDump_Walk( ticcmd_t * cmd, int which_player )
 {
@@ -1313,8 +1333,25 @@ void TestDump_SavegameLoaded( void )
     slow_done = 0;
 }
 
+// -teststall MS EVERY (F5, any machine): from game tic 20, sleep MS ms after every EVERYth game tic: a host that stalls
+// its frame loop, then makes several tics at once (bugs.md L91).
+static int  stall_ms = -1, stall_every = 1;
+
 void TestDump_SlowTic( void )
 {
+    if( stall_ms < 0 )
+    {
+        int i = M_CheckParm( "-teststall" );
+        stall_ms = 0;
+        if( i && i + 2 < myargc )
+        {
+            stall_ms = atoi( myargv[i + 1] );
+            stall_every = atoi( myargv[i + 2] );
+            if( stall_every < 1 )  stall_every = 1;
+        }
+    }
+    if( stall_ms > 0 && gametic >= 20 && (gametic % stall_every) == 0 )
+        I_Sleep( stall_ms );
     if( ! slow_loaded || slow_ms <= 0 || slow_done >= slow_count )  return;
     if( slow_done == 0 )
         printf( "TEST: slow tics: %d ms in each of the first %d tics, from gametic %u\n", slow_ms, slow_count, (unsigned) gametic );

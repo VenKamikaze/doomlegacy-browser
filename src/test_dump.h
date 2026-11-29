@@ -36,6 +36,9 @@ byte TestImpair_Send( void );
 // Print the counts ("TEST: impair: ..."); a no-op without the option.
 void TestImpair_Report( void );
 
+// Test-only -testrunlag N (F5): the server's own game runs N tics behind the tics it has made (0 without the option).
+int TestDump_RunLag( void );
+
 // Test-only -testwalk FROM TO: makes the local player's ticcmd walk forward for
 // game tics FROM..TO-1. Called by G_BuildTiccmd; nothing without the option.
 #include "d_ticcmd.h"
