@@ -29,7 +29,7 @@
 //               WebSocket). The scheme must be in lower case, and the URL at most 159 characters. '' (the default)
 //               offers no network game: the page passes no relay and the game refuses -relay with a message.
 //               When this names a relay, the page address cannot change it, not even with ?test=1 (relay=,
-//               relay_wt= and relay_cert= are ignored): any page accepts ?test=1, and a crafted link must not send
+//               relay_wt= and relay_cert= are ignored): a page with testMode true accepts ?test=1, and a crafted link must not send
 //               visitors to another relay. A page whose config.js names none takes relay= only with ?test=1 and only when
 //               it is served from this machine (localhost, 127.x.x.x, ::1): elsewhere it offers no network game at all.
 //               doco/browser/data-hosting.md says what the relay needs.

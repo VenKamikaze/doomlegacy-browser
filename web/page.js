@@ -79,8 +79,9 @@
   // (a loopback host name) can take one from the address bar, with the knobs for a development relay; on any other host
   // they are ignored too. When config.js names one, the address bar cannot change the relay
   // or its WebTransport address and certificate (relay=, relay_wt=, relay_cert= are ignored, with a note in the console):
-  // any deployed page accepts ?test=1, and a crafted link must not send visitors to another relay. impair= and args=
-  // stay test hooks. Nothing in the address bar has any effect without ?test=1.
+  // a page with testMode: true (a test copy) or served from this machine acts on ?test=1, and a crafted link must not send
+  // visitors to another relay there either. impair= and args= stay test hooks. Nothing in the address bar has any effect
+  // without ?test=1, and ?test=1 has none on a deployed page with testMode: false.
   // The scheme is lower case only: vnet compares it case-sensitively. MAX_RELAY is the game's limit too (src/i_vnet.c).
   var MAX_RELAY = 159;
   // relay=, relay_wt= and relay_cert= act only on a page served from this machine (a loopback host name, LOOPBACK, above): a

@@ -144,6 +144,7 @@ block() {
 }
 need=(rsync site-config httpd-modules "$site_block" relay-build relay-build-server relay-user relay-unit curl-checks curl-server desktop-join)
 if [ "$wt" = 1 ]; then need+=(relay-cert-hook relay-sysctl); else need+=(relay-unit-ws); fi
+[ "$tls" = 1 ] && need+=(apache-site-ssl)
 for b in "${need[@]}"; do [ -n "$(block "$b")" ] || die "the guide has no block marked check-deploy: $b"; done
 
 # ---- the site: the files the rsync line copies, config.js -------------------------------------------
@@ -245,6 +246,18 @@ expect "apachectl configtest: the guide's modules and doom.conf load" "$t" "Synt
 "$httpd" -f "$a/conf/httpd.conf" -k start || die "Apache did not start: $(tail -5 "$a/logs/error_log" 2>/dev/null)"
 for i in $(seq 1 50); do [ -f "$a/run/httpd.pid" ] && break; sleep 0.1; done
 echo "127.0.0.1 $HOST # check-deploy" >> /etc/hosts; hosts_added=1
+if [ "$tls" = 1 ]; then
+    # The guide's order: Apache runs with the port-80 file alone (certbot's webroot challenge needs it), then the 443 file is added and Apache reloaded.
+    note "Apache with the port-80 file alone (the state in which certbot runs)"
+    expect "port 80 answers before the 443 virtual host exists: the ACME path is served (404, no redirect)" "$(curl -sI "http://$HOST/.well-known/acme-challenge/x" | head -1)" '^HTTP/1.1 404'
+    expect "and everything else is redirected to https" "$(curl -sI "http://$HOST/games/doom/" | head -1)" '^HTTP/1.1 301'
+    ! (exec 3<>/dev/tcp/127.0.0.1/443) 2>/dev/null && ok "nothing listens on 443 yet" || bad "something listens on 443 before the guide's doom-ssl.conf is included"
+    block apache-site-ssl | sed "s|/etc/letsencrypt/live/$HOST/|$le/|g; s|/run/httpd/|$a/run/|g" > "$a/conf/extra/doom-ssl.conf"
+    echo "Include conf/extra/doom-ssl.conf" >> "$a/conf/httpd.conf"
+    expect "apachectl configtest with doom-ssl.conf included" "$("$httpd" -f "$a/conf/httpd.conf" -t 2>&1)" "Syntax OK"
+    "$httpd" -f "$a/conf/httpd.conf" -k graceful || die "Apache did not reload"
+    sleep 1.5
+fi
 
 # ---- the relay: built with the guide's lines ----------------------------------------------------------
 note "the relay"

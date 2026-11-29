@@ -56,7 +56,7 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/check-site.XXXXXX")" || exit 2
 trap 'rm -rf "$tmp"' EXIT
 
 # hdr FILE [curl options...]: the response headers of a HEAD-like request for $url$FILE (the body is not kept)
-hdr() { local f="$1"; shift; curl -s "${curl_opts[@]}" -o /dev/null -D - "$@" "$url$f" | tr -d '\r'; }
+hdr() { local f="$1"; shift; curl -sI "${curl_opts[@]}" "$@" "$url$f" | tr -d '\r'; }
 status() { printf '%s\n' "$1" | sed -n '1s/^HTTP\/[0-9.]* \([0-9]*\).*/\1/p'; }
 header() { printf '%s\n' "$1" | sed -n "s/^$2: *//Ip" | tail -1; }
 
@@ -106,16 +106,55 @@ printf '%s' "$(header "$h" cache-control)" | grep -qi 'no-cache' && ok "legacy.w
 # ---- config.js ----------------------------------------------------------------------------------------
 note "config.js"
 curl -s "${curl_opts[@]}" -o "$tmp/config.js" "$url"config.js
-cfg="$(sed 's|^[[:space:]]*//.*$||' "$tmp/config.js")"          # without the comment lines (a URL has // in it)
-if printf '%s' "$cfg" | grep -Eq 'testMode: *true'; then
-    [ "$testmode_ok" = 1 ] && ok "config.js: testMode: true (a test copy, as asked with --test-mode-ok)" \
-        || bad "config.js has testMode: true: a link with ?test=1 hands a visitor's game any command-line arguments (deploy.md, config.js). Set it to false"
-elif printf '%s' "$cfg" | grep -Eq 'testMode: *false'; then ok "config.js: testMode: false"
-else bad "config.js has no testMode: false: it is from a build before brief 06 (the page then acts on ?test=1 anywhere), or hand-edited"; fi
+# What config.js sets, evaluated (node) rather than read as text: a file can keep "testMode: false" in its object and set
+# window.DL_CONFIG.testMode = true afterwards, or select another data entry (data: freedoom1).
+cfg_testmode=""; relay_url=""; data_url=""; data_size=""; data_sha=""; cfg_ok=0
+if command -v node >/dev/null; then
+    evald="$(node -e '
+        const vm = require("vm"), fs = require("fs");
+        const w = {}; const ctx = vm.createContext({ window: w, console });
+        try { vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), ctx, { timeout: 2000 }); } catch (e) { console.log("ERROR " + e.message); process.exit(0); }
+        const c = w.DL_CONFIG;
+        if (!c || typeof c !== "object") { console.log("ERROR window.DL_CONFIG is not set"); process.exit(0); }
+        const d = c.data || {};
+        console.log("TESTMODE " + String(c.testMode));
+        console.log("RELAY " + (typeof c.relay === "string" ? c.relay : ""));
+        console.log("URL " + (d.url || "")); console.log("SIZE " + (d.size || 0)); console.log("SHA " + (d.sha256 || ""));
+    ' "$tmp/config.js" 2>&1)"
+    case "$evald" in
+        ERROR*|"") bad "config.js does not evaluate: ${evald#ERROR }" ;;
+        *) cfg_ok=1
+           cfg_testmode="$(printf '%s\n' "$evald" | sed -n 's/^TESTMODE //p')"; relay_url="$(printf '%s\n' "$evald" | sed -n 's/^RELAY //p')"
+           data_url="$(printf '%s\n' "$evald" | sed -n 's/^URL //p')"; data_size="$(printf '%s\n' "$evald" | sed -n 's/^SIZE //p')"
+           data_sha="$(printf '%s\n' "$evald" | sed -n 's/^SHA //p')" ;;
+    esac
+else
+    # no node: read it as text, and refuse what text cannot settle: any testMode assignment other than one "testMode: false"
+    cfg="$(sed 's|^[[:space:]]*//.*$||' "$tmp/config.js")"
+    n_tm="$(printf '%s' "$cfg" | grep -c 'testMode')"
+    if [ "$n_tm" = 1 ] && printf '%s' "$cfg" | grep -Eq "testMode['\"]?: *false"; then cfg_testmode=false; cfg_ok=1
+    elif printf '%s' "$cfg" | grep -Eq "testMode['\"]?: *true"; then cfg_testmode=true; cfg_ok=1
+    else cfg_testmode="unclear"; cfg_ok=1; fi
+    relay_url="$(printf '%s' "$cfg" | sed -n "s/^ *relay: *['\"]\([^'\"]*\)['\"].*/\1/p" | head -1)"
+    data_url="$(printf '%s' "$cfg" | sed -n "s/^ *url: *['\"]\([^'\"]*\)['\"].*/\1/p" | head -1)"
+    data_size="$(printf '%s' "$cfg" | sed -n "s/^ *size: *\([0-9]*\).*/\1/p" | head -1)"
+    data_sha="$(printf '%s' "$cfg" | sed -n "s/^ *sha256: *['\"]\([0-9a-f]*\)['\"].*/\1/p" | head -1)"
+    note "no node: config.js is read as text (install node for the exact check: a later assignment or another data entry is not seen)"
+    if printf '%s' "$cfg" | grep -Eq 'DL_CONFIG\.[A-Za-z_]+ *='; then bad "config.js assigns to a property of window.DL_CONFIG after its definition (a later change of the data or of testMode): needs node to be read"; fi
+    if printf '%s' "$cfg" | grep -Eq 'data: *[A-Za-z_]'; then bad "config.js selects its data by name (data: NAME): needs node to know which file"; fi
+fi
+if [ "$cfg_ok" = 1 ]; then
+    case "$cfg_testmode" in
+        true) [ "$testmode_ok" = 1 ] && ok "config.js: testMode is true (a test copy, as asked with --test-mode-ok)" \
+                || bad "config.js sets testMode to true: a link with ?test=1 hands a visitor's game any command-line argument (deploy.md, config.js). Set it to false" ;;
+        false) ok "config.js: testMode is false" ;;
+        unclear) bad "config.js sets testMode in a way text cannot settle (an assignment other than a single testMode: false): needs node" ;;
+        *) bad "config.js: testMode is \"$cfg_testmode\", not false: it is from a build before brief 06 (the page then acts on ?test=1 anywhere), or hand-edited" ;;
+    esac
+fi
 pagejs="$(curl -s "${curl_opts[@]}" "$url"page.js)"      # (not piped into grep -q: with pipefail a match that ends the pipe early would count as a failure)
 [[ "$pagejs" == *"DL_CONFIG.testMode"* ]] && ok "page.js has the test-mode gate (testMode is read)" \
     || bad "page.js does not read testMode: a build from before brief 06 acts on ?test=1 on any host"
-relay_url="$(printf '%s' "$cfg" | sed -n "s/^ *relay: *'\([^']*\)'.*/\1/p" | head -1)"
 if [ -z "$relay_url" ]; then
     [ "$relay" = 0 ] && ok "config.js: relay is empty (no network games, as asked)" || { bad "config.js: relay is empty: the page offers no network game (use --no-relay if that is meant)"; relay=0; }
 else
@@ -123,9 +162,6 @@ else
     printf '%s' "$relay_url" | grep -Eq '^wss?://[]A-Za-z0-9.:[-]+/' || bad "config.js: relay is not a lower-case ws:// or wss:// URL with a path"
     [ "$scheme" = https ] && ! printf '%s' "$relay_url" | grep -q '^wss://' && bad "the page is https but the relay is $relay_url: a browser refuses a ws:// connection from an https page (mixed content)"
 fi
-data_url="$(printf '%s' "$cfg" | sed -n "s/^ *url: *'\([^']*\)'.*/\1/p" | head -1)"
-data_size="$(printf '%s' "$cfg" | sed -n "s/^ *size: *\([0-9]*\).*/\1/p" | head -1)"
-data_sha="$(printf '%s' "$cfg" | sed -n "s/^ *sha256: *'\([0-9a-f]*\)'.*/\1/p" | head -1)"
 
 # ---- the game data ------------------------------------------------------------------------------------
 if [ "$data" = 1 ]; then
@@ -157,7 +193,6 @@ fi
 
 # ---- no directory listing, no needless headers -------------------------------------------------------
 note "the rest of the directory"
-for d in "" "nosuchdir/"; do :; done
 h="$(hdr "no-such-file-check-site")"
 [ "$(status "$h")" = 404 ] && ok "a missing file answers 404" || bad "a missing file answers $(status "$h"), not 404"
 h="$(hdr doomlegacy.wasm)"

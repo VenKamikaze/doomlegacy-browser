@@ -155,22 +155,50 @@ LoadModule ssl_module modules/mod_ssl.so
 LoadModule socache_shmcb_module modules/mod_socache_shmcb.so
 ```
 
-and add `Include conf/extra/doom.conf` at the end. Then create `/etc/httpd/conf/extra/doom.conf` (fold the `<Directory>`/`DeflateAlterETag` parts and the three proxy lines into your existing `:443` virtual host instead, if you have one):
+and add `Include conf/extra/doom.conf` at the end. The configuration comes in two files, because the certificate has to be fetched while Apache already answers on port 80 and the 443 virtual host cannot start before it exists. First `/etc/httpd/conf/extra/doom.conf`, the port-80 virtual host only (if you have a `:80` virtual host already, give it the redirect and keep the ACME exception):
 
 <!-- check-deploy: apache-site -->
+```apache
+<VirtualHost *:80>
+    ServerName game.example.org
+    DocumentRoot "/srv/http"
+    # Everything to HTTPS, except Let's Encrypt's challenge files. (The host name is written out: a
+    # request's own Host header must not decide where the redirect goes.)
+    RewriteEngine on
+    RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
+    RewriteRule ^ https://game.example.org%{REQUEST_URI} [R=301,L]
+</VirtualHost>
+```
+
+Then the certificate, in this order:
+
+1. Start Apache with that file alone:
+
+   ```bash
+   sudo apachectl configtest && sudo systemctl enable --now httpd
+   ```
+
+2. Get the certificate. For a host reachable from the internet on TCP 80, `certbot` gets a Let's Encrypt one through the running Apache (`sudo pacman -S certbot`). If TCP 80 is not reachable from the internet, use certbot's DNS challenge instead.
+
+   ```bash
+   sudo certbot certonly --webroot -w /srv/http -d game.example.org
+   sudo systemctl enable --now certbot-renew.timer      # the timer Arch's certbot package ships; systemctl list-timers shows it
+   ```
+
+   Add a deploy hook that reloads Apache after a renewal, `/etc/letsencrypt/renewal-hooks/deploy/httpd.sh` (then `sudo chmod +x` it):
+
+   ```sh
+   #!/bin/sh
+   systemctl reload httpd
+   ```
+
+3. Now the 443 virtual host: create `/etc/httpd/conf/extra/doom-ssl.conf` (fold the `<Directory>`/`DeflateAlterETag` parts and the three proxy lines into your existing `:443` virtual host instead, if you have one), add `Include conf/extra/doom-ssl.conf` under the first `Include`, and reload:
+
+<!-- check-deploy: apache-site-ssl -->
 ```apache
 Listen 443
 # TLS session resumption, as Arch's conf/extra/httpd-ssl.conf sets it (leave it out if you include that file)
 SSLSessionCache "shmcb:/run/httpd/ssl_scache(512000)"
-
-<VirtualHost *:80>
-    ServerName game.example.org
-    DocumentRoot "/srv/http"
-    # Everything to HTTPS, except Let's Encrypt's challenge files.
-    RewriteEngine on
-    RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
-    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
-</VirtualHost>
 
 <VirtualHost *:443>
     ServerName game.example.org
@@ -209,6 +237,10 @@ SSLSessionCache "shmcb:/run/httpd/ssl_scache(512000)"
 </VirtualHost>
 ```
 
+   ```bash
+   sudo apachectl configtest && sudo systemctl reload httpd
+   ```
+
 Notes:
 
 - `Listen 443` is only needed if nothing else in your configuration already listens on 443 (Arch's stock `conf/extra/httpd-ssl.conf` does; don't include both).
@@ -216,29 +248,6 @@ Notes:
 - Every file but the IWAD is `no-cache`, the wasm and `legacy.wad` included. A long `max-age` on `doomlegacy.wasm` would let a browser keep an old wasm next to a new `doomlegacy.js` after a redeploy, and the game then fails to start. (`data-hosting.md`'s example uses a `<FilesMatch "\.wad$">` rule for the data; that would also catch `legacy.wad`, which is why the rule here names `doom1.wad`.)
 - Caddy and nginx work as well: the relay's `README.md` (`ext/vnet/relay/README.md`, "TLS (`wss://`) in front of the relay") has the proxy snippets. Serve the same files with the same types and cache headers.
 
-### The certificate
-
-For a host reachable from the internet on TCP 80, `certbot` gets a Let's Encrypt certificate (`sudo pacman -S certbot`). Get it first with the 443 virtual host commented out (Apache will not start while the certificate files are missing), or with `--standalone` while Apache is stopped, then enable the 443 virtual host:
-
-```bash
-sudo certbot certonly --webroot -w /srv/http -d game.example.org
-sudo systemctl enable --now certbot-renew.timer      # the timer Arch's certbot package ships; systemctl list-timers shows it
-```
-
-Add a deploy hook that reloads Apache after a renewal, `/etc/letsencrypt/renewal-hooks/deploy/httpd.sh` (then `sudo chmod +x` it):
-
-```sh
-#!/bin/sh
-systemctl reload httpd
-```
-
-If TCP 80 is not reachable from the internet, use certbot's DNS challenge instead.
-
-Then:
-
-```bash
-sudo apachectl configtest && sudo systemctl enable --now httpd    # or: sudo systemctl reload httpd
-```
 
 ## 4. The relay
 
@@ -398,7 +407,7 @@ The empty assignments clear the main unit's values: no capabilities at all. Brow
 
 (Measured on 4 cores with every machine's drawing switched off, `-testnodisplay`, which changes the game's own CPU use and not its traffic; the host's bytes include the start of the game, when it sends each player its configuration.) A guest's traffic does not grow with the room; the host's datagram rate grows with the players (35 per other player), and its bytes faster (a tic packet carries every player's input: about 90 bytes with 8 players, 150 with 14).
 
-So **the defaults are enough for the relay's default room of 8 players**: the host uses 41 % of `-client-pps` and 4 % of `-client-bps`. For a bigger room, raise the room size and the packet rate: `-max-members 12 -client-pps 1000` leaves the 12-player host (387 a second) at 39 % of the limit; 14 players (462 a second) is the most tested. **16 players do not work at all, with any limits**: a room of 15 or 16 players all starting together stalls in the game itself (`bugs.md` L90), and its resends then hit the rate limit. Nothing else needs raising: `-client-bps` has room up to 14 players (11 %).
+So **the relay's defaults are enough for the 8 players of its default room**: the host uses 41 % of `-client-pps` and 4 % of `-client-bps`. **They are also enough up to 14 players**, the most that was measured: the host's 462 datagrams a second are 77 % of `-client-pps` and its 68,700 bytes a second 11 % of `-client-bps`. For a room of more than 8, raise only `-max-members` to the number of players (`-max-members 14`); `-client-pps 1000` is optional headroom (the host would then use 46 %), for bursts such as a resend after a loss. **Rooms of 15 or more players were found not to work when they all start together**: the game itself stalls (`bugs.md` L90), and its resends then hit the rate limit. A room of 15 or 16 whose players join one at a time was not tried.
 
 **A joining player** (the savegame download). The host sends the savegame as file fragments of 1,100 bytes, paced by the game at one fragment a tic (`net_bandwidth`, `src/d_netfil.c`): 35 datagrams and 38 KB a second to the joiner for as long as the download lasts (half a second for a small level, 0.5 s measured in a browser with 6 bots). Measured with an 8-player room and a late joiner (`measure-relay.sh 8 --late`), the relay's frames in, all members together, in 0.1 s windows: median 490 a second, peak 550. So a join is no burst for the relay, and `rate_limited` stayed at 0.
 
@@ -519,17 +528,17 @@ The `--http1.1` matters if your Apache also speaks HTTP/2: a WebSocket upgrade i
 
 Then play:
 
-The page's own host and join buttons and invite links (brief 05) are not in this branch yet, so until they are, a network game can be started on a page only with the test hooks, which your site rightly does not have. To play-test the site, make a **test copy** of it next to the site, with `testMode: true`, and remove it when you are done:
+The page's own host and join buttons and invite links (brief 05) are not in this branch yet, so until they are, a network game can be started on a page only with the test hooks, which your site rightly does not have. To play-test the site, make a **test copy** of it next to the site, with `testMode: true`. While it exists, anyone who knows its address can use the test hooks on it, so give it an unguessable name (`test-7f3a91c2` below: make up your own) and remove it when you are done:
 
 ```bash
-ssh you@game.example.org 'cd /srv/http/games/doom && mkdir test && ln doomlegacy.js doomlegacy.wasm legacy.wad doom1.wad index.html page.css page.js iwads.js data.js test/ && sed "s/testMode: false/testMode: true/" config.js > test/config.js'
+ssh you@game.example.org 'cd /srv/http/games/doom && mkdir test-7f3a91c2 && ln doomlegacy.js doomlegacy.wasm legacy.wad doom1.wad index.html page.css page.js iwads.js data.js test-7f3a91c2/ && sed "s/testMode: false/testMode: true/" config.js > test-7f3a91c2/config.js'
 ```
 
-1. Open `https://game.example.org/games/doom/test/?test=1&args=-server%202%20-warp%201%201` in one browser and click to start. The line under the picture says "Hosting room ABC234 (WebTransport)" (the room code is six letters and digits; the console has `vnet: room code ABC234 ...`). The game waits for a second player.
-2. Open `https://game.example.org/games/doom/test/?test=1&args=-connect%20ABC234` in another browser (another machine, a private window, a phone) and click to start: the game starts on both. More players, or a player joining a game in progress, use the same address.
+1. Open `https://game.example.org/games/doom/test-7f3a91c2/?test=1&args=-server%202%20-warp%201%201` in one browser and click to start. The line under the picture says "Hosting room ABC234 (WebTransport)" (the room code is six letters and digits; the console has `vnet: room code ABC234 ...`). The game waits for a second player.
+2. Open `https://game.example.org/games/doom/test-7f3a91c2/?test=1&args=-connect%20ABC234` in another browser (another machine, a private window, a phone) and click to start: the game starts on both. More players, or a player joining a game in progress, use the same address.
 3. A desktop player joins with the code (section 5): `build/native/bin/doomlegacy -iwad testdata/doom1.wad -relay game.example.org:7777 -connect ABC234`.
 4. The transport: in each browser's console (F12) the game says `vnet: transport relay-wt`: WebTransport (or `relay-ws`: the WebSocket, which works as well; a desktop player says `relay-udp`). On the server `curl -s 127.0.0.1:8081/stats` shows `"webtransports":2` (no space) while two browsers play, and `wt_rx_queue_drops`, `wt_datagram_drops` and `rate_limited` stay 0.
-5. `ssh you@game.example.org 'rm -r /srv/http/games/doom/test'`.
+5. `ssh you@game.example.org 'rm -r /srv/http/games/doom/test-7f3a91c2'`.
 
 ## Without TLS
 
@@ -597,7 +606,7 @@ The page's line under the picture (`window.dlNet`) and the game's own message bo
 | joining takes about 3 s longer than it should | the game tries WebTransport first; with UDP 443 closed and silently dropped (or the relay without WebTransport) it waits for that try to time out. Harmless |
 | `?test=1` seems to do nothing on the site | as designed: `testMode` is `false` (section 2) |
 | `wt_rx_queue_drops` or `wt_datagram_drops` grows in `/stats` | the relay's WebTransport queues overflowed: see the relay's README, "Sizing WebTransport" |
-| `rate_limited` grows in `/stats` during games | a member sends more than `-client-pps` or `-client-bps` allow: a room of more than about 12 players, or a stalled game that resends (`bugs.md` L90): see the limits above |
+| `rate_limited` grows in `/stats` during games | a member sends more than `-client-pps` or `-client-bps` allow: a stalled game that resends (a room of 15 or more starting together, `bugs.md` L90), or a room of more than 14 players: see the limits above |
 | the relay logs a certificate warning | the renewal hook did not run: run it by hand and check `sudo certbot renew --dry-run` |
 
 ## What was checked where
