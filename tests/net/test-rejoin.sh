@@ -13,6 +13,7 @@
 # for every tic they share. Without the clearing of a slot's ticcmds (the clients of this room keep A's last
 # 32 ticcmds in the slot), C runs A's walk for B's player in the tics the host made before B was added.
 #
+#   HOST_HOOK="-teststall 100 2" tests/net/test-rejoin.sh   # the host stalls its frames instead (a state a real host is in; fails the old code only now and then)
 #   tests/net/test-rejoin.sh [--bin FILE] [--keep DIR] [--runs N] [--iwad NAME]
 # Exit 0 if every run passed.
 set -uo pipefail
@@ -80,7 +81,7 @@ wait_tics() {   # FILE N LIMIT-SECONDS PID
     return 1
 }
 
-start_one s 0 -server 1 -udpport "$port" -warp 1 1 -testrunlag 4
+start_one s 0 -server 1 -udpport "$port" -warp 1 1 ${HOST_HOOK:--testrunlag 4}
 wait_tics "$work/s/s.bin" $((join_after * 35)) 60 "$pid_s" || { echo "the host did not get going"; exit 1; }
 start_one c 1 -connect 127.0.0.1 -udpport "$port" -clientport $((port + 1))
 wait_tics "$work/c/c.bin" 175 90 "$pid_c" || { echo "C did not get going"; tail -3 "$work/c/out.txt"; exit 1; }
@@ -117,10 +118,10 @@ for n in c b; do
 done
 faults='consistency (fault|failure)|desync|out of sync|Client repair|Report: gametic|Kick (node|player)'
 if grep -qiE "$faults" "$work/s/out.txt" "$work/c/out.txt" "$work/b/out.txt" 2>/dev/null; then
-    check "no consistency fault or repair in the logs" 1
+    check "no consistency fault or repair line in the logs (blind under -testrunlag: the clients run ahead of the host's gametic and the server checks only tics it has run; the file comparisons above are what finds a difference)" 1
     grep -iE "$faults" "$work/s/out.txt" "$work/c/out.txt" "$work/b/out.txt" | head -5
 else
-    check "no consistency fault or repair in the logs" 0
+    check "no consistency fault or repair line in the logs (blind under -testrunlag: the file comparisons above are what finds a difference)" 0
 fi
 if [ "$fail" = 0 ]; then echo "rejoin: PASS"; else echo "rejoin: FAIL"; [ -n "$keep" ] || echo "(use --keep DIR to keep the logs)"; fi
 exit "$fail"

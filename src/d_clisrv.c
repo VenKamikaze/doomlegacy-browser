@@ -368,7 +368,10 @@ static byte     update_player_count_request = 0;  // for XNetCmd, as the list is
 // Index for netcmds and textcmds
 #define BTIC_INDEX( tic )  ((tic)%BACKUPTICS)
 // Index using BTIC_INDEX
-static byte     netcmd_tic_hash[BACKUPTICS];  // tic hash for the BACKUPTIC
+// The lap of the tic that a slot of the ring holds (btic_hash), or NETCMD_HASH_NONE: no tic of any lap.
+// (A byte could not say it: every value is some lap's. bugs.md L91.)
+#define NETCMD_HASH_NONE  0x100
+static uint16_t netcmd_tic_hash[BACKUPTICS];  // tic hash for the BACKUPTIC
 static byte     netseq[BACKUPTICS];   // bit per tic packet seq, ready=0xFF
 // The number of tics of the packet whose sections netseq[] records, at its start tic's slot.
 // Packets with the same start tic but another length are split in other sections.
@@ -530,7 +533,7 @@ static void D_Clear_ticcmd(int tic)
     int i;
     int btic = BTIC_INDEX( tic );
 
-    netcmd_tic_hash[btic] = 0;
+    netcmd_tic_hash[btic] = NETCMD_HASH_NONE;
     netseq[btic] = 0;
     netseq_numtics[btic] = 0;
 
@@ -544,6 +547,15 @@ static void D_Clear_ticcmd(int tic)
     }
     textcmdbuff[btic].len = 0;  // all players
     DEBFILE(va("Clear tic %5d [%2d]\n", tic, btic));
+}
+
+// A client that starts a game (or a join) has no tic in its ring: the ticcmds of a game before, in this
+// process, are not those of tics 0 to 31 of this one (their lap is 0 as well). bugs.md L91.
+static void CL_Reset_tic_ring( void )
+{
+    int i;
+    for( i=0; i<BACKUPTICS; i++ )
+        netcmd_tic_hash[i] = NETCMD_HASH_NONE;
 }
 
 
@@ -5102,6 +5114,7 @@ static void server_cfg_handler( byte nnode )
     {
         // Clients not on the server, update to server time.
         maketic = gametic = cl_need_tic = read_N32( &  netbuffer->u.servercfg.gametic );
+        CL_Reset_tic_ring();
         CL_Rebase_Pending_Pause();  // new gametic base
     }
 
@@ -5731,11 +5744,7 @@ static void servertic_handler( byte nnode )
             D_Clear_ticcmd(btic);
             // The ticcmds of the players that are not in this packet's cmd_player_mask are empty, also
             // for a slot that the tic of a player that has left or has yet to join left (bugs.md L91).
-            for( j=0; j<MAXPLAYERS; j++ )
-            {
-                if( ! players[j].bot )  // (a bot's ticcmd is made by G_Ticker, on every machine, from the slot as it is)
-                    memset( &netcmds[btic][j], 0, sizeof(ticcmd_t) );
-            }
+            memset( netcmds[btic], 0, sizeof(netcmds[btic]) );
             netcmd_tic_hash[btic] = slot_hash;  // after clear
         }
         // The sections of a packet are recorded at its start tic's slot, which is the one
@@ -6276,8 +6285,8 @@ void SV_Maketic(void)
     }
     // The tic goes out with the players that are in the game when it is made, and the other machines run an
     // empty ticcmd for the rest: so does this one, for a player that is added after this tic (bugs.md L91).
-    // (playeringame and not ticcmd_player_mask, which a loaded savegame leaves as it was, and which has no bots:
-    // a bot's ticcmd is made by G_Ticker, on every machine, from the slot as it is.)
+    // (playeringame and not ticcmd_player_mask: a loaded savegame leaves the mask as it was, and it has no bots,
+    // whose ticcmd G_Ticker makes again, in the whole slot, on every machine.)
     for( player=0; player<MAXPLAYERS; player++ )
     {
         if( ! playeringame[player] )
@@ -6786,6 +6795,33 @@ int CL_TestServerTics( void )
     int fails = 0, cases = 0;
 
     netbuffer = (netbuffer_t *) rawbuf;
+    // (F5, L91) a game before in this process left a ticcmd of player 1 in the slot of tic 5, with its lap 0, the lap of
+    // tics 0 to 31 of a new game: a packet that does not name player 1 must leave it empty after the ring is reset
+    cases++;
+    {
+        int bad;
+        cl_need_tic = maketic = gametic = 5;
+        CL_num_ticcmd_per( 1 );
+        memset( netcmds[5], 0, sizeof(netcmds[5]) );
+        netcmds[5][1].forwardmove = 50;
+        memset( netcmd_tic_hash, 0, sizeof(netcmd_tic_hash) );
+        CL_Reset_tic_ring();
+        memset( netbuffer, 0x55, sizeof(netbuffer_t) );
+        netbuffer->packettype = PT_SERVERTICS;
+        netbuffer->u.serverpak.starttic = 5;
+        netbuffer->u.serverpak.numtics = 1;
+        write_N32( & netbuffer->u.serverpak.cmd_player_mask, 1 );
+        netbuffer->u.serverpak.cmds_offset = 0;
+        netbuffer->u.serverpak.num_cmds_present = 1;
+        netbuffer->u.serverpak.num_textcmd = 0;
+        netbuffer->u.serverpak.flags = 0;
+        memset( &netbuffer->u.serverpak.cmds[0], 0, sizeof(ticcmd_t) );
+        servertic_handler( 0 );
+        bad = ( netcmds[5][1].forwardmove != 0 || cl_need_tic != 6 );
+        printf( "TEST: servertics a slot of an earlier game: player 1's forwardmove %d (want 0), cl_need_tic %u (want 6): %s\n",
+                netcmds[5][1].forwardmove, (unsigned) cl_need_tic, bad? "FAIL" : "ok" );
+        fails += bad;
+    }
     // the two sections of a packet of 30 tics come in order: all of it
     cases++; st_reset( 100 ); st_section( 100, 30, 0, 2, 0 ); st_section( 100, 30, 1, 2, 0 );
     fails += st_check( "sections in order", 100, 130, 130 );
