@@ -169,6 +169,9 @@ static mix_channel_t  mix_channel[ NUM_CHANNELS ];  // channel
 
 // Pitch to stepping lookup, 16.16 fixed point
 static Sint32 steptable[256];
+// The rate the sound effects are mixed for: the device's own, which SDL_mixer may choose (a browser's
+// AudioContext runs at 44100 or 48000 Hz), not SAMPLERATE (bugs.md L110).
+static int mix_rate = SAMPLERATE;
 
 // Volume lookups.
 static int vol_lookup[128 * 256];
@@ -201,7 +204,7 @@ static void setup_mixer_tables(void)
     if (nosoundfx)
         return;
 
-    double base_step = (double)DOOM_SAMPLERATE / (double)SAMPLERATE;
+    double base_step = (double)DOOM_SAMPLERATE / (double)mix_rate;
 
     // This table provides step widths for pitch parameters.
     for (i = 0; i < 256; i++)
@@ -1031,6 +1034,16 @@ void I_StartupSound(void)
       nosoundfx = nomusic = true;
       return;
   }
+
+  if( audspec.freq != mix_rate && audspec.freq > 0 )
+  {
+      // SDL_mixer opened the device at another rate (it allows a frequency change): mix for that one,
+      // or every sound plays too fast or too slow (bugs.md L110).
+      mix_rate = audspec.freq;
+      setup_mixer_tables();
+  }
+  if( number_channels != 2 )
+      GenPrintf( EMSG_warn, "Sound: the device has %d channels, the mixer writes 2\n", number_channels );
 
   Mix_SetPostMix(audspec.callback, NULL);  // after mixing music, add sound fx
 #ifdef DONE_CALLBACK
