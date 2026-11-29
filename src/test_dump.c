@@ -1060,9 +1060,17 @@ void TestDump_ConnectPass( void )
     }
 }
 
+#ifdef OPL_MUSIC
+void Test_RenderMusic( void );   // opl/opl_test.c, option -testmusic
+#endif
+
 void TestDump_Init( void )
 {
     int p;
+
+#ifdef OPL_MUSIC
+    Test_RenderMusic();  // exits when -testmusic is given
+#endif
 
 #ifdef SG_EFFECT_SIZES
     if( M_CheckParm( "-testsizes" ) )

@@ -43,10 +43,13 @@ SRC_MAIN := screen v_video r_draw r_plane r_segs r_sky r_things r_splats \
   d_netcmd d_clisrv d_net d_netfil i_tcp d_items d_main test_dump
 SRC_SDL  := i_system i_video i_sound i_net filesrch endtxt i_main i_nohwr i_web
 SRC_UMI  := doom_umi_api doom_umi_parser doom_umi_lexer doom_umi_keywords
+# OPL music (brief M1): Chocolate Doom's OPL player and Nuked OPL3, in src/opl/.
+SRC_OPL  := opl opl_sdl opl_queue opl3 midifile memio mus2mid i_oplmusic opl_test
 
 SOURCES := $(addprefix src/,$(addsuffix .c,$(SRC_MAIN))) \
            $(addprefix src/sdl/,$(addsuffix .c,$(SRC_SDL))) \
-           $(addprefix src/umapinfo/,$(addsuffix .c,$(SRC_UMI)))
+           $(addprefix src/umapinfo/,$(addsuffix .c,$(SRC_UMI))) \
+           $(addprefix src/opl/,$(addsuffix .c,$(SRC_OPL)))
 OBJS    := $(patsubst src/%.c,$(BUILD)/objs/%.o,$(SOURCES))
 
 # vnet (ext/vnet, a submodule; brief 04): all of its src/*.c with its own flags (C11, POSIX 2008; the ones
@@ -69,7 +72,7 @@ SDLFLAGS := -sUSE_SDL=2 -sUSE_SDL_MIXER=2
 # s_sound.c defines a global detect_music_type, which the static SDL2_mixer
 # (music.c) defines too; a shared library hides its own on native builds. Renaming
 # ours on the command line avoids both a clash and a source change.
-DEFS     := -DLINUX -DSDL2 -DSMIF_SDL -DHAVE_MIXER -Ddetect_music_type=dl_detect_music_type
+DEFS     := -DLINUX -DSDL2 -DSMIF_SDL -DHAVE_MIXER -DOPL_MUSIC -Ddetect_music_type=dl_detect_music_type
 ifeq ($(NOASYNC),1)
 DEFS     += -DDL_NO_ASYNCIFY
 ASYNCFLAGS :=

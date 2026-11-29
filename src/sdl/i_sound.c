@@ -107,6 +107,13 @@
 
 #include "qmus2mid.h"
 
+#ifdef OPL_MUSIC
+// Brief M1: music is played by Chocolate Doom's OPL player and the Nuked OPL3
+// emulator (src/opl/), from the instruments in the IWAD's GENMIDI lump, mixed
+// into SDL_mixer's output at the device's rate.
+# include "opl/opl_music.h"
+#endif
+
 
 
 // MIDI music buffer
@@ -182,6 +189,14 @@ static byte *midi_buffer;
 // Flags for the -nosound and -nomusic options
 extern boolean nosoundfx;
 extern boolean nomusic;
+
+#ifdef OPL_MUSIC
+// True when music goes through the OPL player.  MP3 and Ogg music (a PWAD's)
+// still goes to SDL_mixer; -musicmode mixer sends all of it there, as before.
+static boolean opl_active = false;
+// The registered song, if it is the OPL player's.
+static void * opl_song = NULL;
+#endif
 
 static boolean musicStarted = false;
 static boolean soundStarted = false;
@@ -760,6 +775,14 @@ void I_PlaySong(int handle, byte looping)
   if (nomusic)
     return;
 
+# ifdef OPL_MUSIC
+  if (opl_song)
+  {
+      I_OPL_PlaySong(opl_song, looping);
+      return;
+  }
+# endif
+
   if (music.mus)
   {
       Mix_FadeInMusic(music.mus, looping ? -1 : 1, MUSIC_FADE_TIME);
@@ -773,6 +796,13 @@ void I_PauseSong(int handle)
   if (nomusic)
     return;
 
+# ifdef OPL_MUSIC
+  if (opl_song)
+  {
+      I_OPL_PauseSong();
+      return;
+  }
+# endif
   Mix_PauseMusic();
 #endif
 }
@@ -783,6 +813,13 @@ void I_ResumeSong(int handle)
   if (nomusic)
     return;
 
+# ifdef OPL_MUSIC
+  if (opl_song)
+  {
+      I_OPL_ResumeSong();
+      return;
+  }
+# endif
   Mix_ResumeMusic();
 #endif
 }
@@ -793,6 +830,13 @@ void I_StopSong(int handle)
   if (nomusic)
     return;
 
+# ifdef OPL_MUSIC
+  if (opl_song)
+  {
+      I_OPL_StopSong();   // DMX stopped at once, with no fade
+      return;
+  }
+# endif
   Mix_FadeOutMusic(MUSIC_FADE_TIME);
 #endif
 }
@@ -803,6 +847,15 @@ void I_UnRegisterSong(int handle)
 #ifdef HAVE_MIXER
   if (nomusic)
     return;
+
+# ifdef OPL_MUSIC
+  if (opl_song)
+  {
+      I_OPL_UnRegisterSong(opl_song);
+      opl_song = NULL;
+      return;
+  }
+# endif
 
   if (music.mus)
   {
@@ -839,11 +892,27 @@ int I_RegisterSong( byte music_type, void* data, int len )
   if (nomusic)
     return 0;
 
-  if (music.mus)
+  if (music.mus
+# ifdef OPL_MUSIC
+      || opl_song
+# endif
+     )
   {
       I_SoftError("Two registered pieces of music simultaneously!\n");
       return 0;
   }
+
+# ifdef OPL_MUSIC
+  if (opl_active && (music_type == MUSTYPE_MUS || music_type == MUSTYPE_MIDI))
+  {
+      // The OPL player reads the MUS lump itself (it converts it to MIDI in
+      // memory) and a MIDI lump as it is.
+      opl_song = I_OPL_RegisterSong(data, len);
+      if (opl_song == NULL)
+          I_SoftError("Couldn't load music lump for OPL.\n");
+      return 0;
+  }
+# endif
 
 # ifdef USE_RWOPS
   rwop_music_type = music_type;
@@ -925,6 +994,15 @@ void I_SetMusicVolume(int volume)
   if (nomusic)
     return;
 
+# ifdef OPL_MUSIC
+  if (opl_active)
+  {
+      // DMX's volume is 0 to 127; the game's is 0 to 31.  At 0 nothing is
+      // mixed (the quietest the OPL player makes is not silence).
+      I_OPL_SetMusicVolume((volume * 127) / 31);
+      OPL_SDL_SetSilent(volume == 0);
+  }
+# endif
   Mix_VolumeMusic((MIX_MAX_VOLUME * volume) / 32);
 #endif
 }
@@ -1105,6 +1183,38 @@ void I_StartupSound(void)
 
       CONS_Printf(" Music initialized.\n");
       musicStarted = true;
+
+# ifdef OPL_MUSIC
+      {
+          // -musicmode opl (the default) or mixer (SDL_mixer's own MIDI
+          // player, which needs a sound font or patches installed).
+          const char * mode = "opl";
+          int mp = M_CheckParm("-musicmode");
+          if (mp && M_IsNextParm())
+              mode = M_GetNextParm();
+          else if (mp)
+              I_SoftError("-musicmode needs opl or mixer\n");
+          if (strcmp(mode, "mixer") == 0)
+          {
+              CONS_Printf(" Music: SDL_mixer's MIDI player.\n");
+          }
+          else
+          {
+              const char * why = "";
+              if (strcmp(mode, "opl") != 0)
+                  I_SoftError("-musicmode %s: use opl or mixer\n", mode);
+              if (I_OPL_InitMusic(&why))
+              {
+                  opl_active = true;
+                  CONS_Printf(" Music: OPL3 emulation, GENMIDI instruments.\n");
+              }
+              else
+              {
+                  GenPrintf(EMSG_warn, "No OPL music (%s): SDL_mixer's MIDI player.\n", why);
+              }
+          }
+      }
+# endif
   }
 
 #else
@@ -1139,6 +1249,15 @@ void I_ShutdownSound(void)
     return;
 
   CONS_Printf("I_ShutdownSound: ");
+
+#ifdef OPL_MUSIC
+  if (opl_active)
+  {
+      I_OPL_ShutdownMusic();   // before the mixer closes: it takes its effect out
+      opl_active = false;
+      opl_song = NULL;
+  }
+#endif
 
 #ifdef HAVE_MIXER
 //  Mix_HaltMusic();  // Fade-out

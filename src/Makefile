@@ -927,6 +927,9 @@ ifeq ($(SMIF), SDL)
       OPTS+=-DHAVE_MIXER
       ifdef SDL2
         LIBS+=-lSDL2_mixer
+        # OPL music (brief M1), SDL2 only
+        OPL_MUSIC=1
+        OPTS+=-DOPL_MUSIC
       else
         LIBS+=-lSDL_mixer
       endif
@@ -1420,8 +1423,15 @@ ifdef UMAPINFO_DIR
 UMIOBJS:= doom_umi_api.o doom_umi_parser.o doom_umi_lexer.o doom_umi_keywords.o
 endif
 
+# OPL music (brief M1): Chocolate Doom's OPL player and the Nuked OPL3 emulator,
+# in opl/, played into SDL_mixer's stream.  Only with SDL_mixer.
+ifdef OPL_MUSIC
+OPLOBJS:= opl.o opl_sdl.o opl_queue.o opl3.o midifile.o memio.o mus2mid.o \
+ i_oplmusic.o opl_test.o
+endif
+
 # combine all objs ( main, INTERFACE specific, asm, CDMUS )
-OBJS:=$(addprefix $(O)/, $(SMIFOBJS) $(OPTOBJS) $(MOBJS) $(UMIOBJS))
+OBJS:=$(addprefix $(O)/, $(SMIFOBJS) $(OPTOBJS) $(MOBJS) $(UMIOBJS) $(OPLOBJS))
 MAINOBJ:=$(addprefix $(O)/, $(MAINOBJ))
 
 
@@ -1623,6 +1633,12 @@ $(O)/vid_copy.o: $(SD)vid_copy.s
 	$(CC) $(OPTS) $(OPTINC) $(SFLAGS) -x assembler-with-cpp -c $< -o $@
 endif
 
+ifdef OPL_MUSIC
+# OPL music rules
+$(O)/%.o: $(SD)opl/%.c
+	$(CC) $(CFLAGS) -c $< -o $@
+endif
+
 ifdef UMAPINFO_DIR
 # UMAPINFO rules
 $(O)/%.o: $(SD)umapinfo/%.c
@@ -1735,6 +1751,11 @@ ifdef UMAPINFO_DIR
 $(DD)/umapinfo.dep : $(SD)umapinfo/*.c
 endif
 
+ifdef OPL_MUSIC
+depend: $(DD)/opl.dep
+$(DD)/opl.dep : $(SD)opl/*.c
+endif
+
 ifdef DOSFILE
 # Fixdep adds the obj directory to the dep entries.
 # The dep entries use / in MinGW.
@@ -1809,6 +1830,9 @@ ifdef DEP_X11
 endif
 ifdef UMAPINFO_DIR
 include $(DD)/umapinfo.dep
+endif
+ifdef OPL_MUSIC
+include $(DD)/opl.dep
 endif
 endif
 endif
