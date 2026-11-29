@@ -21,7 +21,7 @@
 // The runner drives the page that users get (web/, built into build/wasm/bin) with its test
 // hooks (?test=1): it opens index.html with the data served from this process, clicks "Click to
 // start", waits for the game to exit and reads the files out of /work. The game gets
-// -home /work -iwad /work/<iwad> -nomusic -noendtext (the page's) and -nosound, then GAME ARGS. The video
+// -home /work -iwad /work/<iwad> -noendtext (the page's) and -nosound (which also means no music), then GAME ARGS. The video
 // mode is left to the game (video=native: a canvas the size of the 1280x720 window, as before the page
 // existed), so the tests' speed does not change with the page's 640x480 window.
 // Its output is copied to stdout. The exit status is the game's own.

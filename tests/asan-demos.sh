@@ -101,6 +101,33 @@ if [ "$only" = "." ]; then
     if [ -n "$hjnew" ]; then hj=1; echo "  NEW sites in the hot-join logs:"; printf '%s\n' "$hjnew" | sed 's/^/    /'; fi
 fi
 
+# The music stage (brief M1): the demos run with -nosound -nomusic, so nothing above runs the OPL player. This does, with
+# this build: three songs rendered with -testmusic (no audio device), and the game playing E1M1 with SDL's disk audio driver
+# (the mixer calls the player) with a level change to E1M2 and back to the title. Any site that is not known counts.
+mus=0
+if [ "$only" = "." ]; then
+    echo "music stage with the ASan build ..."
+    mkdir -p "$work/music"
+    mfiles=()
+    for lump in D_E1M1 D_INTER D_E1M8; do
+        ( cd "$work/music" && SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
+            ASAN_OPTIONS=halt_on_error=0:detect_leaks=0:print_stacktrace=1 UBSAN_OPTIONS=print_stacktrace=0 \
+            timeout 300 "$bin" -home "$work/music" -iwad "$root/testdata/doom1.wad" -nosound -noendtext \
+            -testmusic "$lump" 40 "$work/music/$lump.raw" 44100 31 > "$work/music/$lump.out" 2> "$work/music/$lump.err"; echo $? > "$work/music/$lump.exit" )
+        mfiles+=("$work/music/$lump.out" "$work/music/$lump.err")
+        [ "$(cat "$work/music/$lump.exit")" = 0 ] || { echo "  FAIL -testmusic $lump: exit $(cat "$work/music/$lump.exit")"; mus=1; }
+    done
+    ( cd "$work/music" && SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=disk \
+        ASAN_OPTIONS=halt_on_error=0:detect_leaks=0:print_stacktrace=1 UBSAN_OPTIONS=print_stacktrace=0 \
+        timeout 40 "$bin" -home "$work/music" -iwad "$root/testdata/doom1.wad" -noendtext -warp 1 1 -nomonsters -skill 3 \
+        +map e1m2 > "$work/music/game.out" 2> "$work/music/game.err" )
+    mfiles+=("$work/music/game.out" "$work/music/game.err")
+    msize="$(stat -c %s "$work/music/sdlaudio.raw" 2>/dev/null || echo 0)"
+    [ "$msize" -gt 400000 ] || { echo "  FAIL the game with the disk audio driver wrote only $msize bytes"; mus=1; }
+    mnew="$(python3 -I "$root/tests/tools/sanitizer-sites.py" --unknown "$root/tests/asan-known.txt" "${mfiles[@]}")"
+    if [ -n "$mnew" ]; then mus=1; echo "  NEW sites in the music stage:"; printf '%s\n' "$mnew" | sed 's/^/    /'; else echo "  music stage: no new site"; fi
+fi
+
 # Group: print "site-key<TAB>demo" for every report.
 sites="$work/sites.txt"; : > "$sites"
 bad=0
@@ -145,4 +172,4 @@ sys.exit(1 if new else 0)
 PY
 rc=$?
 echo "asan-demos: $(( $(date +%s) - start )) s"
-[ "$bad" = 0 ] && [ "$rc" = 0 ] && [ "$hj" = 0 ]
+[ "$bad" = 0 ] && [ "$rc" = 0 ] && [ "$hj" = 0 ] && [ "$mus" = 0 ]
