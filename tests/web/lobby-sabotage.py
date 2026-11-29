@@ -32,6 +32,8 @@ M = {
                          'menu-join', True, 'Connect Server has no room-code entry (the LAN search only)'),
   'menu-announce': ('src/m_menu.c', "    I_VNet_Announce_Room();   // with a relay: say the room code in a box once the room exists (brief 05)\n", "",
                     'menu-host', True, 'Create Server does not show the room code in a box'),
+  'localplayer-reset': ('src/d_clisrv.c', "    localplayer[0] = localplayer[1] = 255;\n    cl_error_status = 0;", "    cl_error_status = 0;",
+                        'refused-after-game', True, '04b L82 undone: a process that played a game hangs when a host refuses its join'),
   'console-room': ('src/d_clisrv.c', "        address = \"room-host\";\n    }\n    server = false;", "    }\n    server = false;",
                    'console-connect', True, '"connect CODE" does not take the code as a room'),
 }

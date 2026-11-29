@@ -906,6 +906,39 @@ SCENARIOS['failures'] = { desc: 'every failure of section D: its game line and i
   }
 } };
 
+// 04b's L82: a process that has played a game and then joins a room whose host refuses the join (it was too slow) must end with the
+// refusal's message, not hang. The joiner plays a single-player game first (the console's `map`), then types `connect CODE`.
+SCENARIOS['refused-after-game'] = { desc: 'a page that played a single-player game joins a host that refuses it (-testjoinwait 1, lat=600): it ends with the refusal, no hang', run: async () => {
+  const w = await newWorld();
+  const N = startNative(w, 'N', { args: ['-server', '1', '-warp', '1', '1', '-testjoinwait', '1'] });
+  const code = await waitFor(async () => logCode(N), 60000);
+  if (!check(!!code, 'the native host (-testjoinwait 1) has a room', N.text().slice(-300))) { return; }
+  const B = await openPage(w, 'B', { query: 'impair=lat%3D600' });
+  await clickStart(B);
+  await atTitle(B);
+  await B.cmd('map e1m1');      // the page's command queue: a single-player game
+  await sleep(6000);
+  const played = await B.dumpTics();
+  check(played > 100, `B played a single-player game first (${played} tics in its dump)`);
+  await B.cmd('exitgame');
+  await sleep(800);
+  await B.cmd('connect ' + code);
+  const t0 = now();
+  const n = await waitFor(async () => { const x = await B.net(); return x && x.kind === 3 ? x : null; }, 45000);
+  if (!n) { await B.page.locator('#canvas').screenshot({ path: '/tmp/refused.png' }); console.log('  (B log: ' + B.text().split('\n').slice(-12).join(' / ').slice(-900) + ')'); }
+  check(!!n, `the join ends on the page with a message, not a hang (${n ? ((now() - t0) / 1000).toFixed(1) + ' s' : 'never'})`, JSON.stringify(await B.net()));
+  if (n) {
+    console.log(`  (the page says: "${n.say}" / the game: "${n.text.replace(/\n/g, ' ').slice(0, 120)}")`);
+    check(n.text.length > 0 && n.barShown, 'the game\'s line is under the picture', n.text);
+  }
+  check((await B.state()) === 'running', 'and the page is still running (the game is at its title screen, not frozen)');
+  const alive = await B.page.evaluate(() => new Promise((r) => { const t = performance.now(); requestAnimationFrame(() => r(performance.now() - t)); })).catch(() => -1);
+  check(alive >= 0 && alive < 2000, `the page answers (a frame in ${Math.round(alive)} ms)`);
+  check(await N.alive(), 'and the host went on (still running)');
+  await B.quit(); await N.quit();
+  await w.close();
+} };
+
 // ---- main -------------------------------------------------------------------------------------------------------
 
 async function main() {
