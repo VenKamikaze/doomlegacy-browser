@@ -1,0 +1,241 @@
+# 06: Deployment guide
+
+## Goal
+
+A person with a Linux server (Arch Linux, x86_64 or aarch64) and a domain name can put the browser game and the vnet relay online by following one document, `doco/browser/deploy.md`.
+- Browser players then host and join games over `wss://`, and over WebTransport where it works.
+- Desktop (native) players join the same rooms over UDP.
+
+The guide is checked end to end in the container. It uses only placeholder host names and paths.
+
+## Dependencies
+
+- 03 (data download, `data-hosting.md`), 04 (browser netplay) and 04b (hidden and slow tabs): all merged.
+- **05 (host and join) is being done at the same time**, in another session, on `browser/05-host-and-join`. See "Parallel work" below.
+
+## Read first
+
+- `README.md`: the status table, D1 to D14.
+- `building.md`: §12 (browser netplay) and §13 (04b); how `scripts/build-wasm.sh` fills `build/wasm/bin`.
+- `data-hosting.md`, in full: what to serve, `config.js`, MIME types, compression, caching, CORS, the Apache example, the relay section.
+- The Outcomes of [03](03-data-download.md), [04](04-browser-netplay.md) and [04b](04b-hidden-slow-tabs.md).
+- `code-facts.md` §13: the vnet driver, the page's relay gate, the transports, the timeouts.
+- `web/config.js`, `web/page.js` (the parameters at the top), `scripts/build-wasm.sh`, `scripts/serve-wasm.sh`.
+- vnet's relay:
+  - `ext/vnet/relay/README.md`: every flag, the limits, WebTransport and its certificate, the proxy snippets;
+  - `ext/vnet/doco/integration.md`.
+- **The reference guide, read-only:** `/home/user/jfsw-browser/doco/browser/deploy.md`, and its brief `06-deployment-guide.md` with its Outcome. Reuse what they hold:
+  - the structure: a placeholders table, a layout diagram, a ports table, the Apache vhosts, `ProxyPass ... upgrade=websocket`, `-trust-forwarded-for`, `-origins`;
+  - the certificate copy for the relay user with a certbot deploy hook;
+  - the hardened systemd unit;
+  - the `curl` checks and the troubleshooting table.
+
+  Don't copy what is specific to Shadow Warrior.
+
+## Parallel work
+
+Brief 05 adds the page's entry points while this brief runs:
+- `?host`, `?join=CODE` and the start-screen buttons;
+- the room panel with the invite link;
+- the Multiplayer menu and `connect CODE`.
+
+It changes `web/page.js`, `web/config.js` and probably adds `web/lobby.js`.
+
+So:
+- Write the guide and do the validation with what `claudeai` has now. To start a game, use the page with a test-mode `config.js` (see §2 below) and `args=`.
+- Keep your own changes to `web/page.js` and `web/config.js` to the one small, separate block that §2 needs.
+- When 05 is merged into `claudeai`, the coordinator will tell you. Then:
+  1. merge `origin/claudeai` into your branch and resolve any conflicts;
+  2. update the guide to 05's entry points;
+  3. re-run the play check with `?host` and the invite link.
+
+  If you finish first, report, and say that this step is still to do.
+
+## What is known (check it; don't take it as given)
+
+1. **Files to deploy.**
+   - `scripts/build-wasm.sh` writes the page, its scripts, `legacy.wad`, the wasm and `config.js` into `build/wasm/bin`.
+   - Some of it may be test-only.
+   - The guide must list exactly the files a site needs, and nothing else.
+2. **`config.js` is the one file an operator edits.** It holds `data` (the IWAD's URL, name, size and SHA-256) and `relay` (the WebSocket URL; empty means no network games).
+   - A rebuild overwrites the copy in `build/wasm/bin` (data-hosting.md).
+   - The guide must say how to keep the operator's copy across updates.
+3. **`?test=1` still acts on a deployed page.**
+   - Since 04, a deployed page ignores `relay=`, `relay_wt=` and `relay_cert=`.
+   - But `args=` (any game arguments), `impair=`, `fast=`, `persist=` and the rest still work on any page.
+   - So a crafted link can make a visitor's game run arbitrary command-line arguments: join a stranger's room, load other files from the browser's storage, write `-testdump` files, start with `-warp`, and so on.
+   - That must end before a public deployment (§2).
+4. **The relay comes only from `config.js`.**
+   - A page on `https://game.example.org/doom/` with the relay behind the same Apache uses `relay: 'wss://game.example.org/vnet'`.
+   - WebTransport is derived from a `wss://` URL: `https://` with the same host, port and path, on UDP. It needs the relay's `-wt` with a real certificate.
+   - A `ws://` URL uses WebSocket only.
+5. **The relay's limits against this game's traffic.**
+   - The relay's defaults:
+     - `-max-members` is 8;
+     - `-client-pps` is 600 sustained (bursts twice that);
+     - `-client-bps` is 600,000;
+     - `-session-timeout` is 15 s.
+   - Doom Legacy allows up to 32 players (`MAXPLAYERS`), and the server sends to every client every tic.
+   - Measure, using vnet's counters printed when a machine leaves the room:
+     - the server's datagrams a second and bytes a second, with 2, 4 and 8 players (native players are fine for the larger counts);
+     - the largest burst, which is a joiner's savegame download.
+   - Say in the guide whether the defaults are enough. If not, say which flag to raise, and to what, for 8 players and for 16.
+   - Say what a game does when it hits `-max-members`. 04's `errors` "room full" shows the message.
+6. **Timeouts.** These must work together, and the guide must say whether an operator should leave them alone:
+   - the relay's session timeout (15 s);
+   - the game's node timeout (15 s, "Server Timeout");
+   - the join wait (20 s, `JOIN_WAIT_TICS`, 04b);
+   - the relay's keepalive.
+7. **Builds must match.**
+   - A browser player and a desktop player can only play together on the same game build (`NETWORK_VERSION`).
+   - Find out what happens today when they differ. For example: a browser with an old cached `.wasm` against a redeployed site, or a desktop player on an older checkout. 05 is making the version refusal plain; describe the result as it is when you write the guide.
+   - The cache headers must make a redeploy reach every browser on its next load: `no-cache`, with revalidation, for the page, the scripts and the wasm.
+   - Don't change the game for this here. If it fails badly, log it in `bugs.md` and tell the coordinator.
+8. **Native players.**
+   - They build from source on Arch: `scripts/setup.sh`, then `scripts/build-native.sh`. The data is their own IWAD, or the shareware `DOOM1.WAD` that `scripts/fetch-test-data.sh --only doom1` fetches.
+   - They join with:
+     ```
+     build/native/bin/doomlegacy -iwad doom1.wad -relay game.example.org:7777 -connect CODE
+     ```
+     or from the menus and the console, once 05 is in.
+   - This project has no Windows or macOS build. Say so.
+   - Players need the same IWAD as the host. Say what happens when they don't (05 makes that message plain).
+9. **The data file.**
+   - The site hosts the extracted, unmodified `DOOM1.WAD` itself (data-hosting.md).
+   - Say where an operator gets it: `scripts/fetch-test-data.sh --only doom1`, which checks it.
+   - If the shareware archive holds a licence text, quote what it says about redistribution and name the file it is in. If it holds none, say so. Make no legal claims beyond that.
+   - Registered IWADs must never be put on a public site. Players who own one pick it in the page.
+   - Freedoom is an alternative (BSD-3-Clause), and data-hosting.md says how.
+10. **COOP/COEP headers.** None should be needed, because the build uses no threads. Check the build flags and say so.
+
+## In scope
+
+### 1. `doco/browser/deploy.md`
+
+- **A placeholders table:**
+  - `game.example.org`;
+  - `/srv/http/games/doom`, served at `https://game.example.org/games/doom/`;
+  - `relay.example.org`, only if the relay is on another machine;
+  - `you@game.example.org` for copying.
+
+  Never use the user's real host names or paths.
+- **A layout diagram and a ports table:**
+  - TCP 443 and 80;
+  - UDP 7777 for desktop players;
+  - UDP 443 for WebTransport (optional);
+  - the relay's HTTP port on 127.0.0.1 only.
+- **Build the web game** on the PC.
+  - The exact commands from a fresh clone: `--recurse-submodules`, the `claudeai` branch, `scripts/setup-emsdk.sh --with-ports`, `scripts/build-wasm.sh`.
+  - The list of files to copy.
+  - `rsync` to the server.
+- **`config.js` for the site:**
+  - `data` and `relay`, and the test-mode setting of §2 left off;
+  - how to keep the edited copy across rebuilds;
+  - a relay on another machine.
+- **Apache** (Arch's `apache`, 2.4.47 or newer):
+  - the modules;
+  - a vhost on port 80 (the redirect and the ACME challenge) and one on 443;
+  - the game's `<Directory>`, with the MIME types, compression and cache headers, consistent with data-hosting.md's example (bring it in, or link to it, without contradicting it);
+  - `ProxyPass /vnet ws://127.0.0.1:PORT/vnet upgrade=websocket`, or what the relay's README says;
+  - certbot on Arch, with the renewal timer and a reload hook.
+- **The relay:**
+  - build it with Go from `ext/vnet/relay` (native, or cross-compiled for arm64);
+  - give it its own system user;
+  - the WebTransport certificate copy, with a certbot deploy hook;
+  - the UDP buffer sysctl, if the relay's README asks for one;
+  - the systemd unit, hardened;
+  - each flag explained: `-udp :7777`, `-http 127.0.0.1:PORT -trust-forwarded-for`, `-origins game.example.org` (exact, including any port), `-stats`, `-wt`, `-wt-cert` and `-wt-key`;
+  - any limit raised for this game (known 5).
+- **Desktop players** (known 8).
+- **Check it:**
+  - the `curl` checks:
+    - the wasm's type and encoding;
+    - the IWAD's headers;
+    - the WebSocket upgrade through `/vnet`, with 101, 403 and 502 explained;
+    - the relay's health endpoint, if it has one;
+  - a check that the deployed page ignores `?test=1` (§2);
+  - then play:
+    - host in one browser and join from a second;
+    - a desktop player joining by code;
+    - WebTransport visible in the relay's log, or the game's `vnet: transport relay-wt` line.
+- **Without TLS** (a LAN): WebSocket only, with a `ws://` relay URL in `config.js`. Say what a browser allows on a plain-http page.
+- **Updating:**
+  - the game: copy again, keep `config.js`, keep the builds matching (known 7);
+  - the relay: a restart ends every room.
+- **A troubleshooting table** for this game's own messages: the page's status line, the overlay, and the game's message boxes from 04 and 04b.
+
+Link the guide from `README.md`, and from `building.md` and `data-hosting.md` where they mention deployment. data-hosting.md's relay section still says "until brief 05 ... `?test=1&args=-server 2`"; update it.
+
+### 2. Test mode off on a deployed page (known 3)
+
+- Add a `testMode` entry to `config.js`, `false` by default.
+- `?test=1` and every hook it enables act only when `testMode` is `true`, **or** when the page is served from this machine (`localhost`, `127.x.x.x`, `::1`, the same `LOOPBACK` rule 04 uses). That way `scripts/serve-wasm.sh` and every existing test keep working unchanged.
+- On a deployed page with `testMode: false`, `?test=1` does nothing at all, and the console says so once.
+- Keep the change to one small block in `page.js`. Document it in `config.js`'s comments, data-hosting.md and deploy.md, and add it to `code-facts.md` §13.
+- **Test:** a `knobs`-style case using the page's `fakehost=` hook. With a non-loopback host and `testMode: false`, `?test=1&args=-warp 1 3` starts a normal game at the title screen, not E1M3, and no test hook acts. With `testMode: true`, the hooks act.
+  - Prove the case fails with the gate removed.
+  - All of 04's and 04b's browser scenarios must still pass, since they run on loopback.
+
+### 3. Validate it end to end in the container
+
+- **Apache:**
+  - Follow the guide as written, as far as a container allows. The container is not Arch: use the distribution's Apache 2.4 package, and say which one.
+  - Use a self-signed certificate for `game.example.org`, mapped to 127.0.0.1 in `/etc/hosts` or by Chromium's host-resolver rule.
+  - Put the game in `/srv/http/games/doom`, with data-hosting.md's IWAD settings.
+- **The relay:** build it from `ext/vnet/relay` and run it with the unit's flags, under systemd if the container has it. Otherwise run the same command line by hand, and say so.
+- **Play,** through Apache:
+  - two browser pages over `wss://` (WebSocket through `/vnet`);
+  - WebTransport, as far as a self-signed certificate allows (Chromium flags for the test only, and say which);
+  - a native player through UDP 7777.
+
+  Every machine's `-testdump` must be identical, as in 04. While 05 is not merged, start the games with a test-mode `config.js`; once it is merged, use `?host` and the invite link.
+- **Run the guide's `curl` checks,** and show their output in the Outcome.
+- **A script,** `tests/deploy/check-site.sh URL`, that runs the guide's checks against any site: types, encodings, cache headers, the `/vnet` upgrade, `?test=1` ignored. It is for the operator and for this validation.
+
+### 4. Measurements (known 5 and 6)
+
+Put them in the Outcome and the guide:
+- datagrams a second and bytes a second at 2, 4 and 8 players;
+- the join burst;
+- the timeouts as they meet.
+
+## Out of scope
+
+- Brief 05's work: the lobby, the menus and the invite link.
+- Music (M1).
+- Windows and macOS builds.
+- Docker or other web servers. A short note that Caddy or nginx work, pointing to the relay's README snippets, is enough.
+- Changing vnet.
+- Hosting on the user's real servers. Use placeholders only.
+
+## Acceptance criteria
+
+1. **AC1:** `deploy.md` exists, follows the layout of §1, uses placeholders only, and is linked from the README, `building.md` and `data-hosting.md`.
+2. **AC2, test mode:** the §2 case passes, and fails with the gate removed. All of 04's and 04b's `netplay.js` scenarios pass once each, and the six other browser tests pass.
+3. **AC3, the container validation:**
+   - the guide, followed as written, gives a working site;
+   - every `curl` check passes, with the output in the Outcome;
+   - two browsers over `wss://` through Apache, and a native player over UDP, play with identical dumps, 3 runs out of 3;
+   - WebTransport is shown working, or why it can't be in the container is explained.
+4. **AC4:** `tests/deploy/check-site.sh` passes against the container's site and fails against a broken one. Show it with a wrong MIME type, a missing `upgrade=websocket` and `testMode: true`.
+5. **AC5:** the measurements of §4 are in the guide, with what the defaults allow.
+6. **AC6, after 05 is merged:** the guide is updated to 05's entry points, and the play check runs with `?host` and the invite link. If 05 merges late, the coordinator may do this step.
+7. **AC7, nothing else breaks:**
+   - the native build (11 warnings);
+   - `demo-hash.sh` 11 of 11;
+   - a fresh clone with an empty `EM_CACHE`.
+
+## Notes
+
+- **Git:**
+  - Work on branch `browser/06-deployment-guide`, from `claudeai` at `1e58b40`. Push after each commit.
+  - Never merge into `claudeai`, never touch `main`, never open a pull request, never force-push.
+  - Merge `claudeai` into your branch when told.
+- **Installing:** apt packages in the container are fine (Apache, certbot if wanted, openssl). Never run `playwright install`. If a network host is blocked, report it; don't work around it.
+- **Never commit** game data, certificates, keys or built binaries.
+- **The machine has 4 cores:** run one multi-process test at a time, and stop everything you start, including Apache and the relay.
+- **Estimate:** about half of 04; mostly the guide and the validation.
+
+## Outcome
+
+Status: **not started**.

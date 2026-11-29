@@ -9,7 +9,7 @@ You work **one chunk at a time**. For each chunk you write a brief, have it impl
 
 ## 0. Where things stand (hand-off: update this after every merge)
 
-**29 Nov 2026.** The set-up, F1, **brief 00**, **brief 01**, **F2**, **F3**, **brief 02**, **brief 03**, **F4**, **brief 04** and **brief 04b** are done and merged into `claudeai` (each by a `--no-ff` merge of its `browser/NN-*` or `browser/Fn-*` branch; the play-tests of 02, 03, 04 and 04b by the user are pending). **05** is in progress in a second cloud session (the user asked on 28 Nov 2026 for it to run in parallel with 04b, to be deployable and playable soon); then **06** (deployment).
+**29 Nov 2026.** The set-up, F1, **brief 00**, **brief 01**, **F2**, **F3**, **brief 02**, **brief 03**, **F4**, **brief 04** and **brief 04b** are done and merged into `claudeai` (each by a `--no-ff` merge of its `browser/NN-*` or `browser/Fn-*` branch; the play-tests of 02, 03, 04 and 04b by the user are pending). **05** is in progress in a second cloud session (the user asked on 28 Nov 2026 for it to run in parallel with 04b, to be deployable and playable soon); and **06** (deployment, `06-deployment-guide.md`) in this session at the same time (started 29 Nov 2026, so that the game is deployable soon).
 
 - The repository is tidied into upstream's SVN trunk layout (r1749). `main` keeps the pristine extract of the release archives (`b1daf91`).
 - vnet is at `ext/vnet` (`v0.5.0`, `8572c74`). Its datagrams are unordered (`ext/vnet/README.md:17`).
