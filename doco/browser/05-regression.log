@@ -3,3 +3,4 @@ PASS	338	node tests/web/netplay.js hidden-joiner frozen-short join-drop join-lat
 PASS	142	node tests/web/netplay.js --runs 3 impaired	exit 0: netplay: 57 passed, 0 failed
 PASS	113	tests/net/test-join-wait.sh	exit 0: join-wait: PASS
 PASS	30	node tests/web/smoke.js	exit 0: smoke: 36 passed, 0 failed
+PASS	280	tests/demo-hash.sh	exit 0: demo-hash: 11 passed, 0 failed, 280 s
