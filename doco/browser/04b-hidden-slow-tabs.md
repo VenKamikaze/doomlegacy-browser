@@ -255,3 +255,12 @@ Re-runs after the fixes: `servertic-sections.sh` 8 of 8; `test-join-wait.sh` (dr
 | 3. nit | `test-hot-join.sh` says why `--bots` has no unpause count (the bots' randseed pause is the same net command) | comment |
 
 Re-runs: `servertic-sections.sh` 9 of 9; `test-join-wait.sh` (drop, late ready, timed-out, timed join) and `--late-ready`: pass; `test-hot-join.sh` plain, `--bots`: pass; lossy seeds 1 to 5: **5 of 5** (290 s); slowtics lossy seed 3: pass; `test-relay.sh`: pass; `netplay.js` `frozen-long`, `frozen-short`, `join-late-ready`, `join-drop`, `hidden-joiner`, `hot-join-browser`, `impaired`: **100 checks, 0 failed** (290 s); `demo-hash.sh` **11 of 11** (299 s).
+
+### Fix round 3
+
+| Finding | Fix | Test and proof |
+|---|---|---|
+| 1. a resend completes a tic it does not carry (L81) | a packet cut at the window clears its start slot's section bits after using them | `servertic-sections.sh` case 10 (the client holds tics 100 to 101, (102,31) cut at 132, then the first section of a resend at gametic 132): `cl_need_tic` 133 (want 132) without the fix, 132 with; cases 1 to 9 pass |
+| 2. `localplayer[]` never reset (L82) | `CL_Reset` sets both to 255. Checked: single player (`-warp`, `exitgame`, then `map e1m2`: the player plays again), demos (`demo-hash.sh`), the bots' level start | no test of the path itself (it needs a join from a running process); `bugs.md` L82 says brief 05 must test it |
+
+Re-runs: `servertic-sections.sh` 10 of 10; `test-join-wait.sh` all cases; `test-hot-join.sh` plain; lossy seeds 1 to 3 **3 of 3** (175 s); `test-relay.sh`; `bots-level-start.sh`; `netplay.js` `hot-join-browser`, `frozen-short`, `impaired`: 48 checks, 0 failed; `demo-hash.sh` **11 of 11** (286 s).
