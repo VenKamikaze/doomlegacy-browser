@@ -76,4 +76,59 @@ In the browser, music starts with the game, inside the player's first click like
 
 ## Outcome
 
-Status: **not started**.
+Status: **done by the implementer, 29 Nov 2026; review pending.** Branch `browser/M1-opl-music` (from `claudeai` `e82c615`; 05 had not merged, so nothing was merged in: `web/page.js` has one changed argument, `src/d_clisrv.c` is untouched).
+
+**Decisions**
+- **Input: the raw lump.** Chocolate Doom's own `mus2mid` turns MUS into MIDI in memory and its `midifile.c` parses it (a MIDI lump goes straight in). The player and its converter are one design, which the A/B compares; `qmus2mid` stays for the old path.
+- **Emulator: Nuked OPL3** (the "fast" variant in Chocolate Doom `a2dfd51f`). 17 ms of CPU per second of music in wasm, so DBOPL was not tried (it is not in that commit either).
+- **Output:** an SDL_mixer post-mix effect; Doom Legacy's own sound-effect post-mix is unchanged and runs after it. Rate is `Mix_QuerySpec`'s (L110).
+- **Native fallback:** `-musicmode mixer` is the old path (and is the automatic fallback if there is no `GENMIDI`). MP3/Ogg lumps from PWADs still go to SDL_mixer.
+- **Detection skipped:** Chocolate's OPL chip detection waits on the audio callback, which a render to a file and an unclicked page do not have; the emulator is always there.
+- Files taken, commit and licences: `third-party.md`.
+
+**In scope**
+
+| # | Result |
+|---|---|
+| 1 files | `src/opl/`, kept headers, `third-party.md`; Makefile and `wasm.mk` entries. |
+| 2 seam | `sdl/i_sound.c` (about 120 lines under `OPL_MUSIC`): looping, pause (key and network), stop, volume (0 silent), level, intermission, PWAD `GENMIDI` (re-read at each song). `code-facts.md` section 10. |
+| 3 native | the same player; checked with SDL's disk audio driver: `tests/music-native.sh` **4 of 4** (127 of 128 windows audible, peak 2753; `-nomusic` peak 0). |
+| 4 browser | `-nomusic` removed from `page.js`. **Mutex:** SDL's mutexes are no-ops without threads and nothing can interleave (the page's audio runs only between yields); it ran with no hang. **CPU:** `-testmusic` 60 s of E1M8 in 1.03 to 1.06 s in wasm (0.6 s native), about 17 ms per second of music (includes writing the file); in the page the mix costs 19.4 ms more per second of sound at 1x (22.6 against 3.2). Presented frames a second with music against without: 1x 35.0/34.8, 4x slower CPU 34.9/35.1, **6x slower 31.9/34.6** (so on a machine six times slower than this container the game drops about 8%; DBOPL not tried). **Unlock:** the page makes the AudioContext in the click and SDL_mixer (music and effects) uses it; music starts with the title. |
+| 5 menu | slider to 0 silences (loudest buffer 0.00000, was 0.026); a hidden single player tab holds the music, the game's own pause stays paused through hide and show. |
+| 6 tests | `tests/music-render.sh` **32 of 32** (8 renders, native and wasm byte-identical, 15 s: E1M1 30 s, D_INTER 30 s, D_INTRO 48 kHz, D_E1M2 22 kHz, D_E1M8 volume 12, volume 0, two Freedoom songs; hashes in `tests/music-expected.txt`). `tests/web/music.js` **42 of 42** (about 9 min): 22050/44100/48000 Hz spectrum match 0.991 to 0.995 (twice and half speed 0.86, 0.94), E1M1 then E1M2 then D_INTER each the best of the 11 songs, volume, pause, hidden, `-nomusic` control, old path. |
+| 6 A/B | `tests/opl-ab.sh` against Chocolate Doom built at `a2dfd51f` (SDL disk audio driver capture): **8 of 8**. D_E1M1 / E1M2 / E1M3 / E1M5: waveform correlation (0.5 s windows, each aligned) mean 0.968 / 0.994 / 0.985 / 0.989, lowest 0.886 / 0.970 / 0.937 / 0.973, spectrum 0.998 to 0.9997, loudness ratio 1.010 / 0.999 / 1.002 / 1.002; each against a different song: 0.46 to 0.55 or below, no match. Not byte-identical because of Chocolate's clock (L120, about 100 ppm). **D_INTRO (title): 0.80**, reported not counted; not explained (a prelude to match the chip's oscillator phase did not help). |
+| 7 existing | `demo-hash.sh` **11 of 11** (382 s) and with `--music` **11 of 11** (390 s); `smoke` 36, `sound-rate` 9, `demo-page` 11, `netplay ws` 13 and `hidden-joiner` 13: all pass (all with music on in the pages). `asan-demos.sh`: **no site from the music code**; it reports two "new" sites, `g_game.c:2209` and `:2210` (left shift of a negative value), which are the known L10 sites at `:2207` and `:2208` with their lines moved by earlier work (`g_game.c` is untouched here), and its hot-join stage prints FAIL on them. |
+
+**Failure proofs** (change taken out, test run, restored)
+
+| Change | Test | Result |
+|---|---|---|
+| the page passes `-nomusic` (`MUSIC_SABOTAGE=nomusic`) | `music.js rate` | music, speed and speed-check fail at 3 rates: 7 failed |
+| reference at twice the rate (`wrongrate`) | `music.js rate` | similarity 0.92 to 0.93: 4 failed |
+| `-nomusic` natively | `music-native.sh` | "music is not playing": 1 failed |
+| wasm file changed by a byte / native file cut / native file silence | `music-render.sh` (`MUSIC_RENDER_SABOTAGE=flip/short/silent`) | 8, 8 and 22 failed |
+| `OPL_SDL_PreMix = opl_hidden_hold` removed (wasm build) | `music.js hidden` | loudest buffer 0.0256 while hidden: 1 failed |
+| `OPL_SDL_SetSilent` call removed | `music.js volume` | 0.00085 at volume 0 (the player's own 0 is quiet, not silent): 1 failed |
+| the OPL pause removed from `I_PauseSong` | `music.js pause` | 0.0258 after the pause key: 1 failed |
+
+**Not tested:** a real hidden tab (the netplay tests' imitation only), real speakers, a real Sound Blaster comparison, Windows or macOS, MP3/Ogg PWAD music, a PWAD `GENMIDI` (the lookup is read, not run), network games with music in the play-test, DBOPL. The menu keeps its "Music Src" setting; its effect on OPL was not examined.
+
+**Play-test (Arch Linux)**
+
+```bash
+sudo pacman -S --needed base-devel sdl2 sdl2_mixer libzip glu git go nodejs
+```
+```bash
+git clone --recurse-submodules -b browser/M1-opl-music https://github.com/VenKamikaze/doomlegacy-browser && cd doomlegacy-browser
+```
+```bash
+scripts/build-native.sh && scripts/fetch-test-data.sh
+```
+```bash
+build/native/bin/doomlegacy -iwad testdata/doom1.wad -warp 1 1
+```
+Listen for the E1M1 theme in the Sound Blaster sound; Escape, Options, Sound Volume, move the Music Volume slider; the pause key stops it; `-musicmode mixer` gives the old path. Browser:
+```bash
+scripts/setup-emsdk.sh --with-ports && scripts/build-wasm.sh && scripts/serve-wasm.sh
+```
+Open `http://127.0.0.1:8000/`, click "Click to start": the title music starts with the click; change level, finish one (intermission music), hide the tab in a single player game (the music stops and resumes).
