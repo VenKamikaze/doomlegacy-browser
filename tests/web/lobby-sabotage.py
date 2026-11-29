@@ -73,7 +73,9 @@ def main(argv):
                 print('   ', l[:200])
             if len(fails) > 6:
                 print('    ... and %d more' % (len(fails) - 6))
-            results.append((n, ('FAILS as it should: %s passed, %s failed' % (m.group(1), m.group(2))) if (m and int(m.group(2)) > 0 or r.returncode != 0) else 'PASSES (the test did not notice)'))
+            failed = r.returncode != 0 or (m is not None and int(m.group(2)) > 0)
+            counts = ('%s passed, %s failed' % (m.group(1), m.group(2))) if m else 'the scenario stopped with an error'
+            results.append((n, ('FAILS as it should: ' + counts) if failed else 'PASSES (the test did not notice)'))
             print('  ->', results[-1][1], flush=True)
         finally:
             sh('git checkout -- %s' % f)
