@@ -45,6 +45,17 @@ void TestDump_Walk( ticcmd_t * cmd, int which_player );
 // download loop (bugs.md L60); every 2 s it prints "TEST: connect passes: N in T tics (P a second)".
 void TestDump_ConnectPass( void );
 
+// Test-only (brief 04b), each off without its option:
+//   -testslowtics MS COUNT  a joiner sleeps MS ms in each of its first COUNT tics after loading the savegame
+//   -testnoready            a joiner downloads the savegame but never loads it or reports ready
+//   -testjoinwait SECONDS   (server) the longest wait for a joiner, instead of 20 s
+//   -testnodisplay          this machine never draws
+void TestDump_SavegameLoaded( void );   // call when a joiner has loaded its savegame
+void TestDump_SlowTic( void );          // call after each game tic
+int  TestDump_NoReady( void );
+unsigned int TestDump_JoinWaitTics( void );   // tics, 0 = none given
+int  TestDump_NoDisplay( void );
+
 // True if -testdump is active.
 extern int  testdump_active;
 

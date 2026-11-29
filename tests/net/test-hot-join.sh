@@ -17,6 +17,12 @@
 #   tests/net/test-hot-join.sh --lossy SPEC    # make both machines' datagrams lossy (-testimpair SPEC, no root), e.g.
 #                                              # loss=3,dup=2,reorder=3; the server's seed is --seed, the client's --seed + 1
 #   tests/net/test-hot-join.sh --seed N        # the seed of the impairment (default 1); the same seed rolls the same dice in the same order, but which datagram each roll hits depends on timing: a seed does not replay a failure
+#   tests/net/test-hot-join.sh --slowtics MS COUNT   # the client sleeps MS ms in each of its first COUNT tics after it has loaded the
+#                                              # savegame (-testslowtics): a joiner that cannot keep up. E.g. 100 40: it is 60 tics behind
+#                                              # after 40 tics (more than BACKUPTICS = 32); it must end in step with the server
+#   tests/net/test-hot-join.sh --server-args "ARGS"   # more arguments for the server (shell words), e.g. "-testcmd 400 exitlevel -testcmd 520 'map e1m2'"
+#   tests/net/test-hot-join.sh --client-args "ARGS"   # more arguments for the client, e.g. -testnodisplay (a machine that never draws)
+#   tests/net/test-hot-join.sh --expect-level-change  # the client's file must show the level end (no level in the records) and a level start after it
 #   tests/net/test-hot-join.sh --runs N        # N runs, seeds --seed .. --seed + N - 1; "k of N passed"; exit 1 unless all
 #                                              # passed. With --keep DIR each run keeps its files in DIR/run-SEED
 #
@@ -54,6 +60,10 @@ force=1
 state=()
 lossy=""
 walk=()
+slow=()
+sargs=()
+cargs=()
+levelchange=0
 seed=1
 runs=1
 args=("$@")
@@ -69,6 +79,10 @@ while [ $# -gt 0 ]; do
         --play) play="${2:?}"; shift 2 ;;
         --walk) walk=(-testwalk ${2:?} ${3:?}); shift 3 ;;
         --lossy) lossy="${2:?}"; shift 2 ;;
+        --server-args) eval "sargs=(${2:?})"; shift 2 ;;
+        --client-args) eval "cargs=(${2:?})"; shift 2 ;;
+        --expect-level-change) levelchange=1; shift ;;
+        --slowtics) slow=(-testslowtics ${2:?} ${3:?}); shift 3 ;;
         --seed) seed="${2:?}"; shift 2 ;;
         --runs) runs="${2:?}"; shift 2 ;;
         -h|--help) sed -n '2,/^set -uo/p' "${BASH_SOURCE[0]}" | sed '$d;s/^# \{0,1\}//'; exit 0 ;;
@@ -136,7 +150,7 @@ check() { # check "name" status
 # game; -server 2 waits for a second player node. Bots give the game something to do.
 if [ "$together" = 1 ]; then nodes=2; else nodes=1; fi
 ( cd "$work/s" && exec "$bin" -home "$work/s" "${common[@]}" -server "$nodes" -udpport "$port_s" \
-    -warp 1 1 "${unpause[@]}" "${imp_s[@]}" "${walk[@]}" -testdump s.bin "${state[@]}" "${bots[@]}" > out.txt 2>&1 ) &
+    -warp 1 1 "${unpause[@]}" "${imp_s[@]}" "${walk[@]}" "${sargs[@]}" -testdump s.bin "${state[@]}" "${bots[@]}" > out.txt 2>&1 ) &
 spid=$!; pids+=("$spid")
 echo "server: pid $spid, port $port_s"
 
@@ -154,7 +168,7 @@ fi
 join_server_tic="$(tics "$work/s/s.bin")"
 echo "client joins at server tic about $join_server_tic"
 ( cd "$work/c" && exec "$bin" -home "$work/c" "${common[@]}" -connect 127.0.0.1 -udpport "$port_s" \
-    -clientport "$port_c" "${imp_c[@]}" -testdump c.bin "${state[@]}" > out.txt 2>&1 ) &
+    -clientport "$port_c" "${imp_c[@]}" "${slow[@]}" "${cargs[@]}" -testdump c.bin "${state[@]}" > out.txt 2>&1 ) &
 cpid=$!; pids+=("$cpid")
 
 # wait until the client has played $play seconds of tics, up to a limit
@@ -187,6 +201,15 @@ if [ "$together" = 0 ] && [ "$force" = 1 ]; then
     check "the client executed its end, the unpause, in the tic stream" \
         $(grep -q "TEST: pause 0 applied at gametic" "$work/c/out.txt" && echo 0 || echo 1)
 fi
+if [ "$together" = 0 ] && [ "$force" = 1 ] && [ "${#bots[@]}" = 0 ]; then
+    # (not with --bots: the bots' randseed change (b_game.c) pauses the room with the same net command, so there is more than one
+    # "pause 0 applied" in such a game, and the count says nothing about the join)
+    # the join's unpause is one net command: a client that ran a stale text command of the lap before (bugs.md L70) applied it twice
+    for who in s c; do
+        n="$(grep -c "TEST: pause 0 applied" "$work/$who/out.txt")"
+        check "$who: the join's unpause was applied exactly once ($n)" $([ "$n" = 1 ] && echo 0 || echo 1)
+    done
+fi
 check "the client played at least $play s of tics ($cn >= $need)" $([ "$cn" -ge "$need" ] && echo 0 || echo 1)
 if [ "$cn" -gt 0 ] && [ "$sn" -gt 0 ]; then
     first="$(python3 -I "$root/tests/tools/testdump-diff.py" --info "$work/c/c.run")"
@@ -215,6 +238,35 @@ if [ "${#bots[@]}" -gt 0 ]; then
         check "$who: the log says there were 2 bots in the game" \
             $(grep -q "TEST: bots in game: 2 " "$work/$who/out.txt" && echo 0 || echo 1)
     done
+fi
+if [ "$levelchange" = 1 ] && [ "$cn" -gt 0 ]; then
+    # a level change inside the compared tics: records with no level (the intermission), then a level again
+    lc="$(python3 -I - "$work/c/c.run" <<'PY'
+import struct, sys
+d = open(sys.argv[1], 'rb').read()
+r = [struct.unpack_from('<7I', d, i) for i in range(0, len(d), 28)]
+seen = left = back = 0
+nback = 0
+for x in r:
+    if x[4] != 0 and not left:
+        seen = 1
+    elif x[4] == 0 and seen and not left:
+        left = x[0]
+    elif x[4] != 0 and left:
+        if not back:
+            back = x[0]
+        nback += 1
+print(left, back, nback)
+PY
+)"
+    set -- $lc
+    echo "  level change: no level from tic $1, a level again from tic $2 ($3 records)"
+    check "the client's file has a level end and a new level start (a level change inside the run)" $([ "${1:-0}" -gt 0 ] && [ "${2:-0}" -gt 0 ] && [ "${3:-0}" -ge 100 ] && echo 0 || echo 1)
+fi
+if [ "${#slow[@]}" -gt 0 ]; then
+    # the joiner really was slow (a test that did not slow it would pass as a join without)
+    check "the client's log says it slept in each of the first ${slow[2]} tics (${slow[1]} ms each)" \
+        $(grep -q "TEST: slow tics: done" "$work/c/out.txt" && echo 0 || echo 1)
 fi
 faults='consistency (fault|failure)|desync|out of sync|Client repair|Report: gametic|Kick (node|player)|savegame failed|Can.t load the level'
 if grep -qiE "$faults" "$work/s/out.txt" "$work/c/out.txt" 2>/dev/null; then

@@ -969,6 +969,10 @@ static boolean open_socket(void)
     // The page's relay is the WebSocket URL; WebTransport is derived from a wss:// one.  On a test page
     // the environment can name the WebTransport address and the certificate hash of a development relay.
     cfg.relay = relay_numeric;
+    // A hidden tab gets no frames and about one timer a second (bugs.md L59): a datagram that arrives
+    // wakes the game instead (it only posts a message; it must not call vnet).
+    cfg.wake = I_Web_Wake;
+    cfg.wake_user = NULL;
     {
         const char * wt = getenv("DL_RELAY_WT");
         const char * cert = getenv("DL_RELAY_CERT");
