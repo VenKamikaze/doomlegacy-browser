@@ -85,4 +85,43 @@ The shareware `DOOM1.WAD`, the page's default data (D14), shows it as one tic of
 
 ## Outcome
 
-Status: **not started**.
+Status: **done by the implementer, 29 Nov 2026 (review pending)**. Branch `browser/F5-join-ticcmd`; commits `6a78d15` (tests first), `4ac8ab0` (the fix), `f633c6a` (fix round: bots, the mask), and the records.
+
+### The fix and the choice
+
+A tic runs an empty ticcmd (all bytes 0) for every player that was not in the game when the tic was made. `SV_Maketic` zeroes the ticcmds of players with `playeringame` false; `servertic_handler` zeroes the slot of every non-bot player when the first packet of the tic's lap arrives, so a player the packet does not name is empty and a vacated slot starts empty (`code-facts.md` section 4). 22 lines in `src/d_clisrv.c`, no wire change, `NETWORK_VERSION` stays 27.
+
+**Why the first way and not the second** (the joiner in the mask for every tic after its add): the mask is one field for all the tics of a packet, so the second way needs a mask for each tic or a tic number of the add in the packet, a wire change, and still leaves a vacated slot stale. The first needs neither and covers the plain UDP game and the slot reuse. **What I left out of the first:** not storing a client's ticcmds for a player not in the mask. It is redundant (a ticcmd stored early and kept is sent with the player in the mask, so every machine runs the same); I tried it first and removed it. **What changed in a fix round:** the first version zeroed by `ticcmd_player_mask`; `tests/savegame-portable.sh` (bots) failed 2 of 117, because a loaded savegame leaves the mask stale, and the mask has no bots. Now by `playeringame`, and the client leaves bots' slots alone.
+
+### Reproduction, before and after (`NETPLAY_IWAD=doom1.wad`, a walking joiner: `-testwalk 0 100000`)
+
+| Test | Before | After |
+|---|---|---|
+| `netplay.js wt` | 5 of 5 differ (tic 33 to 36) | 5 of 5 identical |
+| `netplay.js hot-join-browser` | 5 of 5 differ (the start joiner, tic 33 to 39) | 5 of 5 identical |
+| `wt-walk` | 3 of 3 differ at tic 33 to 35; consistency fault, repair | 5 of 5 identical |
+| `native-walk` | 0 of 3 (does not discriminate, see below) | 5 of 5 identical |
+| `hot-join-browser-walk` | 3 of 3 (joiner tic 33 to 35, second joiner 417 to 428) | 5 of 5 identical |
+| `hot-join-native-walk` | 3 of 3 (tic 374 to 380) | 5 of 5 identical |
+| `test-hot-join.sh --iwad doom1.wad --together --server-args "-testrunlag 4" --client-args "-testwalk 0 100000"` | 4 of 5 (tic 36) | 5 of 5 |
+| `test-rejoin.sh` (a slot used again) | 0 of 3 | 5 of 5 |
+
+Without the host's lag a native game shows it by luck: 3 of 6 runs of `--together` with a walking joiner (tic 33 to 37). The new test-only `-testrunlag N` (the host runs its own tics N behind the ones it has made, from tic 20) makes the host have made tics past the add, as a stalled browser host has; it is what makes the native tests fail reliably. `native-walk` (a native joiner at the start) is added before the lag begins and does not discriminate; the native cases that do are `hot-join-native-walk`, `test-hot-join.sh` and `test-rejoin.sh`.
+
+### Acceptance criteria
+
+1. **AC1:** the six scenarios above, 5 of 5 each after the fix (65, 90, 65, 60, 90 and 70 checks passed, 0 failed), with the counts of "before" in the table. Native: `test-hot-join.sh` as above 5 of 5 (86 s).
+2. **AC2:** `test-hot-join.sh` plain (57 s), `--bots` (57 s), `--together` (46 s), `--no-force` (58 s), `--lossy loss=3,dup=2,reorder=3 --seed 1 --runs 10`: 10 of 10 (581 s), `--slowtics 100 40` (60 s); `test-two-joiners.sh` (34 s), `test-drone.sh` (281 tics, 16 s), `servertic-sections.sh` (10 cases), `pause-order.sh` (285 cases); `test-relay.sh` clean (45 s) and impaired (52 s: 167 lost, 99 duplicated, 153 reordered); `test-rejoin.sh` 5 of 5 (257 s). All passed.
+3. **AC3:** every `netplay.js` scenario with Freedoom: **567 passed, 0 failed** (1,544 s); `lobby.js`: 239 passed, 0 failed (485 s). With `DOOM1.WAD`: **564 passed, 3 failed (1,516 s), not met**, and not F5's: `bots` fails at the join (tic 392, 2 of 3 runs in a three-run check without F5's fix and 3 of 3 with it: `bugs.md` L116, found because this scenario had never been played with `doom1.wad`), and `hidden-local` (a speed measure in a single-player game, 3 of 4 runs without the fix) fails now and then (L117); `join-late-ready` (a timing check) failed in two earlier runs and passed in the last (L117).
+4. **AC4:** `demo-hash.sh` 11 of 11 (311 s); `bots-native-wasm.sh` identical (2,800 records, 557 aim calls, 83 s); `savegame-portable.sh` 117 passed, 0 failed (577 s); `asan-demos.sh` 53 sites, 53 known, 0 new (224 s). Note: `tests/asan-known.txt` had the L10 shift sites at `g_game.c` 2209 and 2210 and they have been at 2207 and 2208 since `c9a2591`; F5 changed no line of `g_game.c`, so I moved the two lines (as `8e52209` did before).
+5. **AC5, failure proofs** (`test-rejoin.sh`, 3 runs each, native builds with the part reverted): both parts reverted 0 of 3; only the `SV_Maketic` part reverted 0 of 3 (the host differs from C and B); only the client's slot clearing reverted 0 of 3 (C differs from the host at the tic after B is added: C runs A's old walking ticcmd for B). With the fix 5 of 5. The browser build with the whole fix reverted is the "before" column above.
+
+### Added
+
+`tests/net/test-rejoin.sh` (a host, C, A who walks and leaves, B who takes A's slot); `netplay.js` scenarios `wt-walk`, `native-walk`, `hot-join-browser-walk`, `hot-join-native-walk` and the machine options `walk` and `runlag`; `test-hot-join.sh --iwad`; game options `-testrunlag N`; `TEST: player N added/removed at gametic T` lines. New bugs: L114 (a packet after a player left, not seen), L115 (the host lagging from tic 0, probably the option's own doing), L116 (`bots` with `doom1.wad`), L117 (timing checks). Not changed: `D_Clear_ticcmd`.
+
+### Concerns
+
+- L116 is a real difference for a browser joining a bot game on the site's data; I did not trace it.
+- The fix zeroes the ticcmds of players that leave in a resend (L114); not seen.
+- `netplay.js` takes about 26 minutes a pass; AC3 is two passes and `lobby.js`.
