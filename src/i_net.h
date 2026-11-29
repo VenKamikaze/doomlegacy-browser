@@ -58,6 +58,7 @@
 
 extern uint16_t  hardware_MAXPACKETLENGTH;
 extern uint32_t  net_bandwidth; // in byte/sec
+extern uint32_t  net_file_bandwidth; // in byte/sec: the rate of a file transfer (not a savegame); 0 = net_bandwidth (brief 07)
 
 // [WDJ] Can simplify doomcom when drop support for DOS net.
 // Referenced by external DosDoom driver, fields cannot be moved.

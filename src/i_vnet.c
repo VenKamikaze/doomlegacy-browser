@@ -1168,12 +1168,12 @@ void I_VNet_Set_Packet_Length(void)
     if( ! selected )  return;
     if( hardware_MAXPACKETLENGTH > VNET_MAX_DATAGRAM )
         hardware_MAXPACKETLENGTH = VNET_MAX_DATAGRAM;
-    // The file transfer's rate (Filetx_Ticker sends net_bandwidth / (35 * packet length) packets a tic, at least one): the default,
+    // The rate of a file transfer (Filetx_Ticker sends bandwidth / (35 * packet length) packets a tic, at least one): the default,
     // 3,000, is one packet a tic, 37 KB/s, which takes over two minutes for a 5 MB PWAD (brief 07).  400,000 is 10 packets a tic,
     // about 370 KB/s through a relay on loopback; the room's tics are unaffected (the game keeps 35 tics a second while it sends).
-    // -bandwidth still sets it by hand.
+    // The savegame of a join keeps the old rate (its timing is what F4 and 04b measured).  -bandwidth sets both by hand.
     if( ! M_CheckParm("-bandwidth") )
-        net_bandwidth = 400000;
+        net_file_bandwidth = 400000;
 }
 
 

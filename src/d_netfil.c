@@ -1117,6 +1117,7 @@ void Filetx_Ticker(void)
     uint32_t   send_size;
     int        tcnt;
     int        packet_cnt;
+    int        data_left, file_left;
     FILE * fp;  // (ref) tnnp current file
     filetx_pak_t * pak;
     filetx_t   * ftxp;
@@ -1126,10 +1127,14 @@ void Filetx_Ticker(void)
    
     // By Server, only server has Filetx_file_cnt > 0.
 
-    // Packets per tic
-    packet_cnt = net_bandwidth/(TICRATE*software_MAXPACKETLENGTH);
-    if(packet_cnt==0)
-       packet_cnt++;
+    // Packets per tic: a savegame or other data at net_bandwidth, a file at net_file_bandwidth (a relay: brief 07)
+    data_left = net_bandwidth/(TICRATE*software_MAXPACKETLENGTH);
+    if(data_left==0)
+       data_left++;
+    file_left = net_file_bandwidth? net_file_bandwidth/(TICRATE*software_MAXPACKETLENGTH) : data_left;
+    if(file_left==0)
+       file_left++;
+    packet_cnt = data_left + file_left;
     // (((stat_sendbytes-nowsentbyte)*TICRATE)/(I_GetTime()-starttime)<(uint32_t)net_bandwidth)
 
     while( packet_cnt-- && (Filetx_file_cnt > 0) )
@@ -1150,6 +1155,17 @@ found:
         tnnp = & transfer[nn];  // transfers for the net node
         ftxp = tnnp->txlist;    // list of file/data
         access_tah = ftxp->release_tah;
+        // each kind of transfer has its own packets for this call; the other's are not used for it
+        if( access_tah == TAH_FILE )
+        {
+            if( file_left <= 0 )  continue;
+            file_left--;
+        }
+        else
+        {
+            if( data_left <= 0 )  continue;
+            data_left--;
+        }
 
         fp = tnnp->currentfile;
         if(!fp) // file not already open

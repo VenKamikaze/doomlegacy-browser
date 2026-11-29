@@ -765,6 +765,15 @@ SCENARIOS['room-refuse'] = { desc: 'AC2: the IWAD is never sent (a hostile joine
   check(!!e7 && /you have map-b.wad loaded where the host has map-a.wad/.test(e7.text), 'the same PWADs in another order are refused in plain words', JSON.stringify(e7));
   await NO.kill();
 
+  // 7b. a host with sv_download_files 0 answers a request instead of leaving the joiner to wait
+  const NS = startNative(w, 'NS', { args: ['-server', '1', '-warp', '1', '1', '+sv_download_files', '0', '-file', pw('map-a.wad')] });
+  const c7b = await waitFor(async () => logCode(NS), 30000);
+  const J8 = await openPage(w, 'J8', { query: 'join=' + c7b });
+  await clickStart(J8);
+  const e7b = await endNote(J8, 30000);
+  check(!!e7b && /does not send its PWADs \(it has file sending turned off\)/.test(e7b.say), 'a host that has file sending off answers the joiner in plain words (it does not leave it waiting)', JSON.stringify(e7b));
+  await NS.kill();
+
   // 8. the host leaves during the download (slow transfer: -bandwidth 5000, a 5 MB pack)
   makePwads([5]);
   const NL = startNative(w, 'NL', { args: ['-server', '1', '-warp', '1', '1', '-bandwidth', '5000', '-file', pw('pad-5.wad')] });
@@ -876,6 +885,8 @@ SCENARIOS['speed'] = { desc: 'AC3: how long PWADs of 1, 5 and 20 MB take to reac
           check(r.plays, `${mb} MB ${tr}: the second joiner plays`);
           check(r.faults.length === 0, `${mb} MB ${tr}: no consistency fault or page error`, r.faults.join('; '));
           check(r.transportOk, `${mb} MB ${tr}: the transport was ${tr}`);
+          if (mb <= 5) { check(r.first.sec < 60 && r.second.sec < 60, `${mb} MB ${tr}: the file took under a minute (${f(r.first.sec)} s, ${f(r.second.sec)} s)`); }
+          else { check(r.first.sec < 90 && r.second.sec < 90, `${mb} MB ${tr}: the file took under 90 s (${f(r.first.sec)} s, ${f(r.second.sec)} s)`); }
           if (r.rateA && r.rateA.secs >= 6) { check(r.rateA.avg >= 0.9 * 35 && r.rateC.avg >= 0.9 * 35, `${mb} MB ${tr}: the players in the room kept 35 tics a second while it downloaded (host ${f(r.rateA.avg)}, other ${f(r.rateC.avg)})`); }
         }
       }
