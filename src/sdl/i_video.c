@@ -522,6 +522,13 @@ boolean  VID_Query_Modelist( byte request_drawmode, byte request_fullscreen, byt
     {
         // Query display=0
         if( SDL_GetDisplayMode( 0, i, & mode ) < 0 )  continue;
+#ifdef __EMSCRIPTEN__
+        // The browser's one display mode is the screen's size in CSS pixels; the game draws into the
+        // page's canvas, not the screen, so a screen larger than MAXVIDWIDTH x MAXVIDHEIGHT (any 1080p
+        // monitor) must not leave no mode at all (bugs.md L84).
+        if( mode.w > MAXVIDWIDTH )   mode.w = MAXVIDWIDTH;
+        if( mode.h > MAXVIDHEIGHT )  mode.h = MAXVIDHEIGHT;
+#endif
         byte bpp = SDL_BITSPERPIXEL( mode.format );
         if( (bpp == request_bitpp)
             && (mode.w <= MAXVIDWIDTH)
@@ -589,6 +596,11 @@ void  VID_make_fullscreen_modelist( byte request_bitpp )
         // Query display=0
         // SDL2
         if( SDL_GetDisplayMode( 0, i, & mode ) < 0 )  continue;
+#ifdef __EMSCRIPTEN__
+        // (as in VID_Query_Modelist: the browser's screen may be larger than the game's limit, bugs.md L84)
+        if( mode.w > MAXVIDWIDTH )   mode.w = MAXVIDWIDTH;
+        if( mode.h > MAXVIDHEIGHT )  mode.h = MAXVIDHEIGHT;
+#endif
         byte bpp = SDL_BITSPERPIXEL( mode.format );
 
         if( verbose )
