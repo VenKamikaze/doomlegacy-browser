@@ -275,9 +275,34 @@ host_silent_case() {
     t_check "the joiner is back at the title screen (its tics go on)" title_screen "$ad/a.bin" "$ap"
 }
 
+# exit-in-poll: the network game ends from the driver's poll, between tics, while a level is on the screen (as a relay's
+# death ends it).  Deterministic, where relay-dies crashed in about 1 of 8 runs under ASan: a throwaway ASan build with
+# -DDL_TEST_EXIT_IN_POLL (tests/web/build-test-variant.sh exitpoll) ends the game itself at tic 140.  The level is drawn
+# once more with the players gone; a player slot zeroed at that point crashed R_RenderPlayerView (bugs.md L104).
+exit_in_poll_case() {
+    t_note "exit-in-poll: the network game ends between tics with a level on the screen (ASan build)"
+    local saved="$game_bin"
+    if ! "$root/tests/web/build-test-variant.sh" exitpoll >/dev/null 2>&1; then t_bad "exit-in-poll: the test build was made"; return; fi
+    game_bin="$root/build/native-exitpoll-asan/bin/doomlegacy"
+    export ASAN_OPTIONS=halt_on_error=0:detect_leaks=0
+    t_start_relay; local R="127.0.0.1:$relay_port"
+    started_room ep-server "$R" -server 1 -warp 1 1 -testdump "$t_tmp/ep-server/s.bin" || { game_bin="$saved"; return; }
+    local sp=$srv_pid sd="$srv_dir"
+    t_game ep-a -relay "$R" -connect "$code" -testdump "$t_tmp/ep-a/a.bin"; local ap=$game_pid ad="$game_dir"
+    t_wait_for "$ad/out.txt" 'vnet: joined room' 15
+    wait_msg "$sd" 'vnet: test: ending the network game from the poll' 40
+    sleep 4
+    t_check "the game ended its network game from the poll" has "$sd" 'vnet: test: ending the network game from the poll'
+    t_check "no crash in the frame after it (no AddressSanitizer SEGV)" \
+        bash -c '! grep -q "ERROR: AddressSanitizer: SEGV" "$1/out.txt"' _ "$sd"
+    t_check "the game is back at the title screen (its tics go on)" title_screen "$sd/s.bin" "$sp"
+    t_check "the player's game does not crash either" bash -c '! grep -q "ERROR: AddressSanitizer: SEGV" "$1/out.txt" && kill -0 "$2"' _ "$ad" "$ap"
+    game_bin="$saved"
+}
+
 # ---------------------------------------------------------------------------
 
-cases="args relay-unreachable no-such-room room-full game-full relay-dies relay-dies-dedicated relay-drops host-lost host-silent"
+cases="args relay-unreachable no-such-room room-full game-full relay-dies relay-dies-dedicated relay-drops host-lost host-silent exit-in-poll"
 if [ "$list" = 1 ]; then echo $cases | tr ' ' '\n'; exit 0; fi
 want args && { t_note "bad arguments"; arg_cases; }
 want relay-unreachable && unreachable_case
@@ -289,4 +314,5 @@ want relay-dies-dedicated && relay_dies_dedicated_case
 want relay-drops && relay_drops_case
 want host-lost && host_lost_case
 want host-silent && host_silent_case
+want exit-in-poll && exit_in_poll_case
 t_result
