@@ -35,8 +35,8 @@ doomlegacy -iwad doom1.wad -relay relay.example.org:7777                        
 
 ## Both players need the same game
 
-- **The same game file.** The game is chosen by the IWAD's file name (`doom1.wad`, `freedoom1.wad`, `doom2.wad`...). A joiner whose file is another one is refused: "Different game data: the host plays doom1.wad and you have freedoom1.wad. Both players need the same game file."
-- **The same extra files.** A host that plays with extra files (`-file`) cannot share them with a browser: it never downloads game files from another player ("Different game data: the host has game files this browser does not have..."). Native players keep the game's own file transfer (`-nodownload` turns it off). Game files are never sent to or from a browser.
+- **The same game file.** The game is chosen by the IWAD's file name (`doom1.wad`, `freedoom1.wad`, `doom2.wad`...). A joiner whose file is another one is refused: "You cannot join this game: the host plays doom1.wad and you have freedoom1.wad. Both players need the same game file."
+- **The same extra files.** A browser never downloads game files from another player and never serves any: a joiner without the host's extra files (`-file`) is refused ("You cannot join this game: the host uses game files that this browser does not have..."), and a host in a browser ignores every request for a file, so its own game data cannot be taken by anyone in the room. A native host serves its extra files (PWADs) to native players as upstream always did (`sv_download_files`, `-nodownload`), but **never the game's own IWAD**, whoever asks and whatever the setting says. Savegames, which a join in progress needs, are not files in this sense and always travel.
 - **The same game version.** "Different game version: your game and the host's are not the same version". Use the same release of the page and the native game (`NETWORK_VERSION`, in `src/d_clisrv.c`, is the protocol's number).
 
 ## What the messages mean
@@ -55,4 +55,4 @@ Each is shown on the page under the picture in plain words, with the game's own 
 | The host left, or can no longer be reached | The host's tab closed or its computer stopped answering: after about 15 s. |
 | The host removed you from the game | You were kicked. |
 | The game is full: it allows at most N players | The host's player limit (`sv_maxplayers`). |
-| Different game version / Different game data | Above. |
+| Different game version / You cannot join this game | Above. |
