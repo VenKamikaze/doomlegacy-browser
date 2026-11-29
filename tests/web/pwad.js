@@ -774,6 +774,19 @@ SCENARIOS['room-refuse'] = { desc: 'AC2: the IWAD is never sent (a hostile joine
   check(!!e7b && /does not send its PWADs \(it has file sending turned off\)/.test(e7b.say), 'a host that has file sending off answers the joiner in plain words (it does not leave it waiting)', JSON.stringify(e7b));
   await NS.kill();
 
+  // 7c. a host that sends an IWAD kept under a PWAD's name anyway (the throwaway build DL_TEST_SEND_ANY): the joiner's own check refuses it
+  const SENDANY = process.env.PWAD_SENDANY || path.join(root, 'build', 'native-sendany', 'bin', 'doomlegacy');
+  if (!fs.existsSync(SENDANY)) { execFileSync(path.join(root, 'tests', 'web', 'build-test-variant.sh'), ['sendany'], { stdio: 'inherit' }); }
+  const NY = startNative(w, 'NY', { game: SENDANY, args: ['-server', '1', '-warp', '1', '1', '-file', path.join(tmpRoot, 'renamed.wad')] });
+  const c7c = await waitFor(async () => logCode(NY), 30000);
+  const J9 = await openPage(w, 'J9', { query: 'join=' + c7c });
+  await clickStart(J9);
+  const e7c = await endNote(J9, 90000);
+  check(!!e7c && /The file renamed.wad from the host is not a PWAD \(it does not start with PWAD\): it is not loaded/.test(e7c.text), 'a host that sends an IWAD as a PWAD anyway: the joiner refuses it by its header ("is not a PWAD")', JSON.stringify(e7c));
+  const wfJ = await J9.page.evaluate(() => (window.dlOut || []).filter((l) => /^TEST: wadfile/.test(l)).length);
+  check(wfJ === 0, 'and it never loaded the file as a game file');
+  await NY.kill();
+
   // 8. the host leaves during the download (slow transfer: -bandwidth 5000, a 5 MB pack)
   makePwads([5]);
   const NL = startNative(w, 'NL', { args: ['-server', '1', '-warp', '1', '1', '-bandwidth', '5000', '-file', pw('pad-5.wad')] });

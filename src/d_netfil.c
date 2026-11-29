@@ -986,6 +986,9 @@ static boolean SV_SendFile(byte to_node, char *filename, char fileid)
 #endif
                         refuse = "it is not a PWAD";
                 }
+#ifdef DL_TEST_SEND_ANY
+                refuse = NULL;   // a throwaway test build only (tests/web/build-test-variant.sh sendany): a host that sends an IWAD kept under a PWAD's name, to test the joiner's own check
+#endif
                 if( refuse )
                 {
                     char  text[120];
