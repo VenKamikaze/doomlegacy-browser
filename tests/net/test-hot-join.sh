@@ -13,6 +13,10 @@
 #   tests/net/test-hot-join.sh --iwad NAME     # another IWAD of testdata/ (default freedoom1.wad); F5: doom1.wad (the start faces 90 degrees)
 #   tests/net/test-hot-join.sh --join-after N  # seconds of play before the client starts (default 10)
 #   tests/net/test-hot-join.sh --play N        # seconds of game time to compare after the join (default 40)
+#   tests/net/test-hot-join.sh --join-tic N   # (F6) start the client when the server has passed game tic N, looked at every 50 ms
+#                                              # (default: --join-after times 35, looked at every second). The join's pause then
+#                                              # falls about 11 tics later; with --bots and --iwad doom1.wad a tic from 366 to 385
+#                                              # puts it where bot 2 holds a pointer to a removed thing (bugs.md L116)
 #   tests/net/test-hot-join.sh --walk FROM TO  # the host's player walks (runs forward) for game tics FROM..TO (-testwalk): a human
 #                                              # who is moving at the join (bugs.md L53). Try 330 400: the join is at about tic 360
 #   tests/net/test-hot-join.sh --lossy SPEC    # make both machines' datagrams lossy (-testimpair SPEC, no root), e.g.
@@ -53,6 +57,7 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 bin="$root/build/native/bin/doomlegacy"
 iwad="$root/testdata/freedoom1.wad"
 join_after=10
+join_tic=""
 play=40
 together=0
 keep=""
@@ -78,6 +83,7 @@ while [ $# -gt 0 ]; do
         --state) state=(-teststate ${2:?}); shift 2 ;;  # "N" or "FROM TO"
         --iwad) iwad="$root/testdata/${2:?}"; shift 2 ;;
         --join-after) join_after="${2:?}"; shift 2 ;;
+        --join-tic) join_tic="${2:?}"; shift 2 ;;
         --play) play="${2:?}"; shift 2 ;;
         --walk) walk=(-testwalk ${2:?} ${3:?}); shift 3 ;;
         --lossy) lossy="${2:?}"; shift 2 ;;
@@ -158,11 +164,19 @@ echo "server: pid $spid, port $port_s"
 
 if [ "$together" = 0 ]; then
     # wait for the game to be running, then let it play for a while
-    for _ in $(seq 1 60); do
-        [ "$(tics "$work/s/s.bin")" -gt $((join_after * 35)) ] && break
-        kill -0 "$spid" 2>/dev/null || break
-        sleep 1
-    done
+    if [ -n "$join_tic" ]; then
+        for _ in $(seq 1 1200); do
+            [ "$(tics "$work/s/s.bin")" -gt "$join_tic" ] && break
+            kill -0 "$spid" 2>/dev/null || break
+            sleep 0.05
+        done
+    else
+        for _ in $(seq 1 60); do
+            [ "$(tics "$work/s/s.bin")" -gt $((join_after * 35)) ] && break
+            kill -0 "$spid" 2>/dev/null || break
+            sleep 1
+        done
+    fi
 fi
 if ! kill -0 "$spid" 2>/dev/null; then
     echo "the server exited early; its log ends:"; tail -5 "$work/s/out.txt"; exit 1
