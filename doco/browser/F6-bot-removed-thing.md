@@ -71,4 +71,26 @@ On the host it may also be a use-after-free.
 
 ## Outcome
 
-Status: **not started**.
+Status: **done by the implementer (review pending)**. Scope was cut by the coordinator mid-run (fewer runs, some suites not run).
+
+**Cause.** `P_RemoveMobj` only marks a thing for removal; it stays in the thinker list until its turn to be freed, a savegame leaves it out, and no bot pointer was cleared. A bot keeps `bestSeenItem` and the others for as long as its `turn_timer` runs (B_LookForThings runs only when it is 0), so after an item is picked up the bot holds a pointer to a removed (then freed) thing for up to 20 tics. The host's state text shows it as -2 (tics 375 to 395 and 450 to 458 in `DOOM1.WAD` E1M1 with the two test bots, every run). A joiner's load gives NULL; the bots then steer and roll `B_Random` differently. On the host the bot reads `x`, `y`, `floorz` of freed zone memory (an ASan build cannot see this: the zone heap, L9).
+
+**Fix (one part).** `B_Forget_Mobj(mo)` (`b_game.c`), called from `P_RemoveMobj`, sets to NULL every pointer of every bot (all eight `mobj_t *`) that equals the thing. Chosen over dropping dead pointers in the bot code because it is 25 lines in one place, covers all eight pointers, and runs at the same point of the same tic on every machine, so every machine's bots hold the same pointers. No savegame or wire change, no version bump. Demos: no bots, so the loop does nothing (`demo-hash.sh` 11 of 11). Bot play changes slightly (a bot no longer walks to an item taken a moment ago).
+
+**Acceptance criteria**
+
+| AC | What | Before | After |
+|---|---|---|---|
+| AC1 | `NETPLAY_IWAD=doom1.wad netplay.js bots` | 5 of 5 runs differ (first at tic 390, 391, 378, 390, 393: total, players) | 5 of 5 pass |
+| AC1 | native: `test-hot-join.sh --bots --iwad doom1.wad --join-tic 378 --play 15` | 5 of 5 fail (first difference at tic 381 or 382) | 5 of 5 pass |
+| AC1 | `tests/bots-removed-thing.sh` (new) | FAIL, 30 stale pointers | PASS, 0 |
+| AC2 | `test-hot-join.sh --bots` Freedoom; `--bots --iwad doom1.wad` (join at 10 s: it does not hit the window, 5 of 5 pass before and after) | | PASS, PASS |
+| AC2 | `bots-native-wasm.sh`; `bots-level-start.sh`; `test-relay.sh --bots` | | identical, 2800 records; PASS; PASS |
+| AC2 | `savegame-portable.sh` | | 116 passed, **1 failed** (bots, saves at tic 800 not byte for byte; see L132) |
+| AC3 | `netplay.js`, every scenario, Freedoom | | 582 passed, 0 failed |
+| AC3 | `netplay.js`, every scenario, `DOOM1.WAD` | | stopped part way (coordinator's cut): all scenarios up to `hidden-from-start` ran; its one failure is that scenario's L117 timing (L133) |
+| AC4 | `test-hot-join.sh` plain; `demo-hash.sh`; `asan-demos.sh` | | PASS; 11 of 11; 53 sites, 0 new |
+
+**Failure proof.** One part, so one proof: the build from before the fix (the same source without the `B_Forget_Mobj` call) is the "Before" column above: `bots-removed-thing.sh` fails, native join 0 of 5, browser 0 of 5.
+
+**Not tested / not done.** `lobby.js`, `pwad.js` and the end of the `DOOM1.WAD` `netplay.js` matrix did not run; `savegame-portable.sh`'s failure (L132) is not explained (no run of it on the build before the fix). No ASan run of the host: the zone heap hides the freed read. The wasm side of the join (browser) was tested with `netplay.js bots` only. Test hook added: `test-hot-join.sh --join-tic N`.
