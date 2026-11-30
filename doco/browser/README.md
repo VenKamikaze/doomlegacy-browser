@@ -30,6 +30,7 @@ The goal is Doom Legacy playable in a browser (Emscripten/WASM), **with its musi
 | 05 | [Host and join from the game](05-host-and-join.md): `?host` and `?join=CODE` on a normal page, start-screen buttons, a room panel with the invite link, the Multiplayer menu and `connect CODE` through the relay, plain-words failures (version, data; no WAD transfer) | done, 29 Nov 2026; play-test pending (steps in its Outcome) |
 | 06 | [Deployment guide](06-deployment-guide.md): `deploy.md` for Arch, Apache with TLS, the relay under systemd, native players; test mode off on a deployed page; checked end to end in the container | done, 29 Nov 2026, AC6 included (the play step and the check with `?host` and the invite link); play-test pending |
 | 07 | [PWADs](07-pwads.md): a player adds `.wad` files or a `.zip` in the page, plays them, and hosts with them; joiners get them from the host through the room (never an IWAD) | done (30 Nov 2026) |
+| F6 | [A bot's pointer to a removed thing](F6-bot-removed-thing.md) (L116): a joiner of a bot game on `DOOM1.WAD` stays in step | not started |
 
 ## Settled decisions
 
