@@ -71,7 +71,7 @@ On the host it may also be a use-after-free.
 
 ## Outcome
 
-Status: **done by the implementer (review pending)**. Scope was cut by the coordinator mid-run (fewer runs, some suites not run).
+Status: **done, merged into `claudeai` on 30 Nov 2026**. Scope was cut by the coordinator mid-run (fewer runs, some suites not run); no separate review: the coordinator read the diff and ran the cut suites (below).
 
 **Cause.** `P_RemoveMobj` only marks a thing for removal; it stays in the thinker list until its turn to be freed, a savegame leaves it out, and no bot pointer was cleared. A bot keeps `bestSeenItem` and the others for as long as its `turn_timer` runs (B_LookForThings runs only when it is 0), so after an item is picked up the bot holds a pointer to a removed (then freed) thing for up to 20 tics. The host's state text shows it as -2 (tics 375 to 395 and 450 to 458 in `DOOM1.WAD` E1M1 with the two test bots, every run). A joiner's load gives NULL; the bots then steer and roll `B_Random` differently. On the host the bot reads `x`, `y`, `floorz` of freed zone memory (an ASan build cannot see this: the zone heap, L9).
 
@@ -86,11 +86,26 @@ Status: **done by the implementer (review pending)**. Scope was cut by the coord
 | AC1 | `tests/bots-removed-thing.sh` (new) | FAIL, 30 stale pointers | PASS, 0 |
 | AC2 | `test-hot-join.sh --bots` Freedoom; `--bots --iwad doom1.wad` (join at 10 s: it does not hit the window, 5 of 5 pass before and after) | | PASS, PASS |
 | AC2 | `bots-native-wasm.sh`; `bots-level-start.sh`; `test-relay.sh --bots` | | identical, 2800 records; PASS; PASS |
-| AC2 | `savegame-portable.sh` | | 116 passed, **1 failed** (bots, saves at tic 800 not byte for byte; see L132) |
+| AC2 | `savegame-portable.sh` | | implementer: 116 passed, 1 failed (L132); after the coordinator's fix 117 passed, 0 failed |
 | AC3 | `netplay.js`, every scenario, Freedoom | | 582 passed, 0 failed |
 | AC3 | `netplay.js`, every scenario, `DOOM1.WAD` | | stopped part way (coordinator's cut): all scenarios up to `hidden-from-start` ran; its one failure is that scenario's L117 timing (L133) |
-| AC4 | `test-hot-join.sh` plain; `demo-hash.sh`; `asan-demos.sh` | | PASS; 11 of 11; 53 sites, 0 new |
+| AC4 | `test-hot-join.sh` plain; `demo-hash.sh`; `asan-demos.sh` | | PASS; 11 of 11; implementer 53 sites, 0 new (an old ASan build: a fresh one shows 6 known sites moved four lines, `asan-known.txt` updated) |
 
 **Failure proof.** One part, so one proof: the build from before the fix (the same source without the `B_Forget_Mobj` call) is the "Before" column above: `bots-removed-thing.sh` fails, native join 0 of 5, browser 0 of 5.
 
 **Not tested / not done.** `lobby.js`, `pwad.js` and the end of the `DOOM1.WAD` `netplay.js` matrix did not run; `savegame-portable.sh`'s failure (L132) is not explained (no run of it on the build before the fix). No ASan run of the host: the zone heap hides the freed read. The wasm side of the join (browser) was tested with `netplay.js bots` only. Test hook added: `test-hot-join.sh --join-tic N`.
+
+**Coordinator verification (30 Nov 2026, at `85a6772`, clean rebuild)**
+
+| Check | Result |
+|---|---|
+| `savegame-portable.sh --only bots` on `claudeai` (`30a88fe`) | 22 of 22 |
+| the same with F6, before `85a6772` | 21 of 22, twice: one `ML_MAPPED` line differs in the tic 800 save (L132, the L41 flag; the test drew because `-nodraw` needs `-timedemo`) |
+| the same after `85a6772` (`-nodraw` holds with `-testdump`) | 22 of 22, twice; full `savegame-portable.sh` 117 of 117 |
+| `bots-removed-thing.sh`; `bots-native-wasm.sh`; `bots-level-start.sh`; `savegame-malformed.sh` | PASS; identical, 2800 records; PASS; 8 of 8 |
+| `test-hot-join.sh --bots --iwad doom1.wad --join-tic 378 --play 15`; `--bots`; `test-relay.sh --bots` | PASS; PASS; PASS |
+| `netplay.js bots ws hot-join-browser` (Freedoom) | 48 of 48 |
+| `NETPLAY_IWAD=doom1.wad netplay.js`, every scenario | 579 passed, 3 failed: `join-late-ready`, which fails the same on `claudeai` (L134, not F6's) |
+| `lobby.js`; `pwad.js` each scenario | 237 of 237; all pass |
+| `demo-hash.sh`; `asan-demos.sh --rebuild` | 11 of 11; 53 sites, 0 new (after the line update) |
+
