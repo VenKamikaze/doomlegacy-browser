@@ -329,6 +329,8 @@ tests/draw-independence.sh --net-only            # a network game in which one m
 
 New options of `test-hot-join.sh`: `--slowtics MS COUNT`, `--server-args "ARGS"` and `--client-args "ARGS"` (shell words; for example `"-testcmd 400 exitlevel -testcmd 520 'map e1m2'"`: the intermission waits for a key that nobody presses, so the next level is ordered by hand), `--expect-level-change` (the client's file must show the level end and a new level after it). Test-only game options (`src/test_dump.c`): `-testslowtics MS COUNT`, `-testnoready` (a joiner downloads the savegame but never loads it or says it is ready), `-testjoinwait SECONDS` (the server's limit for a joiner, 20 s by default), `-testnodisplay` (the machine never draws: `D_DoomLoop` does not call `D_Display`, as for a hidden tab).
 
+F6: `test-hot-join.sh --join-tic N` starts the client once the server has passed game tic N (read every 50 ms), for a join at a chosen moment (`--bots --iwad doom1.wad --join-tic 378 --play 15` hit L116's window). `-nodraw` with `-testdump` now stops drawing outside `-timedemo` too (`src/test_dump.c`), natively and in wasm: a test that plays a game with `-nodraw` (the bots cases) used to draw, and its savegame carried the automap flag (L41, L132).
+
 **Browser** (`node tests/web/netplay.js NAME`, one at a time; the pages are hidden by imitation, as headless Chromium never hides one: `document.hidden` and `visibilityState` overridden, a `visibilitychange` event, no animation frames, `setTimeout` and `setInterval` held to at least `NETPLAY_HIDE_MS` (1,000 by default), WebSocket, WebTransport and `MessageChannel` untouched):
 
 | Scenario | Machines | Time | What it shows |
