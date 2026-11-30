@@ -18,12 +18,12 @@ ubsan p_enemy.c:504:10 load of address ADDR with insufficient space for an objec
 ubsan p_enemy.c:504:36 index N out of bounds for type 'byte [N]' L26
 ubsan p_map.c:3836:30 left shift of N by N places cannot be represented in type 'int' L10
 ubsan p_mobj.c:1040:20 left shift of negative value N L10
-ubsan p_mobj.c:2730:19 left shift of negative value N L10
-ubsan p_mobj.c:2731:19 left shift of negative value N L10
-ubsan p_mobj.c:3116:19 left shift of negative value N L10
-ubsan p_mobj.c:3117:19 left shift of negative value N L10
-ubsan p_mobj.c:3263:40 left shift of negative value N L10
-ubsan p_mobj.c:3483:41 left shift of negative value N L10
+ubsan p_mobj.c:2734:19 left shift of negative value N L10
+ubsan p_mobj.c:2735:19 left shift of negative value N L10
+ubsan p_mobj.c:3120:19 left shift of negative value N L10
+ubsan p_mobj.c:3121:19 left shift of negative value N L10
+ubsan p_mobj.c:3267:40 left shift of negative value N L10
+ubsan p_mobj.c:3487:41 left shift of negative value N L10
 ubsan p_pspr.c:1037:46 left shift of negative value N L10
 ubsan p_pspr.c:848:57 left shift of negative value N L10
 ubsan p_pspr.c:878:59 left shift of negative value N L10

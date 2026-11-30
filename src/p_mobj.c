@@ -2476,6 +2476,10 @@ void P_RemoveMobj(mobj_t * mobj)
     // stop any playing sound
     S_StopObjSound(mobj);
 
+    // A bot may point to it.  The thing stays in the thinker list until it is freed, but a
+    // savegame leaves it out, so a joiner's bot would not have the pointer (bugs.md L116).
+    B_Forget_Mobj(mobj);
+
 #ifdef REFERENCE_COUNTING
  // [WDJ] From PrBoom.
  // DoomLegacy is not implementing reference counting, so this does nothing.

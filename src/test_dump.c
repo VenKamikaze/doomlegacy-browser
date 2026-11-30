@@ -1189,6 +1189,9 @@ void TestDump_Init( void )
             return;
         }
         testdump_active = 1;
+        // -nodraw outside -timedemo: the game does not read it (G_TimeDemo does), and a test that
+        // plays a game would draw, and the savegame would carry what was drawn (bugs.md L41, L132).
+        if( M_CheckParm( "-nodraw" ) )  nodrawers = true;
 
         p = M_CheckParm( "-teststate" );
         if( p && M_IsNextParm() )

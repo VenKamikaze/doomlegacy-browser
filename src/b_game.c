@@ -1713,6 +1713,32 @@ void  B_Level_Start( void )
     TestDump_BotsAtLevelStart();  // test only: nothing may be left
 }
 
+// A thing is being removed (P_RemoveMobj): no bot may keep a pointer to it (bugs.md L116).
+// A removed thing stays in the thinker list until its turn to be freed, and a savegame leaves
+// it out, so a bot of the saving machine would hold a pointer that the machine that loaded
+// the savegame (a joiner) has as NULL: the two bots would steer differently, and the pointer
+// is to memory that is freed within a tic or two.  Every machine runs this at the same
+// point of the same tic, so every machine's bots hold the same pointers.
+void  B_Forget_Mobj( mobj_t * mo )
+{
+    int i;
+    bot_t * bot;
+
+    for( i = 0; i < MAXPLAYERS; i++ )
+    {
+        bot = players[i].bot;
+        if( ! bot )  continue;
+        if( bot->bestSeenItem == mo )  bot->bestSeenItem = NULL;
+        if( bot->bestItem == mo )  bot->bestItem = NULL;
+        if( bot->closestEnemy == mo )  bot->closestEnemy = NULL;
+        if( bot->closestMissile == mo )  bot->closestMissile = NULL;
+        if( bot->closestUnseenEnemy == mo )  bot->closestUnseenEnemy = NULL;
+        if( bot->closestUnseenTeammate == mo )  bot->closestUnseenTeammate = NULL;
+        if( bot->lastMobj == mo )  bot->lastMobj = NULL;
+        if( bot->teammate == mo )  bot->teammate = NULL;
+    }
+}
+
 void  B_Destroy_Bot( player_t * player )
 {
     bot_t * bot = player->bot;
