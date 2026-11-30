@@ -177,6 +177,10 @@ typedef struct {
 
 // Client receiver structure
 byte netfile_download = 0;  // tested by users
+static boolean  fragment_refused = false;   // a fragment was refused (Got_Filetxpak): the download cannot finish; net_end_notice says why
+
+#define FILE_SIZE_MAX      0x7fffffffu              // no file a host lists is longer (the sentinel -1 means "not known yet")
+#define SAVEGAME_SIZE_MAX  (64u * 1024u * 1024u)    // the join's savegame: a big map with bots is a few MB (tens at most)
 char net_end_notice[256] = "";  // why a join ended on the files (CL_CheckFiles, Send_RequestFile): the page's line
 byte cl_num_fileneed = 0;
 static fileneed_t cl_fileneed[MAX_WADFILES];
@@ -427,6 +431,14 @@ byte * Put_Server_FileNeed(void)
     {
         // Format: filesize uint32, filename str0, md5sum 16byte
         WRITEU32(p, wadfiles[i]->filesize);
+#ifdef DL_TEST_BAD_FRAGMENT
+        // a host that lies about a size (tests/web/build-test-variant.sh badfrag): -testlistsize N lists N for every file after legacy.wad
+        if( i >= 2 && gamestate == GS_LEVEL && gametic > 5 && M_CheckParm("-testlistsize") && M_IsNextParm() )   // (not to itself, while it starts)
+        {
+            p -= 4;
+            WRITEU32(p, (uint32_t) strtoul( M_GetNextParm(), NULL, 0 ));
+        }
+#endif
         strcpy(wadfilename,wadfiles[i]->filename);
         nameonly(wadfilename);
         p = write_string(p, wadfilename);
@@ -776,6 +788,14 @@ void Got_RequestFilePak(byte nnode)
 }
 
 
+// By Client: true once if a fragment was refused; the connect loop then ends the join (back to the title).
+boolean  CL_Download_Refused( void )
+{
+    boolean r = fragment_refused;
+    fragment_refused = false;
+    return r;
+}
+
 // By Client.
 // Check if the fileneed from the server are already loaded or on the disk.
 checkfiles_e  CL_CheckFiles(void)
@@ -806,6 +826,17 @@ checkfiles_e  CL_CheckFiles(void)
         return CFR_iwad_error;
     }
     cl_fileneed[0].status=FS_OPEN;
+    // A listed size no file can have (the bitmap of a download, the disk check and the progress all trust it)
+    for (i=0; i<cl_num_fileneed; i++)
+    {
+        if( cl_fileneed[i].totalsize > FILE_SIZE_MAX )
+        {
+            snprintf( net_end_notice, sizeof(net_end_notice),
+                      "The host lists a file, %.50s, of %u bytes: no file is that long. The join was stopped.", cl_fileneed[i].filename, (unsigned) cl_fileneed[i].totalsize );
+            GenPrintf( EMSG_warn, "%s\n", net_end_notice );
+            return CFR_iwad_error;
+        }
+    }
 #ifdef __EMSCRIPTEN__
     if( ! web_check_loaded() )
     {
@@ -1273,9 +1304,11 @@ found:
             // A throwaway test build only (tests/web/build-test-variant.sh badfrag): a host that sends a damaged fragment as its
             // 3rd of each file, -testbadfrag N: 1 a fragment past the end of the file, 2 a size longer than the packet, 3 an end flag
             // too early (the file would be shorter than the host listed), 4 the same fragment twice, then the rest
-            int  kind = M_CheckParm("-testbadfrag") ? atoi( M_GetNextParm() ) : 0;
+            int  kind = (M_CheckParm("-testbadfrag") && M_IsNextParm()) ? atoi( M_GetNextParm() ) : 0;
             dl_test_badfrag_kind = kind;
             dl_test_badfrag_nth = (tnnp->position == 2 * send_size) ? 3 : 0;     // the third fragment of each file
+            if( ftxp->release_tah != TAH_FILE && dl_test_badfrag_nth == 3 && kind == 5 )
+                pak->position = LE_SWAP32_FAST( 0x7fff0000u );      // the join's savegame: a fragment far past any savegame
             if( ftxp->release_tah == TAH_FILE && dl_test_badfrag_nth == 3 && kind )
             {
                 uint32_t  p0 = tnnp->position;
@@ -1402,13 +1435,19 @@ void Got_Filetxpak(void)
                 why = "a fragment longer than its packet";
             else if( sz == 0 && ! endflag )
                 why = "an empty fragment";
-            else if( pos + sz < pos || pos + sz > 0x7fffffff )
+            else if( pos + sz < pos || pos + sz > FILE_SIZE_MAX )
                 why = "a fragment outside any file";
+            else if( ! sized && pos + sz > SAVEGAME_SIZE_MAX )
+                why = "a fragment past the longest savegame this game takes";
             else if( sized && (pos + sz > fnp->totalsize || (endflag && pos + sz != fnp->totalsize)) )
                 why = "a fragment past the end of the file the host listed";
             if( why )
             {
                 I_SoftError( "Got_Filetxpak: %s (file %d, position %u, size %u, packet %d)\n", why, filenum, (unsigned)pos, (unsigned)sz, (int)doomcom->datalength );
+                // The fragment was acknowledged and will not be sent again: the download cannot finish.  End the join.
+                fragment_refused = true;
+                snprintf( net_end_notice, sizeof(net_end_notice), "The host sent a damaged piece of a file (%s): the download was stopped.", why );
+                GenPrintf( EMSG_warn, "%s\n", net_end_notice );
 #ifdef __EMSCRIPTEN__
                 {
                     char nm[MAX_WADPATH];
@@ -1441,7 +1480,7 @@ void Got_Filetxpak(void)
             // count each byte once: a fragment that arrives twice, or overlaps another, adds only what is new
             uint32_t  k, fresh = 0;
             if( ! fnp->got_map )
-                fnp->got_map = calloc( (fnp->totalsize + 7) / 8 + 1, 1 );
+                fnp->got_map = calloc( ((size_t)fnp->totalsize + 7) / 8 + 1, 1 );
             if( ! fnp->got_map )  goto file_write_err;
             for( k = 0; k < netbuffer->u.filetxpak.size; k++ )
             {

@@ -2850,6 +2850,9 @@ static void repair_handler_client( byte nnode )
                 goto reset_to_title_exit;  // connection closed by cancel or timeout
 #endif
 
+            if( CL_Download_Refused() )
+                goto reset_to_title_exit;   // a refused fragment of the repair savegame: the download cannot finish
+
             Net_AckTicker();
 
             // Operations performed only once every tic.
@@ -3556,6 +3559,14 @@ static void CL_ConnectToServer( void )
 
         got_before = net_packets_got;
         Net_Packet_Handler();
+        if( CL_Download_Refused() )
+        {
+            // a fragment was refused (a damaged or hostile one): it was acknowledged, so it will not come again; end the join
+#ifdef __EMSCRIPTEN__
+            CL_Web_Download_Failed();   // (the browser's own flag)
+#endif
+            goto reset_to_title_exit;   // net_end_notice says why
+        }
         if( network_state < NETS_connecting )  // Need client to server.
             goto reset_to_searching;  // connection closed by cancel or timeout
         if( !server && !netgame )

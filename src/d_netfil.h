@@ -81,6 +81,7 @@ typedef enum {
 } checkfiles_e;
 
 checkfiles_e  CL_CheckFiles(void);
+boolean  CL_Download_Refused( void );   // true once after a fragment was refused: end the join
 boolean  CL_Load_ServerFiles(void);
 #ifdef __EMSCRIPTEN__
 // The browser's side of the transfer (brief 07)

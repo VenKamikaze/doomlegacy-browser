@@ -869,6 +869,49 @@ SCENARIOS['badfrag'] = { desc: 'fix round 1: a fragment past the end of the file
     await N.kill(); await H.kill();
     await J.kill();
   }
+  // the join's savegame: a fragment far past any savegame (fix round 2): the joiner ends the join, in words, and does not wait for ever
+  {
+    const H5 = startNative(w, 'H5', { game: BAD, args: ['-server', '1', '-warp', '1', '1', '-testbadfrag', '5'] });
+    const c5 = await waitFor(async () => logCode(H5), 30000);
+    await sleep(3000);
+    const J5 = await openPage(w, 'J5', { query: 'join=' + c5 });
+    await clickStart(J5);
+    const e5 = await endNote(J5, 60000);
+    check(!!e5 && /The host sent a damaged piece of .*\(a fragment past the longest savegame this game takes\): the download was stopped/.test(e5.text), 'a savegame fragment far past any savegame: the page ends the join in words', JSON.stringify(e5));
+    await H5.kill();
+    const H5n = startNative(w, 'H5n', { game: BAD, args: ['-server', '1', '-warp', '1', '1', '-testbadfrag', '5'] });
+    const c5n = await waitFor(async () => logCode(H5n), 30000);
+    await sleep(3000);
+    const N5 = startNative(w, 'N5', { args: ['-connect', c5n, '-testconnectpasses'] });
+    const ended = await waitFor(async () => /a fragment past the longest savegame this game takes\): the download was stopped/.test(N5.text()), 40000);
+    check(!!ended, 'a native joiner says so on its console and ends the join', N5.text().split('\n').filter((l) => !/^TEST: census/.test(l)).slice(-14).join(' | '));
+    const passes = () => (N5.text().match(/TEST: connect passes/g) || []).length;
+    await sleep(1000);
+    const p0 = passes();
+    await sleep(6000);
+    check(passes() === p0, `and its connect loop has ended (the number of "connect passes" lines stays ${p0} over 6 s)`, passes() + ' lines');
+    check((await N5.alive()) && !/player \d+ added/.test(N5.text().split('The host sent a damaged piece').slice(1).join('')), 'and is back at its title screen (running, in no game), not waiting for the rest', N5.text().slice(-200));
+    await N5.kill(); await J5.kill(); await H5n.kill();
+  }
+  // a host that lists a size no file has (0xFFFFFFFD wraps a 32-bit bitmap size): joiners stop at once; run with PWAD_ASAN=path to an ASan
+  // build of the game as the joiner to see the heap overflow that this used to be (a native joiner trusted the size)
+  {
+    const H6 = startNative(w, 'H6', { game: BAD, args: ['-server', '1', '-warp', '1', '1', '-testlistsize', '0xFFFFFFFD', '-file', pw('map-a.wad')] });
+    const c6 = await waitFor(async () => logCode(H6), 30000);
+    if (!check(!!c6, 'the host that lies about a size made a room', H6.text().slice(-500))) { return; }
+    await sleep(3000);      // the lie starts once the host's level runs
+    const J6 = await openPage(w, 'J6', { query: 'join=' + c6 });
+    await clickStart(J6);
+    const e6 = await endNote(J6, 60000);
+    check(!!e6 && /The host lists a file, map-a.wad, of 4294967293 bytes: no file is that long/.test(e6.text), 'a browser joiner refuses a listed size no file has', JSON.stringify(e6));
+    const ASAN = process.env.PWAD_ASAN || path.join(root, 'build', 'asan', 'bin', 'doomlegacy');
+    const joinerBin = fs.existsSync(ASAN) ? ASAN : GAME;
+    const N6 = startNative(w, 'N6', { game: joinerBin, args: ['-connect', c6] });
+    const stopped = await waitFor(async () => /no file is that long/.test(N6.text()), 40000);
+    await sleep(2000);
+    check(!!stopped && !/AddressSanitizer|heap-buffer-overflow/.test(N6.text()), `a native joiner (${joinerBin === ASAN ? 'the ASan build' : 'the normal build'}) refuses it with no memory error`, N6.text().split('\n').filter((l) => /Sanitizer|ERROR|no file is that long/.test(l)).slice(0, 3).join(' | '));
+    await N6.kill(); await J6.kill(); await H6.kill();
+  }
   // the same fragment twice and an overlapping one: each byte counts once, the file completes, and the joiner is in step
   const H4 = startNative(w, 'H4', { game: BAD, args: ['-server', '1', '-warp', '1', '1', '-testbadfrag', '4', '-file', pw('map-a.wad'), pw('map-b.wad')] });
   const c4 = await waitFor(async () => logCode(H4), 30000);
