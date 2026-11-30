@@ -62,6 +62,7 @@ extern int  bot_aim_maxdiff;
 int B_Get_speed_state( byte * frac, byte * tics );  // for -testdump
 
 void B_Destroy_Bot( player_t * player );
+void B_Forget_Mobj( mobj_t * mo );  // P_RemoveMobj: no bot keeps a pointer to a removed thing (bugs.md L116)
 void B_Create_Bot( player_t * player );
 void B_SpawnBot(bot_t* p);
 
