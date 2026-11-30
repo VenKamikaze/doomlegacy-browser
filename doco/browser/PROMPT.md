@@ -86,6 +86,7 @@ You work **one chunk at a time**. For each chunk you write a brief, have it impl
 | 04b | **Hidden and slow tabs, and the lossy join** (`bugs.md` L70, L64, L63, L29, L59) | Split from 04 by the coordinator (28 Nov 2026) to keep each cycle small, as jfSW needed 04, 04b and 04c here. A hidden tab in a network game keeps the room near full speed (vnet's wake, a hidden pass that does not wait on throttled timers); a frozen tab; a joiner that is slow or far behind; the server's wait for a joiner's download (L64). After 04. |
 | 05 | **Host and join from the game** | Room codes, an invite link (`?join=CODE`), an HTML lobby overlay, and the console and menu entries that lead to it. |
 | 06 | **Deployment guide** | Arch, Apache with TLS, the relay under systemd, and native players. Follow jfsw-browser's `deploy.md`. |
+| 07 | **PWADs** | Asked for by the user (29 Nov 2026), after 06. The page takes `.wad` files or a `.zip` (unpacked in the page; no libzip in wasm), keeps them in IndexedDB and passes them as `-file`; a joiner gets the host's PWADs through Doom Legacy's own file transfer over the room, and an IWAD is refused on both sides by its header and known hashes. The transfer's speed (`net_bandwidth`) is the open question. |
 
 Write each brief just before its chunk, not ahead, so it can use the Outcomes before it.
 

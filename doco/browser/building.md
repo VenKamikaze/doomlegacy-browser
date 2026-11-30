@@ -449,3 +449,22 @@ cmake --build /tmp/choc-build -j4
 ```
 
 (It needs SDL2, SDL2_mixer, SDL2_net and libsamplerate; if the machine's FluidSynth CMake files are broken, add `-DCMAKE_DISABLE_FIND_PACKAGE_FluidSynth=ON` to the first `cmake`.) Then `tests/opl-ab.sh --chocolate /tmp/choc-build/src/chocolate-doom`. The script needs `python3` with `numpy` (Arch: `sudo pacman -S python-numpy`). Chocolate Doom has no switch that writes its OPL output to a file, so the script runs it with SDL's `disk` audio driver (`SDL_AUDIODRIVER=disk` writes everything the game sends to the sound device to `sdlaudio.raw`), effects off, music volume at the top (it passes 15 of 15 to the player as 120 of 127; `-testmusic`'s volume 120 is the same), for the first 24 s of a `-warp` level, and compares that with our render (`tests/tools/opl_ab.py` explains the measures).
+
+## 16. PWADs (brief 07)
+
+The page takes PWADs (`web/pwads.js`: the list, the zip, the store in IndexedDB), and a joiner gets the host's through Doom Legacy's own file transfer. `doco/browser/playing-online.md` says how a person uses it.
+
+```bash
+node tests/web/pwad.js --list                    # the scenarios
+node tests/web/pwad.js page refusals limits      # the page alone (about 40 s)
+node tests/web/pwad.js room native-host          # rooms with PWADs (about 100 s)
+node tests/web/pwad.js room-refuse               # what must not be sent, and what the joiner refuses (about 2 min; builds the throwaway "hostile" game once)
+PWAD_SPEED=1,5,20 PWAD_TRANSPORT=ws,wt PWAD_IMPAIR=0,1 node tests/web/pwad.js speed     # the transfer's speed (about 25 min)
+python3 -I tests/tools/make-pwads.py testdata/doom1.wad /tmp/pw --pad 5                  # the test PWADs by hand
+```
+
+- **The test PWADs are made at test time** by `tests/tools/make-pwads.py` from `testdata/doom1.wad` into a temporary directory (none is kept in the repository): `map-a.wad` (E1M1 with 12 more zombiemen), `map-b.wad` (E1M1 with 20 imps instead), `res.wad` (a DEHACKED lump that makes the imp 150 hit points (DeHackEd thing 12; thing 3 is the shotgun guy), a sound, a sprite, a flat, a patch, a texture and a graphic replaced), `pack.zip` (`res.wad`, a text file, `sub/map-b.wad`, a `.deh`), damaged and cut zips, `pad-N.wad` (N MB of noise), a copy of the IWAD under another name, an IWAD with one byte changed, a cut-off PWAD and a text file.
+- **`-testlumps NAME ...`** (`src/test_dump.c`, test only): at the first game tic prints which file each lump comes from, its size and a hash (`TEST: lump THINGS file map-b.wad size 1580 hash c80d6f8b`), `tex:NAME` for a texture's width, height and patches, and the list of loaded files (`TEST: wadfile 2 map-a.wad size 56022`).
+- **Page parameters** (only with `?test=1`): `pwadidb=off` (no IndexedDB for the PWAD store: the page works and keeps nothing); `window.dlPwads` (the list, the messages, whether it is busy), `window.dlRoomFiles` (the room's PWADs as the game told the page), `window.dlPwadLog` (the download's progress reports), `window.dlPwadFetched` and `window.dlPwadKept` (what the store gave the game and what it kept).
+- **The rate of the file transfer** is `-bandwidth BYTES` (the game's option; default 3,000 on a LAN, which is one packet a tic, 37 KB/s). With a relay (`-relay`, and in every browser room) the default is 400,000: 10 packets a tic, about 370 KB/s. `PWAD_BANDWIDTH=N` gives the speed scenario's host another value.
+- **Failure proofs** of the page's checks are copies of `web/pwads.js` with a check taken out; those of the game are builds with the change reverted (`scripts/build-native.sh --build build/native-sab`, `scripts/build-wasm.sh BUILD=build/wasm-sab`, then `PWAD_GAME=build/native-sab/bin/doomlegacy WASM_DIR=build/wasm-sab/bin node tests/web/pwad.js ...`). The brief's Outcome lists each run.

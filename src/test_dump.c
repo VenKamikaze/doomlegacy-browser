@@ -36,6 +36,9 @@
 //                         stalls its frame loop and makes several tics at once past an add (bugs.md L91)
 //   -testconnectpasses    (brief 04) every 2 s, while CL_ConnectToServer or the repair download
 //                         loop runs, print how many passes it made: "TEST: connect passes: ..."
+//   -testlumps NAME ...   (brief 07; "flat:NAME" finds a flat as a level does) at the first game tic, print where each lump comes from (the
+//                         file it is in, its size and a hash of its bytes), and for "tex:NAME" the
+//                         texture's width, height and number of patches: what a PWAD replaced, as the game sees it
 //   -testcensus           print how many thinkers of each kind the level has,
 //                         each time one of the counts reaches a new maximum
 //   -testsizes            print the bytes one record of each sector effect takes
@@ -85,6 +88,10 @@
 #include "p_saveg.h"
 #include "d_main.h"
 #include "d_clisrv.h"
+#include "w_wad.h"
+#include "z_zone.h"
+#include "r_data.h"
+#include "d_netfil.h"
 // (the page's quit request exists only in the browser build; a build from before brief 04, which
 // tests/savegame-old.sh compiles with this file copied in, has no i_web.h)
 #ifdef __EMSCRIPTEN__
@@ -697,6 +704,9 @@ static tic_t  testquit_tic = 0;
 static const char *  testload_file = NULL;
 static int  options_read = 0;
 static int  census_on = 0;
+#define MAX_TESTLUMPS  16
+static const char *  testlumps[MAX_TESTLUMPS];
+static int  num_testlumps = 0;
 #define MAX_TESTCMD  8
 static tic_t  testwalk_from = 0, testwalk_to = 0;
 static struct { tic_t tic; const char * text; } testcmd[MAX_TESTCMD];
@@ -729,6 +739,12 @@ static void read_options( void )
         testwalk_to = (tic_t) atoi( myargv[i + 2] );
     }
     census_on = M_CheckParm( "-testcensus" );
+    i = M_CheckParm( "-testlumps" );
+    if( i )
+    {
+        while( M_IsNextParm() && num_testlumps < MAX_TESTLUMPS )
+            testlumps[num_testlumps++] = M_GetNextParm();
+    }
     for( i = 1; i + 2 < myargc && num_testcmd < MAX_TESTCMD; i++ )
     {
         if( strcmp( myargv[i], "-testcmd" ) != 0 )  continue;
@@ -976,11 +992,83 @@ static void record_tic( void )
     fflush( dump_file );
 }
 
+// -testlumps (brief 07): where the game finds each named lump, once the level runs.
+static void print_testlumps( void )
+{
+    int i;
+    for( i = 0; i < numwadfiles; i++ )
+    {
+        char  fn[MAX_WADPATH];
+        strncpy( fn, wadfiles[i]->filename, sizeof(fn) - 1 );
+        fn[sizeof(fn) - 1] = '\0';
+        nameonly( fn );
+        printf( "TEST: wadfile %d %s size %u\n", i, fn, (unsigned) wadfiles[i]->filesize );
+    }
+    for( i = 0; i < num_testlumps; i++ )
+    {
+        const char * name = testlumps[i];
+        if( strncmp( name, "flat:", 5 ) == 0 )
+        {
+            // resolved as a level does, through the flat lists (R_FlatNumForName)
+            lumpnum_t  l = R_FlatNumForName( name + 5 );
+            uint32_t  n = W_LumpLength( l ), h = 2166136261u, k;
+            const byte * d = (const byte *) W_CacheLumpNum( l, PU_CACHE );
+            char  fn[MAX_WADPATH];
+            for( k = 0; k < n; k++ )  { h ^= d[k];  h *= 16777619u; }
+            strncpy( fn, wadfiles[WADFILENUM(l)]->filename, sizeof(fn) - 1 );
+            fn[sizeof(fn) - 1] = '\0';
+            nameonly( fn );
+            printf( "TEST: flat %s file %s size %u hash %08x\n", name + 5, fn, (unsigned) n, (unsigned) h );
+        }
+        else if( strncmp( name, "tex:", 4 ) == 0 )
+        {
+            int t = R_CheckTextureNumForName( name + 4 );
+            if( t < 0 )
+                printf( "TEST: texture %s missing\n", name + 4 );
+            else
+                printf( "TEST: texture %s width %d height %d patches %d\n", name + 4, (int) textures[t]->width,
+                        (int) textures[t]->height, (int) textures[t]->patchcount );
+        }
+        else
+        {
+            lumpnum_t l = W_CheckNumForName( name );
+            if( ! VALID_LUMP( l ) )
+                printf( "TEST: lump %s missing\n", name );
+            else
+            {
+                uint32_t n = W_LumpLength( l ), h = 2166136261u, k;
+                const byte * d = (const byte *) W_CacheLumpNum( l, PU_CACHE );
+                char  fn[MAX_WADPATH];
+                for( k = 0; k < n; k++ )  { h ^= d[k];  h *= 16777619u; }
+                strncpy( fn, wadfiles[WADFILENUM(l)]->filename, sizeof(fn) - 1 );
+                fn[sizeof(fn) - 1] = '\0';
+                nameonly( fn );
+                printf( "TEST: lump %s file %s size %u hash %08x\n", name, fn, (unsigned) n, (unsigned) h );
+            }
+        }
+    }
+    fflush( stdout );
+}
+
+// A host queued a file for a node (SV_SendFile): a line the tests can count (the game's own "Sending file" message does not reach stdout).
+void TestDump_FileSent( const char * name, int node )
+{
+    if( ! testdump_active )  return;
+    printf( "TEST: file sent %s to node %d\n", name, node );
+    fflush( stdout );
+}
+
 void TestDump_Tic( void )
 {
     int i;
+    static int  lumps_done = 0;
 
     if( ! options_read )  read_options();
+    if( num_testlumps && ! lumps_done && gamestate == GS_LEVEL )
+    {
+        lumps_done = 1;
+        print_testlumps();
+    }
     if( testload_file )
     {
         const char * name = testload_file;

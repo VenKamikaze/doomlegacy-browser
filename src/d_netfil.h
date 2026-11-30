@@ -81,7 +81,14 @@ typedef enum {
 } checkfiles_e;
 
 checkfiles_e  CL_CheckFiles(void);
+boolean  CL_Download_Refused( void );   // true once after a fragment was refused: end the join
 boolean  CL_Load_ServerFiles(void);
+#ifdef __EMSCRIPTEN__
+// The browser's side of the transfer (brief 07)
+boolean  CL_Web_Plan_Download( void );   // false: this page cannot take what the host lists (net_end_notice says why)
+boolean  CL_Web_All_Here( void );        // every file of the host's list is here
+boolean  CL_Web_Download_Failed( void ); // a download was given up (net_end_notice says why); cleared when asked
+#endif
 
 // For SendData
 #define SAVEGAME_FILEID   0

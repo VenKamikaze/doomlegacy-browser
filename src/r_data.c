@@ -2204,13 +2204,14 @@ lumpnum_t  R_CheckNumForNameList(const char *name, lumplist_t* list, int listsiz
 lumplist_t * colormaplumps = NULL;  // malloc
 int          numcolormaplumps = 0;
 
-// called by R_Load_Colormaps
-static void R_Load_ExtraColormaps()
+// called by R_Load_Colormaps, and by P_process_wadfile when a wad file is added at run time (brief 07)
+void R_Load_ExtraColormaps()
 {
     lumpnum_t  start_ln, end_ln;
     int       cfile;
     int  ln1;
 
+    free( colormaplumps );   // (a list made before; free(NULL) the first time)
     numcolormaplumps = 0;
     colormaplumps = NULL;
     cfile = 0;
@@ -2251,12 +2252,13 @@ lumplist_t*  flats;
 int          numflatlists;
 
 
-static
+// called by R_Load_Data, and by P_process_wadfile when a wad file is added at run time (brief 07)
 void R_Load_Flats ()
 {
   lumpnum_t  start_ln, end_ln;
   int       cfile, ln1, ln2;
 
+  free( flats );   // (a list made before; free(NULL) the first time)
   numflatlists = 0;
   flats = NULL;
   cfile = 0;

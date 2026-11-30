@@ -62,7 +62,7 @@ header() { printf '%s\n' "$1" | sed -n "s/^$2: *//Ip" | tail -1; }
 
 # ---- the page and its files -------------------------------------------------------------------------
 note "the page's files at $url"
-for spec in "index.html|text/html" "page.js|(text|application)/javascript" "lobby.js|(text|application)/javascript" "data.js|(text|application)/javascript" \
+for spec in "index.html|text/html" "page.js|(text|application)/javascript" "lobby.js|(text|application)/javascript" "pwads.js|(text|application)/javascript" "data.js|(text|application)/javascript" \
             "iwads.js|(text|application)/javascript" "config.js|(text|application)/javascript" "page.css|text/css" \
             "doomlegacy.js|(text|application)/javascript"; do
     f="${spec%%|*}"; ty="${spec#*|}"

@@ -33,6 +33,17 @@
       </div>
     </div>
     <p id="onlinemsg" hidden role="alert"></p>
+    <details id="pwadbox" hidden>
+      <summary>PWADs: map packs and mods <span id="pwadcount"></span></summary>
+      <p id="pwadhelp">Add <code>.wad</code> files, or a <code>.zip</code> with them in it. They load after the game data, in the order below.
+        When you host, the people who join get them from you. When you join, you play with the host's PWADs, not this list.</p>
+      <ol id="pwadlist"></ol>
+      <div class="onlinerow">
+        <label id="pwadpickwrap" class="button secondary">Add PWADs...<input id="pwadpick" type="file" multiple accept=".wad,.zip,.WAD,.ZIP"></label>
+        <button id="pwadclear" class="secondary" type="button">Clear list</button>
+      </div>
+      <div id="pwadmsg" role="status" aria-live="polite"></div>
+    </details>
     <button id="backtogame" class="secondary" type="button" hidden>Back to the game</button>
     <div id="datactl">
       <label id="pickwrap" class="button secondary" hidden>Use your own copy...<input id="pick" type="file" accept=".wad,.WAD"></label>
@@ -52,8 +63,10 @@
   <p id="roomcount"></p>
   <p id="roomnames"></p>
   <p id="roomgame"></p>
+  <p id="roompwads" hidden></p>
   <p id="roomhint" hidden>The game has the mouse: press Esc to use the buttons above (it also opens the game's menu; Esc closes it).</p>
 </section>
+<div id="pwadget" hidden><progress id="pwadprog" max="100" value="0"></progress> <span id="pwadgettext" role="status"></span></div>
 <div id="netrow">
   <p id="netsay" hidden role="status"></p>
   <p id="netbar" hidden role="status" aria-live="polite"></p>
@@ -65,6 +78,7 @@
 <script src="config.js"></script>
 <script src="iwads.js"></script>
 <script src="data.js"></script>
+<script src="pwads.js"></script>
 <script src="lobby.js"></script>
 <script src="page.js"></script>
 </body>

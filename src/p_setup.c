@@ -2642,6 +2642,11 @@ void  P_process_wadfile( int wadfilenum, /*OUT*/ level_id_t * firstmap_out )
     // This fixes bad textures on netgames, and after Map command.
     R_Flush_Texture_Cache();  // clear all previous
     R_Load_Textures();       // reload all textures
+    // The flats and the Boom colormaps are found by the same lists of wad files and markers: a file added now (a joiner's
+    // PWADs, brief 07) must be in them, or the level's flats are the older file's.  (The savegame a joiner loads comes after
+    // its files and names its flats, so the sectors' flat numbers come from these lists.)
+    R_Load_Flats();
+    R_Load_ExtraColormaps();
 
     //
     // look for skins

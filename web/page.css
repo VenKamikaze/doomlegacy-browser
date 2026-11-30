@@ -110,3 +110,21 @@ select, input[type=text] {
   .onlinerow { gap: 6px 8px; }
 }
 #room button.secondary, #playagain { color: var(--fg); border-color: var(--muted); }
+
+/* PWADs (brief 07) */
+#pwadbox { max-width: 42em; width: 100%; text-align: left; font-size: 0.9rem; }
+#pwadbox summary { cursor: pointer; text-align: center; }
+#pwadhelp { margin: 6px 0; color: #c8c2b6; font-size: 0.85rem; }
+#pwadlist { margin: 6px 0; padding-left: 1.6em; }
+#pwadlist li { margin: 3px 0; }
+#pwadlist .pwname { word-break: break-all; }
+#pwadlist .pwsize { color: #c8c2b6; }
+.pwbtn { padding: 2px 10px; font-size: 0.8rem; margin-left: 4px; }
+.pwbtn:disabled, #pwadclear:disabled { opacity: 0.45; cursor: default; }
+#pwadmsg { margin-top: 4px; font-size: 0.85rem; }
+.pwmsg.bad { color: #ff7a70; }
+.pwmsg.note { color: #ffd37a; }
+.pwmsg.ok { color: #9be09b; }
+#pwadget { margin: 8px 16px 0; text-align: center; font-size: 0.85rem; color: var(--muted); }
+#pwadget progress { width: min(240px, 50%); vertical-align: middle; }
+#roompwads { margin: 2px 0; font-size: 0.85rem; color: var(--muted); }

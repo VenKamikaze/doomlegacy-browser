@@ -241,6 +241,7 @@
   window.dlNet = { kind: 0, text: '' };
   Module.dlNetStatus = function (kind, text) {
     window.dlNet = { kind: kind, text: text };
+    if (window.DlPwads && kind !== 1) { DlPwads.progress(0, 0, '', 0, 0); }      // no download is going on any more
     netBar.textContent = text;
     netBar.className = kind === 3 ? 'ended' : '';
     netBar.hidden = !(kind > 0 && text);
@@ -433,6 +434,7 @@
     redownloadBtn.hidden = !(show && st === 'ready' && d && d.source === 'download');
     useDownloadBtn.hidden = !(show && st === 'ready' && d && d.source === 'local');
     dataInfoEl.hidden = !(show && dataInfoEl.textContent);
+    if (window.DlPwads) { DlPwads.show(show); }
     notesEl.hidden = !notesEl.textContent;
   }
   function setNotes(list) { notesEl.textContent = list.filter(Boolean).join('\n'); notesEl.hidden = !notesEl.textContent; }
@@ -546,6 +548,7 @@
     if (NET.note) { storageNote = [storageNote, NET.note].filter(Boolean).join('\n'); }
     return ready.then(function () {
       FS.chdir(WORK_DIR);   // writable: the join's $$$.sav goes to the working directory
+      if (window.DlPwads) { DlPwads.attach(FS, WORK_DIR); }      // the kept PWADs go in /work
       // legacy.wad is part of the build, not game data: served next to the page and left to the HTTP cache (data-hosting.md).
       return fetchBytes('legacy.wad', 'legacy.wad').then(function (b) { FS.writeFile(WORK_DIR + '/legacy.wad', b); });
     }).then(function () {
@@ -585,7 +588,10 @@
     // browser window, and that is a different (and large) picture for every window.
     var a = ['-home', HOME_DIR, '-iwad', WORK_DIR + '/' + dataName, '-noendtext'];
     if (NET.relay) { a.push('-relay', NET.relay); }
-    if (window.DlLobby) { a = a.concat(DlLobby.args()); }       // host, join, the player's name (web/lobby.js)
+    var lobbyArgs = window.DlLobby ? DlLobby.args() : [];
+    // PWADs (web/pwads.js): -file and the list, in order, after the IWAD; a game that joins a room uses the host's files instead
+    if (window.DlPwads) { a = a.concat(DlPwads.args(lobbyArgs.indexOf('-connect') >= 0)); }
+    a = a.concat(lobbyArgs);                                    // host, join, the player's name (web/lobby.js)
     if (!(TEST && params.get('video') === 'native')) { a.push('-window', '-width', '640', '-height', '480'); }
     if (!TEST) { return a; }
     var extra = params.get('args') || '';
@@ -611,6 +617,12 @@
 
   function start() {
     if (running || ended || window.dlState !== 'ready') { return; }
+    if (window.DlPwads && !DlPwads.settled()) {
+      // the kept PWADs are still being put in place, or a file is being checked: start when that is done
+      showStatus('Getting the PWADs ready...');
+      DlPwads.whenReady().then(function () { showStatus(''); start(); });
+      return;
+    }
     startBtn.hidden = true;
     overlay.hidden = true;
     helpEl.hidden = false;
@@ -816,6 +828,13 @@
 
   // ---- Hosting and joining (web/lobby.js) ---------------------------------------------------------------
 
+  if (window.DlPwads) {
+    var pwadHooks = {};
+    if (TEST) { pwadHooks.idb = params.get('pwadidb') || ''; window.dlPwadLog = []; }
+    DlPwads.init({ getIwadName: function () { return dataName; }, hooks: pwadHooks,
+                   onBusy: function (b) { if (startBtn) { startBtn.disabled = b; } },
+                   onChange: function (l) { if (window.DlLobby && FS) { DlLobby.pwadsChanged(FS, l.map(function (e) { return WORK_DIR + '/' + e.name; })); } } });
+  }
   if (window.DlLobby) {
     DlLobby.init({ relay: NET.relay, note: NET.note, start: start, started: function () { return running; } });
   }

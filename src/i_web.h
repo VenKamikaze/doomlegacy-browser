@@ -29,6 +29,12 @@ int  I_Web_Hidden_Net( void );  // the page is hidden and a vnet context exists:
 void I_Web_Hidden_Draw( void ); // a frame was prepared for a hidden page (counted for the tests)
 int  I_Web_Page_Hidden( void ); // the page is hidden (document.hidden); callable from the audio callback (brief M1)
 
+// PWADs (brief 07): the page keeps the files by MD5 and shows the download (sdl/i_web.c)
+void I_Web_Room_Files( const char * text );   // the room's PWADs: lines "name TAB size TAB md5hex"
+int  I_Web_Pwad_Fetch( const char * name, const char * md5hex, unsigned int size );  // 1: the page put DOWNLOAD/name in place
+void I_Web_Pwad_Got( const char * path, const char * name, const char * md5hex, unsigned int size );  // the page may keep it
+void I_Web_Pwad_Progress( int index, int count, const char * name, unsigned int size, unsigned int got );  // count 0: none
+
 // Kinds of I_Web_NetStatus: what the page shows about the network game.
 #define NETSTAT_NONE        0   // nothing (not in a network game; the last notice is cleared)
 #define NETSTAT_CONNECTING  1   // entering a room on the relay
@@ -49,6 +55,10 @@ int  I_Web_Page_Hidden( void ); // the page is hidden (document.hidden); callabl
 #define I_Web_Hidden_Net() 0
 #define I_Web_Hidden_Draw() ((void)0)
 #define I_Web_Page_Hidden() 0
+#define I_Web_Room_Files(text) ((void)0)
+#define I_Web_Pwad_Fetch(name,md5hex,size) 0
+#define I_Web_Pwad_Got(path,name,md5hex,size) ((void)0)
+#define I_Web_Pwad_Progress(index,count,name,size,got) ((void)0)
 
 #endif
 

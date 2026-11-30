@@ -104,6 +104,7 @@ static byte        rebound_head, rebound_tail;
 
 // Network interfaces (i_net.h)
 uint32_t    net_bandwidth;
+uint32_t    net_file_bandwidth;
 uint16_t    hardware_MAXPACKETLENGTH;
 network_error_e  net_error;
 
@@ -1925,6 +1926,7 @@ boolean D_Startup_NetGame(void)
     // Defaults
     hardware_MAXPACKETLENGTH = MAXPACKETLENGTH;
     net_bandwidth = 3000;
+    net_file_bandwidth = 0;
 
     if(M_CheckParm ("-bandwidth"))
     {
