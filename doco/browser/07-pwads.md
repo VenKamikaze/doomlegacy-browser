@@ -251,3 +251,16 @@ The window of 64 reliable packets in flight and the loss limit a long round trip
 **Failure proofs of the round** (the change taken out, the scenario run; failed checks): zip shared entries 1 (`zips`), zip budget 2, zip CRC 1, zip inflate count 1; fragment bounds: the joiner's page crashed and the checks failed (`badfrag`, 0 passed), fragment counting 1 (the download never completes: "The host has stopped sending its files"); flats 1 (`room`); "n of m" 1 (`mixed`: "3of2", "4of2"); the file-sent line 2 (`room`); MD5 discard 1 (`room-refuse`); native zip 2 (`room-refuse`).
 
 **Reruns** (final tree): `pwad.js` 174/0 (page 37, refusals 19, limits 9, zips 8, room 39, mixed 12, native-host 8, badfrag 11, room-refuse 26, speed 5), `lobby.js` 237/0, `netplay.js wt hot-join-browser` 31/0, `test-hot-join.sh` PASS and `--bots` PASS, `test-relay.sh` clean PASS, `demo-hash.sh` 11 of 11, `asan-demos.sh` 53 sites, 0 new. The 400 ms speed run is not bounded by the minute (the check is for the loopback link).
+
+### Fix round 2 (the re-review)
+
+| # | Item | What was done |
+|---|---|---|
+| 1 | bitmap size wrap | A listed size above 0x7FFFFFFF now stops the join in `CL_CheckFiles` (every build: "The host lists a file, map-a.wad, of 4294967293 bytes: no file is that long"), and the bitmap's size is computed in `size_t`. The reviewer's heap overflow is a test: the `badfrag` build's `-testlistsize N` lists a lying size (once the host's level runs, not to itself), and `pwad.js badfrag` has a native joiner run as the ASan build (`build/asan`, or `PWAD_ASAN`) and a browser joiner. With the fix taken out the ASan joiner prints `AddressSanitizer: heap-buffer-overflow` (the browser, which has its 64 MB plan, refuses with that message instead); with it, no report |
+| 2 | savegame cap | The join's savegame (size not known) is refused past 64 MB (`SAVEGAME_SIZE_MAX`): real saves are a few MB (the hot-join saves in the tests are 36 to 40 KB; a big map with bots is well under 10 MB), 64 MB is the PWAD limit too. `badfrag` kind 5 makes the host send a savegame fragment at 0x7FFF0000: the page ends the join with "The host sent a damaged piece of ... (a fragment past the longest savegame this game takes): the download was stopped", and a native joiner prints it and ends the join. It dates from 04 |
+| 3 | a native joiner that refused a fragment | `CL_Download_Refused()` is checked by the connect loop and the repair download loop; the join ends (back to the title) with the notice on the console, as the browser's does. Checked by the joiner's `-testconnectpasses` lines stopping (they go on without the check) |
+| 4 | L129 | corrected, with the history |
+
+**Failure proofs** (the change taken out, `pwad.js badfrag`; failed checks): listed size 2 (the ASan joiner reports a heap-buffer-overflow; the browser joiner's message changes to the 64 MB plan's), savegame cap 1, a native joiner's end of the join 1 (the native build with the check off keeps its connect loop going: 3 `connect passes` lines).
+
+**Reruns** (final tree): `pwad.js` 181/0 (page 37, refusals 19, limits 9, zips 8, room 39, mixed 12, native-host 8, badfrag 18, room-refuse 26, speed 5), `lobby.js` 237/0, `netplay.js wt` 13/0, `test-hot-join.sh` PASS, `demo-hash.sh` 11 of 11, `asan-demos.sh --rebuild` 53 sites, 0 new.
