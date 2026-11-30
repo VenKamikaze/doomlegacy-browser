@@ -94,7 +94,7 @@ An IWAD is never sent: not by the host's slot 0, and not as a PWAD under another
 
 ## Outcome
 
-Status: **done by the implementer (review pending), 29 Nov 2026.** Branch `browser/07-pwads` from `claudeai` at `797c93a`. The play-test is the user's (steps at the end).
+Status: **done, merged into `claudeai` on 30 Nov 2026** (implemented 29 Nov 2026; one review, two fix rounds, a re-review, coordinator verification below). Branch `browser/07-pwads` from `claudeai` at `797c93a`. The play-test is the user's (steps at the end).
 
 ### What landed
 
@@ -264,3 +264,26 @@ The window of 64 reliable packets in flight and the loss limit a long round trip
 **Failure proofs** (the change taken out, `pwad.js badfrag`; failed checks): listed size 2 (the ASan joiner reports a heap-buffer-overflow; the browser joiner's message changes to the 64 MB plan's), savegame cap 1, a native joiner's end of the join 1 (the native build with the check off keeps its connect loop going: 3 `connect passes` lines).
 
 **Reruns** (final tree): `pwad.js` 181/0 (page 37, refusals 19, limits 9, zips 8, room 39, mixed 12, native-host 8, badfrag 18, room-refuse 26, speed 5), `lobby.js` 237/0, `netplay.js wt` 13/0, `test-hot-join.sh` PASS, `demo-hash.sh` 11 of 11, `asan-demos.sh --rebuild` 53 sites, 0 new.
+
+### Re-review and coordinator verification (30 Nov 2026, at `892b7b9`)
+
+**Re-review of fix round 1:** the flats fix, the zip budget, the `cl_servernode` filter and the native `Filetx_Ticker` restore held; its FLOOR4_8 repro and `zipbomb.js` (12 and 200 entries) now pass. It found the bitmap's size wrapping in uint32 (a heap overflow in a native joiner, reproduced under ASan), the join's savegame with no size cap (from 04), and a native joiner that waited for ever after a refused fragment: all three are fix round 2. Its runs: `pwad.js` 174/0, `lobby.js` 237/0, `netplay.js wt` 13/0, `speed` 5 MB at about 200 ms round trip 5/0; proofs of the fragment bounds (the joiner's page crashed) and the shared-offset refusal (1 failed). Fix round 2's three-line `CL_Download_Refused` and the size checks were read by the coordinator.
+
+**Coordinator:** a clean native, wasm and relay build (and the `hostile`, `sendany` and `badfrag` test builds made afresh), then each test alone:
+
+| Test | Result |
+|---|---|
+| `pwad.js page refusals limits zips room mixed native-host room-refuse badfrag` | 37, 19, 9, 8, 39, 12, 8, 26, 18 passed; 0 failed |
+| `PWAD_SPEED=5 PWAD_TRANSPORT=wt PWAD_IMPAIR=1 pwad.js speed` | 6 passed; 16.6 s and 16.5 s; host 35.0 tics/s (slowest 3 s 34.9) |
+| `lobby.js` | 237 passed, 0 failed |
+| `netplay.js wt ws hot-join-browser hidden-joiner` (Freedoom) | 57 passed, 0 failed |
+| `data.js`, `smoke.js`, `persist.js` | 159, 36, 12 passed; 0 failed |
+| `test-hot-join.sh` plain, `--bots` | PASS, PASS |
+| `test-relay.sh` (clean and impaired) | PASS |
+| `demo-hash.sh` | 11 of 11 |
+| `asan-demos.sh --rebuild` | 53 sites, 53 known, 0 new |
+| Failure proof: `R_Load_Flats` and `R_Load_ExtraColormaps` taken out of `P_process_wadfile` | `pwad.js room` 1 failed (FLOOR4_8: `res.wad` on the host, `doom1.wad` on the joiner) |
+| Fresh clone, empty `EM_CACHE` | native and wasm build with no download; `pwad.js page room` 76 passed, 0 failed |
+
+Not run with `DOOM1.WAD` in `netplay.js` (L116, L117 open). Open after 07: L125 (a leak in `SV_SendFile`), L127 (a join's PWADs stay loaded after it ends: reload the page), L128 (an IWAD with an edited header), L131 (a native zip host's `.deh`).
+
