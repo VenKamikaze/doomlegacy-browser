@@ -16,14 +16,14 @@
 #
 # A case is: the IWAD, the music lump, the length in seconds, the rate in Hz, the music volume
 # (0 to 31) the game's own menu sets, and the DMX driver (1.9, the default, or 1.666: the game's
-# opl_driver setting, -testmusicdriver). For each case the test checks
+# opl_driver setting, -testmusicdriver; or 1.1). For each case the test checks
 #   - the file's length is exactly seconds x rate x 4 bytes,
 #   - it is not silence (a quarter of its samples at least are not zero, the peak is over 100), or,
 #     at volume 0, it is nothing but zeros,
 #   - the wasm build's file is byte for byte the native file's,
 #   - its SHA-256 is the one in tests/music-expected.txt (so that the music does not change by
 #     accident: a different emulator or player changes it on purpose, with --update),
-#   - a 1.666 case: its file differs from the 1.9 file of the same song (the setting changes the sound).
+#   - a 1.666 or 1.1 case: its file differs from the 1.9 file of the same song (the setting changes the sound).
 # Needs scripts/build-native.sh, scripts/build-wasm.sh and scripts/fetch-test-data.sh first.
 set -uo pipefail
 
@@ -56,6 +56,7 @@ cases=(
     "freedoom1 D_INTER 20 44100 31"
     "doom1 D_E1M1 30 44100 31 1.666"
     "doom1 D_INTRO 10 48000 31 1.666"
+    "doom1 D_INTRO 10 48000 31 1.1"
 )
 
 work="${keep:-$(mktemp -d)}"

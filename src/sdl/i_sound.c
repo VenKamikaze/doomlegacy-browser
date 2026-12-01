@@ -211,17 +211,22 @@ static boolean opl_restart_pending = false;
 // opl_driver: the DMX driver the OPL player imitates.  "1.9" (the default) is Doom 1.9's;
 // "1.666" is the earlier one (Doom 1.666 and before, the closest there is to Doom 1.1),
 // which plays one voice of a two-voice instrument and takes voices for new notes another way
-// (Chocolate Doom's opl_doom1_1_666, or opl_doom2_1_666 for Doom II).  A change starts the
+// (Chocolate Doom's opl_doom1_1_666, or opl_doom2_1_666 for Doom II).  "1.1" is the driver of
+// Doom 1.1: it takes voices by priority, as Chocolate Doom's opl_doom2_1_666 (Doom II 1.666,
+// Heretic, Hexen) does; a recording of Doom 1.1's title music on a Sound Blaster matches it and
+// neither of the others (doco/browser/M3-opl-1-1.md).  A change starts the
 // current song again, as DMX would; while it is paused, when it resumes (starting it while
 // paused would let notes the pause holds ring out).
 static void CV_opl_driver_OnChange(void);
-CV_PossibleValue_t opl_driver_cons_t[] = { {19, "1.9"}, {1666, "1.666"}, {0, NULL} };
+CV_PossibleValue_t opl_driver_cons_t[] = { {19, "1.9"}, {1666, "1.666"}, {11, "1.1"}, {0, NULL} };
 consvar_t cv_opl_driver = { "opl_driver", "1.9", CV_SAVE | CV_CALL, opl_driver_cons_t, CV_opl_driver_OnChange };
 
 static void opl_apply_driver(void)
 {
   if (cv_opl_driver.value == 1666)
       I_SetOPLDriverVer(gamemode == doom2_commercial ? opl_doom2_1_666 : opl_doom1_1_666);
+  else if (cv_opl_driver.value == 11)
+      I_SetOPLDriverVer(opl_doom2_1_666);
   else
       I_SetOPLDriverVer(opl_doom_1_9);
 }
