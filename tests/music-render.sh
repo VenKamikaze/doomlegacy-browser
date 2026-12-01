@@ -14,14 +14,16 @@
 #       wasm file changed (the comparison must FAIL), every native file cut short (the length must FAIL), every native file
 #       made silence (the "it is music" check, and the hash, must FAIL)
 #
-# A case is: the IWAD, the music lump, the length in seconds, the rate in Hz and the music volume
-# (0 to 31) the game's own menu sets. For each case the test checks
+# A case is: the IWAD, the music lump, the length in seconds, the rate in Hz, the music volume
+# (0 to 31) the game's own menu sets, and the DMX driver (1.9, the default, or 1.666: the game's
+# opl_driver setting, -testmusicdriver). For each case the test checks
 #   - the file's length is exactly seconds x rate x 4 bytes,
 #   - it is not silence (a quarter of its samples at least are not zero, the peak is over 100), or,
 #     at volume 0, it is nothing but zeros,
 #   - the wasm build's file is byte for byte the native file's,
 #   - its SHA-256 is the one in tests/music-expected.txt (so that the music does not change by
-#     accident: a different emulator or player changes it on purpose, with --update).
+#     accident: a different emulator or player changes it on purpose, with --update),
+#   - a 1.666 case: its file differs from the 1.9 file of the same song (the setting changes the sound).
 # Needs scripts/build-native.sh, scripts/build-wasm.sh and scripts/fetch-test-data.sh first.
 set -uo pipefail
 
@@ -42,7 +44,7 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-# IWAD LUMP SECONDS RATE VOLUME
+# IWAD LUMP SECONDS RATE VOLUME [DRIVER]
 cases=(
     "doom1 D_E1M1 30 44100 31"
     "doom1 D_INTER 30 44100 31"
@@ -52,6 +54,8 @@ cases=(
     "doom1 D_E1M1 5 44100 0"
     "freedoom1 D_E1M1 20 44100 31"
     "freedoom1 D_INTER 20 44100 31"
+    "doom1 D_E1M1 30 44100 31 1.666"
+    "doom1 D_INTRO 10 48000 31 1.666"
 )
 
 work="${keep:-$(mktemp -d)}"
@@ -66,17 +70,20 @@ if [ "$wasm" = 1 ] && [ ! -f "$root/build/wasm/bin/doomlegacy.wasm" ]; then
     echo "no wasm build (scripts/build-wasm.sh)" >&2; exit 2
 fi
 [ "$update" = 1 ] && : > "$expected.new"
+declare -A sums   # the 1.9 files' SHA-256, by case
 
 for c in "${cases[@]}"; do
     set -- $c
-    name="$1"; lump="$2"; secs="$3"; rate="$4"; vol="$5"
+    name="$1"; lump="$2"; secs="$3"; rate="$4"; vol="$5"; drv="${6:-1.9}"
     iwad="$root/testdata/$name.wad"
     id="$name $lump ${secs}s ${rate}Hz vol$vol"
     if [ ! -f "$iwad" ]; then echo "SKIP  $id (no $iwad)"; continue; fi
     f="$name-$lump-$secs-$rate-$vol"
+    f19="$f"
+    if [ "$drv" != 1.9 ]; then id="$id driver $drv"; f="$f-$drv"; fi
     home="$work/home-$f"; mkdir -p "$home"
     line="$(cd "$home" && SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy "$bin" -iwad "$iwad" -home "$home" \
-        -nosound -noendtext -testmusic "$lump" "$secs" "$work/$f.native.raw" "$rate" "$vol" 2>&1 | grep '^TEST: music ')"
+        -nosound -noendtext -testmusicdriver "$drv" -testmusic "$lump" "$secs" "$work/$f.native.raw" "$rate" "$vol" 2>&1 | grep '^TEST: music ')"
     want=$((secs * rate * 4))
     case "${MUSIC_RENDER_SABOTAGE:-}" in
         short) head -c $((want / 2)) "$work/$f.native.raw" > "$work/$f.cut" && mv "$work/$f.cut" "$work/$f.native.raw" ;;
@@ -95,6 +102,14 @@ for c in "${cases[@]}"; do
         bad "$id: it is silence or near it ($line)"
     fi
     sum="$(sha256sum "$work/$f.native.raw" | cut -d' ' -f1)"
+    if [ "$drv" != 1.9 ]; then
+        sum19="${sums[$f19]:-}"
+        if [ -z "$sum19" ]; then bad "$id: no 1.9 case of the same song to compare with"
+        elif [ "$sum" != "$sum19" ]; then ok "$id: differs from the 1.9 driver's file"
+        else bad "$id: the same as the 1.9 driver's file (the setting changes nothing)"; fi
+    else
+        sums[$f]="$sum"
+    fi
     if [ "$update" = 1 ]; then
         echo "$f $sum" >> "$expected.new"
     else
@@ -103,7 +118,7 @@ for c in "${cases[@]}"; do
     fi
     if [ "$wasm" = 1 ]; then
         node "$root/tests/tools/run-wasm.js" --iwad "$iwad" --get "w.raw=$work/$f.wasm.raw" --timeout 120 \
-            -- -testmusic "$lump" "$secs" w.raw "$rate" "$vol" > "$work/$f.wasm.log" 2>&1
+            -- -testmusicdriver "$drv" -testmusic "$lump" "$secs" w.raw "$rate" "$vol" > "$work/$f.wasm.log" 2>&1
         if [ "${MUSIC_RENDER_SABOTAGE:-}" = flip ]; then printf '\377' | dd of="$work/$f.wasm.raw" bs=1 seek=1000 conv=notrunc 2>/dev/null; fi
         if cmp -s "$work/$f.native.raw" "$work/$f.wasm.raw"; then
             ok "$id: wasm and native files are identical"

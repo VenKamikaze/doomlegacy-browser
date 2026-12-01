@@ -203,6 +203,59 @@ static void * opl_song = NULL;
 static boolean opl_game_paused = false;
 // The page is hidden in a single player game and the music is held (the browser build only).
 static boolean opl_page_hold = false;
+// The looping of the song I_PlaySong started, to start it again when the driver changes.
+static boolean opl_looping = false;
+// The driver changed while the song was paused: it starts again with the new one on resume.
+static boolean opl_restart_pending = false;
+
+// opl_driver: the DMX driver the OPL player imitates.  "1.9" (the default) is Doom 1.9's;
+// "1.666" is the earlier one (Doom 1.666 and before, the closest there is to Doom 1.1),
+// which plays one voice of a two-voice instrument and takes voices for new notes another way
+// (Chocolate Doom's opl_doom1_1_666, or opl_doom2_1_666 for Doom II).  A change starts the
+// current song again, as DMX would; while it is paused, when it resumes (starting it while
+// paused would let notes the pause holds ring out).
+static void CV_opl_driver_OnChange(void);
+CV_PossibleValue_t opl_driver_cons_t[] = { {19, "1.9"}, {1666, "1.666"}, {0, NULL} };
+consvar_t cv_opl_driver = { "opl_driver", "1.9", CV_SAVE | CV_CALL, opl_driver_cons_t, CV_opl_driver_OnChange };
+
+static void opl_apply_driver(void)
+{
+  if (cv_opl_driver.value == 1666)
+      I_SetOPLDriverVer(gamemode == doom2_commercial ? opl_doom2_1_666 : opl_doom1_1_666);
+  else
+      I_SetOPLDriverVer(opl_doom_1_9);
+}
+
+// Stopped first: natively the song runs in the audio thread, which must not see the driver
+// change in the middle of a note.
+static void opl_restart_song(void)
+{
+  opl_restart_pending = false;
+  I_OPL_StopSong();
+  opl_apply_driver();
+  I_OPL_PlaySong(opl_song, opl_looping);
+}
+
+static void opl_resume_song(void)
+{
+  if (opl_restart_pending)
+      opl_restart_song();
+  else
+      I_OPL_ResumeSong();
+}
+
+static void CV_opl_driver_OnChange(void)
+{
+  if (opl_song && I_OPL_MusicIsPlaying())
+  {
+      if (opl_game_paused || opl_page_hold)
+          opl_restart_pending = true;
+      else
+          opl_restart_song();
+  }
+  else
+      opl_apply_driver();
+}
 # ifdef __EMSCRIPTEN__
 // A hidden page in a single player game holds the music: the game does not run (the page gets no frames),
 // so a song that played on by itself, in the audio thread's time, would run on and leave the game behind.
@@ -218,7 +271,7 @@ static void opl_hidden_hold(void)
   if (hold)
       I_OPL_PauseSong();
   else
-      I_OPL_ResumeSong();
+      opl_resume_song();
 }
 # endif
 #endif
@@ -810,6 +863,9 @@ void I_PlaySong(int handle, byte looping)
 # ifdef OPL_MUSIC
   if (opl_song)
   {
+      opl_apply_driver();
+      opl_looping = looping;
+      opl_restart_pending = false;
       I_OPL_PlaySong(opl_song, looping);   // (starts it, paused or not)
       opl_game_paused = false;
       opl_page_hold = false;               // the next mix holds it again if the page is hidden
@@ -853,7 +909,7 @@ void I_ResumeSong(int handle)
   {
       opl_game_paused = false;
       if (!opl_page_hold)
-          I_OPL_ResumeSong();
+          opl_resume_song();
       return;
   }
 # endif
@@ -872,6 +928,7 @@ void I_StopSong(int handle)
   {
       I_OPL_StopSong();   // DMX stopped at once, with no fade
       opl_game_paused = false;
+      opl_restart_pending = false;
       return;
   }
 # endif

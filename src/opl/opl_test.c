@@ -16,6 +16,9 @@
 // from the chip's reset, so a song that starts later is a little different;
 // the comparison with Chocolate Doom (doco/browser/M1-opl-music.md) uses it.
 //
+// -testmusicdriver 1.666 renders with the earlier DMX driver (Doom 1 v1.666 and before), as the
+// game's opl_driver setting does; the default is 1.9's.
+//
 // The same code runs in the native and the wasm build and nothing in it
 // depends on the machine, so the files are byte for byte the same.
 //
@@ -95,6 +98,16 @@ void Test_RenderMusic( void )
     {
         fprintf( stderr, "-testmusic: %s is not a song\n", lump );
         exit( 2 );
+    }
+    {
+        int d = M_CheckParm( "-testmusicdriver" );
+        if( d && d + 1 < myargc && strcmp( myargv[d + 1], "1.666" ) == 0 )
+            I_SetOPLDriverVer( opl_doom1_1_666 );
+        else if( d && ( d + 1 >= myargc || strcmp( myargv[d + 1], "1.9" ) != 0 ) )
+        {
+            fprintf( stderr, "-testmusicdriver: 1.9 or 1.666\n" );
+            exit( 2 );
+        }
     }
     I_OPL_SetMusicVolume( volume > 31 ? volume : volume * 127 / 31 );
     OPL_SDL_SetSilent( volume == 0 );
