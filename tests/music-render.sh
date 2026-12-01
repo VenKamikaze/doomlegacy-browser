@@ -18,7 +18,8 @@
 # (0 to 31) the game's own menu sets, and the DMX driver (1.9, the default, or 1.666: the game's
 # opl_driver setting, -testmusicdriver; or 1.1). For each case the test checks
 #   - the file's length is exactly seconds x rate x 4 bytes,
-#   - it is not silence (a quarter of its samples at least are not zero, the peak is over 100), or,
+#   - it is not silence (a quarter of its samples at least are not zero, the peak is over 100, and the
+#     peak of its last quarter is over 100: the music has not stopped part way), or,
 #     at volume 0, it is nothing but zeros,
 #   - the wasm build's file is byte for byte the native file's,
 #   - its SHA-256 is the one in tests/music-expected.txt (so that the music does not change by
@@ -57,6 +58,7 @@ cases=(
     "doom1 D_E1M1 30 44100 31 1.666"
     "doom1 D_INTRO 10 48000 31 1.666"
     "doom1 D_INTRO 10 48000 31 1.1"
+    "doom1 D_E1M1 30 44100 31 1.1"
 )
 
 work="${keep:-$(mktemp -d)}"
@@ -97,10 +99,12 @@ for c in "${cases[@]}"; do
     samples=$((secs * rate * 2))
     if [ "$vol" = 0 ]; then
         if [ "${nonzero:-1}" = 0 ] && [ "${peak:-1}" = 0 ]; then ok "$id: volume 0 is silence"; else bad "$id: volume 0 is not silence ($line)"; fi
-    elif [ "${nonzero:-0}" -ge $((samples / 4)) ] && [ "${peak:-0}" -gt 100 ]; then
-        ok "$id: it is music (nonzero $nonzero of $samples samples, peak $peak)"
+    elif [ "${nonzero:-0}" -ge $((samples / 4)) ] && [ "${peak:-0}" -gt 100 ] \
+        && tail="$(python3 -I -c 'import sys,array; d=open(sys.argv[1],"rb").read(); a=array.array("h"); a.frombytes(d[len(d)*3//4//4*4:]); print(max(abs(x) for x in a))' "$work/$f.native.raw")" \
+        && [ "$tail" -gt 100 ]; then
+        ok "$id: it is music (nonzero $nonzero of $samples samples, peak $peak, last quarter's peak $tail)"
     else
-        bad "$id: it is silence or near it ($line)"
+        bad "$id: it is silence or near it, or stops part way ($line; last quarter's peak ${tail:-?})"
     fi
     sum="$(sha256sum "$work/$f.native.raw" | cut -d' ' -f1)"
     if [ "$drv" != 1.9 ]; then

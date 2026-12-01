@@ -420,12 +420,12 @@ static void ReleaseVoice(int index)
     boolean double_voice;
     int i;
 
-    // Doom 2 1.666 OPL crash emulation.
+    // Doom 2 1.666 OPL crash emulation: Chocolate Doom empties both voice
+    // lists here, as DMX did, and the music is silent until the player
+    // starts again.  Doom Legacy (brief M3, opl_driver 1.1) skips the
+    // release instead: there is no voice at that index to release.
     if (index >= voice_alloced_num)
     {
-
-        voice_alloced_num = 0;
-        voice_free_num = 0;
         return;
     }
 
