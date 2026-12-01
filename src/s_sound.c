@@ -395,6 +395,9 @@ consvar_t * sound_option_cvar_list[] =
   &cv_musserver_arg,
   &cv_musserver_opt,
 #endif
+#ifdef OPL_MUSIC
+  &cv_opl_driver,
+#endif
 #ifdef MIDI_OPTIONS_CONTROL
   &cv_midi_create_program,
   &cv_midi_compress,

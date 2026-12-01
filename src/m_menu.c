@@ -3009,6 +3009,9 @@ menuitem_t SoundMenu[]=
     {IT_STRING | IT_CVAR | IT_CV_DELAY,  0, "Music Pref",  &cv_musserver_opt, 0},
 #endif
     {IT_STRING | IT_CVAR,  0, "Random sound pitch",   &cv_rndsoundpitch, 0},
+#ifdef OPL_MUSIC
+    {IT_STRING | IT_CVAR,  0, "OPL music driver",   &cv_opl_driver, 0},
+#endif
 };
 
 menu_t  SoundDef =

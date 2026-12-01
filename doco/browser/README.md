@@ -31,6 +31,7 @@ The goal is Doom Legacy playable in a browser (Emscripten/WASM), **with its musi
 | 06 | [Deployment guide](06-deployment-guide.md): `deploy.md` for Arch, Apache with TLS, the relay under systemd, native players; test mode off on a deployed page; checked end to end in the container | done, 29 Nov 2026, AC6 included (the play step and the check with `?host` and the invite link); play-test pending |
 | 07 | [PWADs](07-pwads.md): a player adds `.wad` files or a `.zip` in the page, plays them, and hosts with them; joiners get them from the host through the room (never an IWAD) | done (30 Nov 2026) |
 | F6 | [A bot's pointer to a removed thing](F6-bot-removed-thing.md) (L116): a joiner of a bot game on `DOOM1.WAD` stays in step | done (30 Nov 2026) |
+| M2 | [OPL driver setting](M2-opl-driver.md): the older DMX driver (Doom 1.666 and before, for the sound of Doom 1.1 on a Sound Blaster) as a menu choice | done (1 Dec 2026) |
 
 ## Settled decisions
 

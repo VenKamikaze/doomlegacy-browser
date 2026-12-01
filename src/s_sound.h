@@ -113,6 +113,9 @@ extern byte EN_port_music;  // ADM_  MP3 and OGG music
 
 #ifdef MUSIC_SOURCE_CONTROL
 extern consvar_t cv_music_source;
+#ifdef OPL_MUSIC
+extern consvar_t cv_opl_driver;   // sdl/i_sound.c: the DMX driver the OPL player imitates
+#endif
 #endif
 
 
