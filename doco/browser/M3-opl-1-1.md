@@ -17,4 +17,11 @@ The user remembers Doom 1.1's title music on a Sound Blaster 16 differently from
 
 ## Outcome
 
-Status: **in progress**: waiting for the user's ear test of a render.
+Status: **done, merged into `claudeai` on 1 Dec 2026**. Done by the coordinator directly. The user's ear test of a render of Doom 1.1's `D_INTRO` with the 1.1 driver: "that actually sounds pretty close!"
+
+| Check (1 Dec 2026) | Result |
+|---|---|
+| `music-render.sh` | 47 of 47 (the 1.1 case: native == wasm, differs from 1.9) |
+| `music-native.sh`; `music.js` (`MUSIC_SKIP_CPU=1`); `smoke.js`; `sound-rate.js` | 7 of 7; 40 of 40; 36 of 36; 9 of 9 |
+
+Not run: an A/B against Chocolate Doom's own Doom II 1.666 mode (no build here). The comparison with the recording is the evidence; the recording's source is unknown (the user's own memory of a Sound Blaster 16 picked it).
