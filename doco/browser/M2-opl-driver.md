@@ -28,3 +28,6 @@ Status: **done, merged into `claudeai` on 1 Dec 2026**. Small enough that the co
 | native game, disk audio, `-testcmd` toggles (`opl_driver 1.666`, `1.9`, ...) while playing, quit with `-testquit` | music throughout, exit 0, `config.cfg` holds `opl_driver "1.666"` |
 | native, `pause` at tic 350, `opl_driver 1.666` at 400, `pause` at 600 | before the fix 0.75 s of sound inside the pause; after, silence from the pause to the unpause, music after |
 | the page: Escape, Options, Sound Volume | "OPL MUSIC DRIVER 1.9", the right arrow makes it "1.666"; no page error |
+| after the last rebuild: `music-render.sh`; `music-native.sh`; `music.js` (`MUSIC_SKIP_CPU=1`); `smoke.js`; `sound-rate.js` | 42 of 42; 7 of 7; 40 of 40; 36 of 36; 9 of 9 |
+
+Not run: `music.js`'s CPU scenario, `opl-ab.sh` (no Chocolate Doom build here; the 1.9 renders are unchanged byte for byte, so its result for 1.9 stands; no A/B of the 1.666 mode against Chocolate Doom's), `demo-hash.sh` (the setting does not reach the simulation).
