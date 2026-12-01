@@ -32,6 +32,7 @@ The goal is Doom Legacy playable in a browser (Emscripten/WASM), **with its musi
 | 07 | [PWADs](07-pwads.md): a player adds `.wad` files or a `.zip` in the page, plays them, and hosts with them; joiners get them from the host through the room (never an IWAD) | done (30 Nov 2026) |
 | F6 | [A bot's pointer to a removed thing](F6-bot-removed-thing.md) (L116): a joiner of a bot game on `DOOM1.WAD` stays in step | done (30 Nov 2026) |
 | M2 | [OPL driver setting](M2-opl-driver.md): the older DMX driver (Doom 1.666 and before, for the sound of Doom 1.1 on a Sound Blaster) as a menu choice | done (1 Dec 2026) |
+| M3 | [Doom 1.1's OPL driver](M3-opl-1-1.md): `opl_driver 1.1`, matched to a recording of Doom 1.1's title music on a Sound Blaster | done (1 Dec 2026; the user: "sounds pretty close") |
 
 ## Settled decisions
 
