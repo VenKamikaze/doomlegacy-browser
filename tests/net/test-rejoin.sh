@@ -13,20 +13,27 @@
 # for every tic they share. Without the clearing of a slot's ticcmds (the clients of this room keep A's last
 # 32 ticcmds in the slot), C runs A's walk for B's player in the tics the host made before B was added.
 #
+# --fire (bugs.md L135; use with --iwad freedoom2.wad): A stands and holds fire instead of walking, so the
+# monsters hear it and target A; when A leaves, its thing is removed while monsters still point at it.
+# B's savegame must not name a removed thing, the host must log that it cleared those pointers, and no
+# machine may log "LoadGame:" (a savegame that named a thing it did not hold, "Ptr to non-existant Mobj").
+#
+#   tests/net/test-rejoin.sh --iwad freedoom2.wad --fire
 #   HOST_HOOK="-teststall 100 2" tests/net/test-rejoin.sh   # the host stalls its frames instead (a state a real host is in; fails the old code only now and then)
-#   tests/net/test-rejoin.sh [--bin FILE] [--keep DIR] [--runs N] [--iwad NAME]
+#   tests/net/test-rejoin.sh [--bin FILE] [--keep DIR] [--runs N] [--iwad NAME] [--fire]
 # Exit 0 if every run passed.
 set -uo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 bin="$root/build/native/bin/doomlegacy"
 iwad="$root/testdata/doom1.wad"
-keep=""; runs=1; join_after=8; walk_secs=8; play=14; args=("$@")
+keep=""; runs=1; fire=0; join_after=8; walk_secs=8; play=14; args=("$@")
 while [ $# -gt 0 ]; do
     case "$1" in
         --bin) bin="${2:?}"; shift 2 ;;
         --keep) keep="${2:?}"; shift 2 ;;
         --runs) runs="${2:?}"; shift 2 ;;
         --iwad) iwad="$root/testdata/${2:?}"; shift 2 ;;
+        --fire) fire=1; shift ;;
         -h|--help) sed -n '2,/^set -uo/p' "${BASH_SOURCE[0]}" | sed '$d;s/^# \{0,1\}//'; exit 0 ;;
         *) echo "unknown option: $1" >&2; exit 2 ;;
     esac
@@ -85,7 +92,8 @@ start_one s 0 -server 1 -udpport "$port" -warp 1 1 ${HOST_HOOK:--testrunlag 4}
 wait_tics "$work/s/s.bin" $((join_after * 35)) 60 "$pid_s" || { echo "the host did not get going"; exit 1; }
 start_one c 1 -connect 127.0.0.1 -udpport "$port" -clientport $((port + 1))
 wait_tics "$work/c/c.bin" 175 90 "$pid_c" || { echo "C did not get going"; tail -3 "$work/c/out.txt"; exit 1; }
-start_one a 2 -connect 127.0.0.1 -udpport "$port" -clientport $((port + 2)) -testwalk 0 100000
+a_input=(-testwalk 0 100000); [ "$fire" = 1 ] && a_input=(-testfire 0 100000)
+start_one a 2 -connect 127.0.0.1 -udpport "$port" -clientport $((port + 2)) "${a_input[@]}"
 wait_tics "$work/a/a.bin" $((walk_secs * 35)) 90 "$pid_a" || { echo "A did not get going"; tail -3 "$work/a/out.txt"; exit 1; }
 kill -TERM "$pid_a" 2>/dev/null
 for _ in $(seq 1 30); do kill -0 "$pid_a" 2>/dev/null || break; sleep 0.5; done
@@ -116,6 +124,17 @@ for n in c b; do
     echo "  compare host and ${n^^}: $res"
     check "host and ${n^^}: every tic both files have is identical" $rc
 done
+if [ "$fire" = 1 ]; then
+    cl="$(grep -m1 "TEST: a player's thing was removed" "$work/s/out.txt")"
+    echo "  host: ${cl:-no line}"
+    check "the host cleared pointers to A's thing when A left (monsters were after A)" $([ -n "$cl" ] && echo 0 || echo 1)
+fi
+if grep -q "LoadGame:" "$work/c/out.txt" "$work/b/out.txt" 2>/dev/null; then
+    check "no LoadGame warning in C's or B's log (the savegame named only things it holds)" 1
+    grep -h "LoadGame:" "$work/c/out.txt" "$work/b/out.txt" | sort | uniq -c | head -3
+else
+    check "no LoadGame warning in C's or B's log (the savegame named only things it holds)" 0
+fi
 faults='consistency (fault|failure)|desync|out of sync|Client repair|Report: gametic|Kick (node|player)'
 if grep -qiE "$faults" "$work/s/out.txt" "$work/c/out.txt" "$work/b/out.txt" 2>/dev/null; then
     check "no consistency fault or repair line in the logs (blind under -testrunlag: the clients run ahead of the host's gametic and the server checks only tics it has run; the file comparisons above are what finds a difference)" 1

@@ -967,6 +967,7 @@ static boolean PIT_CheckThing (mobj_t* thing)
 
         // DarkWolf95: Don't damage other monsters
         if( (monster_infight == INFT_coop)  // monster coop
+           && tm_thing->target  // the shooter can be removed (bugs.md L135)
            && tm_thing->target->type != MT_PLAYER
            && thing->type != MT_PLAYER)
             goto ret_blocked;

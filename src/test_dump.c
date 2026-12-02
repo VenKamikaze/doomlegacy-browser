@@ -29,6 +29,8 @@
 //   -testwalk FROM TO     the local player (the first one) walks forward, running, with
 //                         this machine's ticcmds built for game tics FROM to TO: a human
 //                         who is moving at the join, with no input device
+//   -testfire FROM TO     the local player (the first one) holds fire in the ticcmds of
+//                         game tics FROM to TO: the monsters hear it and target that player
 //   -testrunlag N         (F5, server) this machine runs its own game tics N tics behind the
 //                         ones it has made, as a host does after a stall: it makes tics past
 //                         the one that adds a joining player (bugs.md L91)
@@ -709,6 +711,7 @@ static const char *  testlumps[MAX_TESTLUMPS];
 static int  num_testlumps = 0;
 #define MAX_TESTCMD  8
 static tic_t  testwalk_from = 0, testwalk_to = 0;
+static tic_t  testfire_from = 0, testfire_to = 0;
 static struct { tic_t tic; const char * text; } testcmd[MAX_TESTCMD];
 static int  num_testcmd = 0;
 static tic_t  addbots_tic = 0;
@@ -737,6 +740,12 @@ static void read_options( void )
     {
         testwalk_from = (tic_t) atoi( myargv[i + 1] );
         testwalk_to = (tic_t) atoi( myargv[i + 2] );
+    }
+    i = M_CheckParm( "-testfire" );
+    if( i && i + 2 < myargc )
+    {
+        testfire_from = (tic_t) atoi( myargv[i + 1] );
+        testfire_to = (tic_t) atoi( myargv[i + 2] );
     }
     census_on = M_CheckParm( "-testcensus" );
     i = M_CheckParm( "-testlumps" );
@@ -1397,7 +1406,10 @@ int TestDump_RunLag( void )
 // -testwalk: called at the end of G_BuildTiccmd for the local player.
 void TestDump_Walk( ticcmd_t * cmd, int which_player )
 {
-    if( testwalk_to == 0 || which_player != 0 )  return;
+    if( which_player != 0 )  return;
+    if( testfire_to && gametic >= testfire_from && gametic < testfire_to )
+        cmd->buttons |= BT_ATTACK;  // the noise wakes the monsters, which then target this player
+    if( testwalk_to == 0 )  return;
     if( gametic < testwalk_from || gametic >= testwalk_to )  return;
     cmd->forwardmove = 50;  // running speed
 }
