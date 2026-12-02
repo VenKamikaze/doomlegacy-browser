@@ -149,6 +149,7 @@
 
 #include "b_game.h"     //added by AC for acbot
 #include "p_spec.h"
+#include "test_dump.h"
     // mbf21
 
 
@@ -2438,6 +2439,42 @@ tic_t itemrespawntime[ITEMQUESIZE];
 int iquehead;
 int iquetail;
 
+// A thing that is removed is no longer named by any other thing, a player or a sector (bugs.md L135).
+// The memory of a removed thing is freed one pass of the thinkers later and can then be given to a new
+// thing, so a pointer to it read the old thing's fields, or a new thing's.  A savegame cannot name a
+// removed thing either: a player who joined a game in progress loaded the pointer as NULL ("Ptr to
+// non-existant Mobj") while the host kept it, and their games drifted apart (a monster still chasing
+// a player who had left, or a killed Lost Soul).  The game code treats NULL as "none".
+static void P_Forget_Mobj_Refs( mobj_t * mobj )
+{
+    thinker_t * th;
+    uint32_t i;
+    int cleared = 0;
+
+    for( th = thinkercap.next; th != &thinkercap; th = th->next )
+    {
+        // Things only: every other kind of thinker has other fields.
+        if( th->function != TFI_MobjThinker && th->function != TFI_MobjNullThinker
+            && th->function != TFI_BlasterMobjThinker )
+            continue;
+        mobj_t * mo = (mobj_t *) th;
+        if( mo->target == mobj )     { mo->target = NULL;  cleared++; }
+        if( mo->tracer == mobj )     { mo->tracer = NULL;  cleared++; }
+        if( mo->lastenemy == mobj )  { mo->lastenemy = NULL;  cleared++; }
+    }
+    for( i = 0; i < MAXPLAYERS; i++ )
+    {
+        if( players[i].attacker == mobj )  { players[i].attacker = NULL;  cleared++; }
+    }
+    for( i = 0; i < numsectors; i++ )
+    {
+        if( sectors[i].soundtarget == mobj )  { sectors[i].soundtarget = NULL;  cleared++; }
+    }
+    if( testdump_active && cleared && mobj->type == MT_PLAYER )
+        GenPrintf( EMSG_warn, "TEST: a player's thing was removed: %d pointers to it cleared at gametic %u\n",
+                   cleared, (unsigned) gametic );
+}
+
 void P_RemoveMobj(mobj_t * mobj)
 {
     // Do not respawn: missiles, fire, cube monsters
@@ -2479,6 +2516,7 @@ void P_RemoveMobj(mobj_t * mobj)
     // A bot may point to it.  The thing stays in the thinker list until it is freed, but a
     // savegame leaves it out, so a joiner's bot would not have the pointer (bugs.md L116).
     B_Forget_Mobj(mobj);
+    P_Forget_Mobj_Refs(mobj);
 
 #ifdef REFERENCE_COUNTING
  // [WDJ] From PrBoom.

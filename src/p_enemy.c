@@ -3361,7 +3361,7 @@ void A_Fire (mobj_t* actor)
     mobj_t*     dest;
 
     dest = actor->tracer;
-    if (!dest)
+    if (!dest || !actor->target)  // the vile can be removed (bugs.md L135)
         return;
 
     // don't move it if the vile lost sight

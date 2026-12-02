@@ -1195,6 +1195,10 @@ void A_BFGSpray (mobj_t* mo)
     angle_t an;
     mobj_t  *extrabfg;
 
+    // The player who fired it has left the game (bugs.md L135: the pointer is cleared).
+    if( !mo->target )
+        return;
+
     // offset angles from its attack angle
     for (i=0 ; i<40 ; i++)
     {
