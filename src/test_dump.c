@@ -31,6 +31,10 @@
 //                         who is moving at the join, with no input device
 //   -testfire FROM TO     the local player (the first one) holds fire in the ticcmds of
 //                         game tics FROM to TO: the monsters hear it and target that player
+//   -testwake TIC         at game tic TIC wake every thing that is still in its spawn
+//                         state, targeting player 1 (as if each had seen that player).
+//                         Changes the game outside the tic stream: give it only to the
+//                         server, for a tic before any client joins (bugs.md L136)
 //   -testrunlag N         (F5, server) this machine runs its own game tics N tics behind the
 //                         ones it has made, as a host does after a stall: it makes tics past
 //                         the one that adds a joining player (bugs.md L91)
@@ -712,6 +716,7 @@ static int  num_testlumps = 0;
 #define MAX_TESTCMD  8
 static tic_t  testwalk_from = 0, testwalk_to = 0;
 static tic_t  testfire_from = 0, testfire_to = 0;
+static tic_t  testwake_tic = 0;
 static struct { tic_t tic; const char * text; } testcmd[MAX_TESTCMD];
 static int  num_testcmd = 0;
 static tic_t  addbots_tic = 0;
@@ -747,6 +752,8 @@ static void read_options( void )
         testfire_from = (tic_t) atoi( myargv[i + 1] );
         testfire_to = (tic_t) atoi( myargv[i + 2] );
     }
+    i = M_CheckParm( "-testwake" );
+    if( i && M_IsNextParm() )  testwake_tic = (tic_t) atoi( M_GetNextParm() );
     census_on = M_CheckParm( "-testcensus" );
     i = M_CheckParm( "-testlumps" );
     if( i )
@@ -1092,6 +1099,25 @@ void TestDump_Tic( void )
             COM_BufAddText( testcmd[i].text );
             COM_BufAddText( "\n" );
         }
+    }
+    if( testwake_tic && gametic == testwake_tic && gamestate == GS_LEVEL && players[0].mo )
+    {
+        // Every thing still in its spawn state that has a see state wakes, targeting
+        // player 1: what seeing the player does in A_Look, for the whole level at once.
+        thinker_t * th;
+        int woken = 0;
+        for( th = thinkercap.next; th != &thinkercap; th = th->next )
+        {
+            if( th->function != TFI_MobjThinker )  continue;
+            mobj_t * mo = (mobj_t *) th;
+            if( mo->player || mo->health <= 0 || ! mo->info->seestate )  continue;
+            if( mo->state != &states[mo->info->spawnstate] )  continue;
+            mo->target = players[0].mo;
+            P_SetMobjState( mo, mo->info->seestate );
+            woken++;
+        }
+        GenPrintf( EMSG_warn, "TEST: woke %d things at gametic %u\n", woken, (unsigned) gametic );
+        testwake_tic = 0;
     }
     if( addbots_count && gametic == addbots_tic && server )
     {

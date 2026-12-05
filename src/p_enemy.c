@@ -4485,6 +4485,22 @@ static mobj_t* * braintargets; // dynamic array of ptrs
 static int     braintargets_max = 0; // allocated
 static int     numbraintargets;
 static int     braintargeton;
+static int     brainspit_easy = 0;  // A_BrainSpit's alternation at easy skills
+
+// The brain's state that a savegame must carry (bugs.md L136): the next target
+// spot and the easy alternation.  The list of spots is rebuilt from the loaded
+// things by P_Init_BrainTarget, in thinker order, as the saving game built it.
+void P_Get_BrainState( int32_t * targeton, int32_t * easy )
+{
+    *targeton = braintargeton;
+    *easy = brainspit_easy;
+}
+
+void P_Set_BrainState( int32_t targeton, int32_t easy )
+{
+    braintargeton = ( targeton >= 0 && targeton < numbraintargets )? targeton : 0;
+    brainspit_easy = easy & 1;
+}
 
 // Original was 32 max.
 // Non-fatal - limited for useability, otherwise can have too many thinkers.
@@ -4624,10 +4640,8 @@ void A_BrainSpit (mobj_t*       mo)
     mobj_t*     targ;
     mobj_t*     newmobj;
 
-    static int  easy = 0;
-
-    easy ^= 1;
-    if (gameskill <= sk_easy && (!easy))
+    brainspit_easy ^= 1;
+    if (gameskill <= sk_easy && (!brainspit_easy))
         return;
 
     if( numbraintargets>0 ) 
