@@ -874,7 +874,7 @@ SCENARIOS['failures'] = { desc: 'every failure of section D: its game line and i
       const B = await openPage(w, 'B', { query: 'join=' + code });
       await clickStart(B);
       const e = await expectEnd(B, 'different version (browser joins a version 99 host)', /Incompatible client/, /Different game version/, 15);
-      check(/Incompatible client: legacy \d+ net 27, this is legacy \d+ net 99/.test(N.text()), 'different version: the host\'s own log names both versions (net 27, net 99)', (/Incompatible client[^\n]*/.exec(N.text()) || [''])[0]);
+      check(/Incompatible client: legacy \d+ net 28, this is legacy \d+ net 99/.test(N.text()), 'different version: the host\'s own log names both versions (net 28, net 99)', (/Incompatible client[^\n]*/.exec(N.text()) || [''])[0]);
       // and the other way: the browser hosts, the version 99 build joins and is refused with the same words
       const A = await openPage(w, 'A', { query: 'host' });
       await clickStart(A);
@@ -882,7 +882,7 @@ SCENARIOS['failures'] = { desc: 'every failure of section D: its game line and i
       const N2 = startNative(w, 'N99b', { game: OTHER, args: ['-connect', pa.code] });
       await waitFor(async () => /refuses connection/.test(N2.text()), 30000);
       check(/Server \d+ refuses connection: Incompatible client/.test(N2.text()), 'different version: a version 99 joiner of a browser host is refused with "Incompatible client"', N2.text().split('\n').slice(-4).join(' | '));
-      check(/Incompatible client: legacy \d+ net 99, this is legacy \d+ net 27/.test(A.text()), 'and the browser host\'s log says so');
+      check(/Incompatible client: legacy \d+ net 99, this is legacy \d+ net 28/.test(A.text()), 'and the browser host\'s log says so');
       check(((await A.panel()) || {}).shown && (await A.panel()).room.names.length === 1, 'and the game in the room is not disturbed');
     }
     await w.close();

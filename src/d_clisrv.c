@@ -189,7 +189,7 @@
 // The addition of wait messages should be transparent to previous network
 // versions.
 #ifndef NETWORK_VERSION_OVERRIDE   // a throwaway test build only (tests/web/build-test-variant.sh)
-const int  NETWORK_VERSION = 27; // separate version number for network protocol (obsolete; 27: PT_STATE has a sequence number, and XD_NETWAIT)
+const int  NETWORK_VERSION = 28; // separate version number for network protocol (obsolete; 27: PT_STATE has a sequence number, and XD_NETWAIT; 28: the join's savegame carries the brain state and the attackers, bugs.md L136)
 #else
 const int  NETWORK_VERSION = NETWORK_VERSION_OVERRIDE;
 #endif

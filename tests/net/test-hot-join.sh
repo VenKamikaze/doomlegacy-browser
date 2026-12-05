@@ -10,6 +10,8 @@
 #   tests/net/test-hot-join.sh --no-force      # natural join timing: no -testunpausedelay, no applied-pause check (not in the default run; run it too)
 #   tests/net/test-hot-join.sh --bots          # also add two bots with long names (bugs.md L23, L24): the join must carry them
 #   tests/net/test-hot-join.sh --state N       # also write the text state (-teststate N) of tic N on both machines
+#   tests/net/test-hot-join.sh --map "30"      # -warp arguments of the server (default "1 1"); --iwad freedoom2.wad --map 30
+#                                               --server-args "-testfire 0 100000": the boss brain spits cubes at the join (bugs.md L136)
 #   tests/net/test-hot-join.sh --iwad NAME     # another IWAD of testdata/ (default freedoom1.wad); F5: doom1.wad (the start faces 90 degrees)
 #   tests/net/test-hot-join.sh --join-after N  # seconds of play before the client starts (default 10)
 #   tests/net/test-hot-join.sh --play N        # seconds of game time to compare after the join (default 40)
@@ -56,6 +58,7 @@ set -uo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 bin="$root/build/native/bin/doomlegacy"
 iwad="$root/testdata/freedoom1.wad"
+warp="1 1"
 join_after=10
 join_tic=""
 play=40
@@ -82,6 +85,7 @@ while [ $# -gt 0 ]; do
         --no-force) force=0; shift ;;
         --state) state=(-teststate ${2:?}); shift 2 ;;  # "N" or "FROM TO"
         --iwad) iwad="$root/testdata/${2:?}"; shift 2 ;;
+        --map) warp="${2:?}"; shift 2 ;;
         --join-after) join_after="${2:?}"; shift 2 ;;
         --join-tic) join_tic="${2:?}"; shift 2 ;;
         --play) play="${2:?}"; shift 2 ;;
@@ -158,7 +162,7 @@ check() { # check "name" status
 # game; -server 2 waits for a second player node. Bots give the game something to do.
 if [ "$together" = 1 ]; then nodes=2; else nodes=1; fi
 ( cd "$work/s" && exec "$bin" -home "$work/s" "${common[@]}" -server "$nodes" -udpport "$port_s" \
-    -warp 1 1 "${unpause[@]}" "${imp_s[@]}" "${walk[@]}" "${sargs[@]}" -testdump s.bin "${state[@]}" "${bots[@]}" > out.txt 2>&1 ) &
+    -warp $warp "${unpause[@]}" "${imp_s[@]}" "${walk[@]}" "${sargs[@]}" -testdump s.bin "${state[@]}" "${bots[@]}" > out.txt 2>&1 ) &
 spid=$!; pids+=("$spid")
 echo "server: pid $spid, port $port_s"
 
@@ -241,12 +245,17 @@ if [ "$cn" -gt 0 ] && [ "$sn" -gt 0 ]; then
 import struct, sys
 d = open(sys.argv[1], 'rb').read()
 r = [struct.unpack_from('<7I', d, i) for i in range(0, len(d), 28)]
-print(len(set(x[2] for x in r)), len(set(x[5] for x in r)))
+print(len(set(x[2] for x in r)), len(set(x[5] for x in r)), len(set(x[4] for x in r)))
 PY
 )"
     set -- $act
-    echo "  activity: $1 distinct P_Random states, $2 distinct world states in the client's file"
-    check "the game was not idle (>= 20 random states, >= 3 world states)" $([ "${1:-0}" -ge 20 ] && [ "${2:-0}" -ge 3 ] && echo 0 || echo 1)
+    echo "  activity: $1 distinct P_Random states, $2 distinct world states, $3 distinct thing states in the client's file"
+    if [ "$warp" = "1 1" ]; then
+        check "the game was not idle (>= 20 random states, >= 3 world states)" $([ "${1:-0}" -ge 20 ] && [ "${2:-0}" -ge 3 ] && echo 0 || echo 1)
+    else
+        # Another map (--map) need not move a sector in its first minute (MAP30 does not): its things must move instead.
+        check "the game was not idle (>= 20 random states, >= 20 thing states)" $([ "${1:-0}" -ge 20 ] && [ "${3:-0}" -ge 20 ] && echo 0 || echo 1)
+    fi
 fi
 if [ "${#bots[@]}" -gt 0 ]; then
     # the game must really have had the bots (a test that lost them would pass as a game without)

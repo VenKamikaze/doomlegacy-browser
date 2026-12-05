@@ -454,6 +454,8 @@ typedef enum {
   // optional sections added by this port; far from the values upstream hands out next
   SYNC_soundtarget = 240,
   SYNC_botstate,   // the rest of the bots' state, after the bots section
+  SYNC_brainstate, // the boss brain's next target spot and easy alternation (bugs.md L136)
+  SYNC_attacker,   // each player's attacker, who a dead player's view turns to (L136)
   // sync
   SYNC_end = 252,
   SYNC_sync = 253
@@ -3543,6 +3545,62 @@ boolean  SG_is_saved_mobj( const mobj_t * mo )
     return false;
 }
 
+// The boss brain (bugs.md L136).  Always written: the easy alternation carries over
+// from earlier levels.
+static
+void  P_Archive_Brainstate( void )
+{
+    int32_t on, easy;
+    P_Get_BrainState( &on, &easy );
+    WRITE32( save_p, on );
+    WRITE32( save_p, easy );
+    SG_Writebuf();
+}
+
+static
+void  P_UnArchive_Brainstate( void )
+{
+    SG_Readbuf();
+    int32_t on = READ32( save_p );
+    int32_t easy = READ32( save_p );
+    P_Set_BrainState( on, easy );
+}
+
+// Each player's attacker (bugs.md L136): P_DeathThink turns a dead player towards it.
+static
+void  P_Archive_Attackers( void )
+{
+    int i;
+    for( i = 0; i < MAXPLAYERS; i++ )
+    {
+        mobj_t * mo = players[i].attacker;
+        if( ! playeringame[i] || ! mo || ! SG_is_saved_mobj( mo ) )  continue;
+        WRITEBYTE( save_p, i );
+        WRITE_MobjPointerID( save_p, mo );
+        SG_Writebuf();
+    }
+    WRITEBYTE( save_p, 0xff );  // end delimiter
+}
+
+static
+void  P_UnArchive_Attackers( void )
+{
+    int i;
+    SG_Readbuf();
+    while( (i = READBYTE( save_p )) != 0xff )
+    {
+        mobj_t * mo = READ_MobjPointerID( save_p );
+        if( i >= MAXPLAYERS )
+        {
+            I_SoftError( "LoadGame: attacker of a player that does not exist.\n" );
+            save_game_abort = 1;
+            return;
+        }
+        players[i].attacker = mo;
+        SG_Readbuf();
+    }
+}
+
 static
 boolean  SG_soundtarget_detect( void )
 {
@@ -4897,6 +4955,10 @@ void P_Savegame_Save_game( void )
         SG_SaveSync( SYNC_soundtarget );
         P_Archive_Soundtargets();
     }
+    SG_SaveSync( SYNC_brainstate );
+    P_Archive_Brainstate();
+    SG_SaveSync( SYNC_attacker );
+    P_Archive_Attackers();
 #ifdef FRAGGLESCRIPT
     // Only save fragglescript if the level uses it.
     if( SG_fragglescript_detect() )
@@ -4961,6 +5023,21 @@ boolean P_Savegame_Load_game(void)
     if( SG_ReadSync( SYNC_soundtarget, 1 ) )
     {
         P_UnArchive_Soundtargets();
+    }
+    // The brain's list of target spots was built by the level setup from things the load
+    // has since replaced: build it again from the loaded things (bugs.md L136).
+    P_Init_BrainTarget();
+    if( SG_ReadSync( SYNC_brainstate, 1 ) )  // a savegame of an older build has none
+    {
+        P_UnArchive_Brainstate();
+    }
+    {
+        int i;  // none, or the pointer of the level setup's things
+        for( i = 0; i < MAXPLAYERS; i++ )  players[i].attacker = NULL;
+    }
+    if( SG_ReadSync( SYNC_attacker, 1 ) )
+    {
+        P_UnArchive_Attackers();
     }
     // Optional fragglescript section
     if( SG_ReadSync( SYNC_fragglescript, 1 ) )
