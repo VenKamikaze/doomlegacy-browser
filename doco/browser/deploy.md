@@ -112,6 +112,8 @@ The settings part of it, for the layout above (the comments above it in the file
 window.DL_CONFIG = {
   testMode: false,
   relay: 'wss://game.example.org/vnet',
+  direct: 'off',
+  stun: '',
   data: {
     url: 'doom1.wad',
     name: 'doom1.wad',
@@ -125,6 +127,8 @@ window.DL_CONFIG = {
 (The file as shipped builds this object from named parts, `doom1` and `freedoom1`; the block above is the same thing written out. Either works.)
 
 - `relay`: the relay's WebSocket URL, as the browser reaches it. Empty means no network games: the page offers none, and the game refuses them with a message.
+- `direct`: whether two browsers in a room may send the game's data **straight to each other** (WebRTC) and not through the relay. It is faster, and **it shows the players each other's IP address**, so the page asks: a box on the start screen and in the room panel. `'on'` ticks the box for a player who has not chosen yet, `'off'` (also when the field is missing) leaves it to them, `'never'` removes it. A connection is direct only if both players allow it and their networks let it through; native players, and everybody else, stay on the relay. The relay needs no change, and its `-direct=off` forbids direct connections for all its rooms.
+- `stun`: the server that tells a browser its public address: `'stun:HOST:PORT'`. `''` is Cloudflare's (`stun.cloudflare.com:3478`); it learns the player's IP address and nothing of the game, and is asked only when both players allow direct connections. If your site has a privacy notice, name it there. `'none'` uses no server: then only players on one network connect directly.
 - `testMode` **must stay `false`**. With `true`, a link with `?test=1` turns on the page's test hooks on your site, among them `?args=`, which hands the visitor's game any command-line argument (`-warp`, `-server`, `-connect`, `-file`, `-testdump`, other game files from the browser's storage and so on). With `false`, `?test=1` does nothing on a deployed page: the page behaves as without it, and the browser console says once that it was ignored. (`?test=1` still acts on a page served from the machine itself, `localhost` or `127.x.x.x`, so `scripts/serve-wasm.sh` and the tests work; `relay=`, `relay_wt=` and `relay_cert=` never act on a deployed page, with or without `testMode`.)
 - `data`: the IWAD's URL (relative to the page), name, size and SHA-256 (`data-hosting.md`). Changing any of them makes every visitor download the file again.
 
@@ -373,7 +377,7 @@ The unit's last lines keep the relay to itself: its own user, one capability (bi
 
 **Memory.** A WebTransport member is a QUIC connection: plan on 250 to 300 KB each in normal play, and up to about 3.5 MB each in the worst case, when every queue is full (`ext/vnet/relay/README.md`, "Sizing WebTransport"). `-max-wt` (4000 by default) caps the number of them; for a home server with a few rooms nothing needs changing, and a small machine can lower it (`-max-wt 200`: at most about 700 MB even in the worst case; browsers over the cap use the WebSocket).
 
-Build the page and the relay from `ext/vnet` **0.5.0 or later** (this repository's `claudeai` branch has it).
+Build the page from `ext/vnet` **0.6.0 or later** and the relay from **0.5.0 or later** (direct connections need nothing new in the relay) (this repository's `claudeai` branch has it).
 
 ### Without WebTransport
 

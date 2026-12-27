@@ -1,6 +1,6 @@
 # Doom Legacy in the browser: work notes
 
-The goal is Doom Legacy playable in a browser (Emscripten/WASM), **with its music**, and with multiplayer over [vnet](https://github.com/VenKamikaze/vnet) `v0.5.0`. Players host or join by room code (joining a game in progress included), and native players can join the same rooms. This is the same result [jfsw-browser](https://github.com/VenKamikaze/jfsw-browser) reached for Shadow Warrior; its `doco/browser/` is the model for these notes and briefs.
+The goal is Doom Legacy playable in a browser (Emscripten/WASM), **with its music**, and with multiplayer over [vnet](https://github.com/VenKamikaze/vnet) 0.6.0. Players host or join by room code (joining a game in progress included), and native players can join the same rooms. This is the same result [jfsw-browser](https://github.com/VenKamikaze/jfsw-browser) reached for Shadow Warrior; its `doco/browser/` is the model for these notes and briefs.
 
 **Starting a fresh coordinator session?** Point it at [`PROMPT.md`](PROMPT.md). Its §0 is the hand-off.
 
@@ -33,6 +33,7 @@ The goal is Doom Legacy playable in a browser (Emscripten/WASM), **with its musi
 | F6 | [A bot's pointer to a removed thing](F6-bot-removed-thing.md) (L116): a joiner of a bot game on `DOOM1.WAD` stays in step | done (30 Nov 2026) |
 | M2 | [OPL driver setting](M2-opl-driver.md): the older DMX driver (Doom 1.666 and before, for the sound of Doom 1.1 on a Sound Blaster) as a menu choice | done (1 Dec 2026) |
 | M3 | [Doom 1.1's OPL driver](M3-opl-1-1.md): `opl_driver 1.1`, matched to a recording of Doom 1.1's title music on a Sound Blaster | done (1 Dec 2026; the user: "sounds pretty close") |
+| 08 | [Direct connections](08-direct-connections.md): vnet 0.6.0, two browsers of a room exchange datagrams over WebRTC when both players allow it | done, for testing (27 Dec 2026); play-test pending; vnet 0.6.0 not tagged yet |
 
 ## Settled decisions
 
@@ -40,7 +41,7 @@ Don't reopen these inside a brief. If one proves wrong, stop and ask the user.
 
 - **D1. The browser is the end goal.** The native Linux build keeps working, and native players can join browser rooms.
 - **D2. Joining a game in progress is in scope.** It is Doom Legacy's savegame-based join (`d_clisrv.c:2348`, `2570-2600`); the survey chose this port for it.
-- **D3. The transport is vnet `v0.5.0`**, a submodule at `ext/vnet`, with `VNET_BACKEND_RELAY_AUTO`. A new `i_vnet.c` fills Doom Legacy's network driver table (`d_net.c:107-113`); plain UDP (`i_tcp.c`) stays for native builds.
+- **D3. The transport is vnet** (`v0.5.0`; 0.6.0 since brief 08), a submodule at `ext/vnet`, with `VNET_BACKEND_RELAY_AUTO`. A new `i_vnet.c` fills Doom Legacy's network driver table (`d_net.c:107-113`); plain UDP (`i_tcp.c`) stays for native builds.
 - **D4. The room creator is the server.** Doom Legacy's listen server runs inside the host's game.
 - **D5. The software renderer comes first.** Build without `HWRENDER` for wasm.
 - **D6. The blocking loops stay**, with ASYNCIFY yields (`survey.md` lists them).

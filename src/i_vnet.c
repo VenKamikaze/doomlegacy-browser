@@ -138,6 +138,11 @@ static char      error_text[512] = "";   // the longest: a reason, a hint and a 
 static vnet_addr nodeaddr[MAX_CON_NETNODE];
 static boolean   nodeused[MAX_CON_NETNODE];
 
+// Direct paths (vnet 0.6): the path each node's datagrams take (VNET_PATH_*), and what the page's setting was.
+static byte      nodepath[MAX_CON_NETNODE];
+static int       direct_on = 0;          // VNET_DIRECT_*, as given to the context
+static uint64_t  direct_time = 0;        // the last look at the setting and the paths
+
 static pending_t pending[PENDING_MAX];
 static int       pending_count = 0;
 
@@ -461,6 +466,7 @@ static void vn_reset_nodes(void)
 {
     memset(nodeaddr, 0, sizeof(nodeaddr));
     memset(nodeused, 0, sizeof(nodeused));
+    memset(nodepath, 0, sizeof(nodepath));   // VNET_PATH_RELAY
     nodeused[0] = true;        // always connected to self
     pending_count = 0;
 }
@@ -550,6 +556,10 @@ static void vn_print_stats(void)
            max_send_len, (int) max_send_type);
     printf("vnet: bytes: sent %llu, received %llu (the payloads of the datagrams above)\n",
            (unsigned long long) s.tx_bytes, (unsigned long long) s.rx_bytes);
+    if( direct_on || s.direct_up || s.direct_failed )
+        printf("vnet: direct paths: sent %llu datagrams, received %llu; %llu came into use, %llu failed, %llu given up\n",
+               (unsigned long long) s.direct_tx_datagrams, (unsigned long long) s.direct_rx_datagrams,
+               (unsigned long long) s.direct_up, (unsigned long long) s.direct_failed, (unsigned long long) s.direct_down);
     printf("vnet: polls: longest gap %u ms (game state %d to %d); %u gaps of 100 ms or more, %u of 1 s, %u of 5 s\n",
            max_gap_ms, max_gap_from, max_gap_to, gaps_100, gaps_1000, gaps_5000);
     fflush(stdout);
@@ -723,6 +733,47 @@ static void vn_became_ready(const vnet_status_info * st)
     pending_count = 0;
 }
 
+// Direct paths between browsers (a WebRTC data channel, vnet_config.direct): follow the page's setting, which the
+// player can change in the middle of a game, and tell the page and the log which path the datagrams take.  vnet picks
+// the path by itself and falls back to the relay; nothing in the game depends on it.  Twice a second is enough.
+#define DIRECT_LOOK_MS  500
+static void vn_look_at_paths(void)
+{
+    static const char * const  words[3] = { "through the relay", "through the relay (trying a direct path)", "direct" };
+    uint64_t now = vnet_time(ctx);
+    int n, want, direct = 0, trying = 0, peers = 0;
+
+    if( direct_time && now - direct_time < DIRECT_LOOK_MS )  return;
+    direct_time = now;
+
+    want = I_Web_NetDirect()? VNET_DIRECT_AUTO : VNET_DIRECT_OFF;
+    if( want != direct_on && vnet_set_direct(ctx, want) == 0 )
+    {
+        direct_on = want;
+        printf("vnet: direct connections %s\n", want? "allowed" : "off");
+        fflush(stdout);
+    }
+    for( n=1; n<MAXNETNODES; n++ )
+    {
+        int path;
+        if( ! nodeused[n] )  continue;
+        path = vnet_peer_path(ctx, &nodeaddr[n]);
+        if( path < VNET_PATH_RELAY || path > VNET_PATH_DIRECT )  continue;
+        peers++;
+        if( path == VNET_PATH_DIRECT )  direct++;
+        if( path == VNET_PATH_PROBING )  trying++;
+        if( path != nodepath[n] )
+        {
+            char who[32];
+            nodepath[n] = path;
+            vnet_addr_to_string(&nodeaddr[n], who, sizeof(who));
+            printf("vnet: path to %s: %s\n", who, words[path]);
+            fflush(stdout);
+        }
+    }
+    I_Web_NetPaths(direct, trying, peers);
+}
+
 // Pump the context and look at its state.  Called by every driver function.
 void I_VNet_Poll(void)
 {
@@ -756,6 +807,7 @@ void I_VNet_Poll(void)
         int most = max_members;
         if( cv_maxplayers.value < most )  most = cv_maxplayers.value;
         I_Web_NetRoom(room_code, joining, most);
+        vn_look_at_paths();
     }
 
     if( state == IVN_READY && joining && ! host_heard
@@ -913,6 +965,7 @@ static void vn_free_node(byte nnode)
     if( nnode == 0 || nnode >= MAXNETNODES )
         return;
     nodeused[nnode] = false;
+    nodepath[nnode] = VNET_PATH_RELAY;
     memset(&nodeaddr[nnode], 0, sizeof(nodeaddr[nnode]));
 }
 
@@ -988,6 +1041,9 @@ static void open_failed(int code, const char * fmt, ...)
 static boolean open_socket(void)
 {
     vnet_config cfg;
+#ifdef __EMSCRIPTEN__
+    vnet_ice_server ice = { NULL, NULL, NULL };
+#endif
     int err = 0;
     uint16_t port;
     const char * impair;
@@ -1005,6 +1061,8 @@ static boolean open_socket(void)
     vn_reset_nodes();
     ending = false;           // never stale: a failure of this context must end this game
     end_pending = false;
+    direct_on = 0;
+    direct_time = 0;
 
     if( ! relay_numeric[0] )
     {
@@ -1033,6 +1091,19 @@ static boolean open_socket(void)
         const char * cert = getenv("DL_RELAY_CERT");
         if( wt && wt[0] )  cfg.relay_wt = wt;
         if( cert && cert[0] )  cfg.relay_cert_sha256 = cert;
+    }
+    // Direct connections: only when the player allows them on the page (they show the players each other's IP address).
+    // The STUN server is config.js's: none given, vnet's default; "none", no server.
+    direct_on = I_Web_NetDirect()? VNET_DIRECT_AUTO : VNET_DIRECT_OFF;
+    cfg.direct = direct_on;
+    {
+        const char * stun = getenv("DL_STUN");
+        if( stun && stun[0] )
+        {
+            ice.url = stun;
+            cfg.ice_servers = &ice;
+            cfg.ice_server_count = strcmp(stun, "none") != 0;
+        }
     }
 #else
     cfg.relay_udp = relay_numeric;

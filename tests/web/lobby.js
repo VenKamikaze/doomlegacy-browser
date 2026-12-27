@@ -92,7 +92,7 @@ async function newWorld(o) {
   if (o.relay !== false && typeof o.relay !== 'string') { w.relay = await startRelay(w.origin, o.relayArgs); }
   const url = typeof o.relay === 'string' ? o.relay : (w.relay ? w.relay.ws : '');
   const real = fs.readFileSync(path.join(L.BUILD, 'config.js'), 'utf8');
-  const text = url ? real.replace(/relay: ''/, `relay: '${url}'`) : real;
+  const text = url ? real.replace(/relay: ''/, `relay: '${url}'`).replace("stun: ''", "stun: 'none'") : real;   // no STUN: nothing outside this machine is contacted
   if (url && text === real) { throw new Error("build/wasm/bin/config.js has no relay: '' to replace"); }
   w.configText = text;
   ds.set('/config.js', () => ({ body: Buffer.from(w.configText), type: 'text/javascript' }));

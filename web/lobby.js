@@ -319,6 +319,50 @@
     renderRoom();
   }
 
+  // ---- Direct connections (vnet 0.6) -----------------------------------------------------------------------
+  //
+  // The player's choice, in two boxes (the start screen and the room panel) that always say the same. It acts at once, also in
+  // the middle of a game: the game reads Module.dlDirect. The words must keep saying that it shares the IP address.
+
+  function setDirect(on, remember) {
+    on = !!on && cfg.direct !== 'never';
+    window.Module.dlDirect = on;
+    $('directbox').checked = on;
+    $('roomdirectbox').checked = on;
+    if (remember) { try { localStorage.setItem('dlDirect', on ? '1' : '0'); } catch (e) { /* no storage */ } }
+    renderPaths();
+  }
+  function initDirect() {
+    var offered = !!cfg.relay && cfg.direct !== 'never';
+    $('directrow').hidden = !offered;
+    $('roomdirect').hidden = !offered;
+    var on = cfg.direct === 'on';
+    try {
+      var stored = localStorage.getItem('dlDirect');
+      if (stored === '1' || stored === '0') { on = stored === '1'; }
+    } catch (e) { /* no storage */ }
+    if (cfg.forceDirect === '1' || cfg.forceDirect === '0') { on = cfg.forceDirect === '1'; }
+    setDirect(offered && on, false);
+    ['directbox', 'roomdirectbox'].forEach(function (id) {
+      $(id).addEventListener('change', function () { setDirect($(id).checked, true); if (id === 'roomdirectbox') { $('canvas').focus(); } });
+    });
+  }
+  var paths = { direct: 0, trying: 0, peers: 0 };
+  function netPaths(direct, trying, peers) {
+    if (paths.direct === direct && paths.trying === trying && paths.peers === peers) { return; }
+    paths = { direct: direct, trying: trying, peers: peers };
+    window.dlPaths = paths;
+    renderPaths();
+  }
+  function renderPaths() {
+    var t = '';
+    if (paths.peers && window.Module.dlDirect) {
+      if (paths.peers === 1) { t = paths.direct ? 'Connected directly.' : paths.trying ? 'Through the relay, trying a direct connection...' : 'Through the relay.'; }
+      else { t = 'Direct to ' + paths.direct + ' of ' + paths.peers + (paths.direct < paths.peers ? ', the rest through the relay' : '') + (paths.trying ? ' (trying...)' : '') + '.'; }
+    }
+    setText('roompath', t);
+  }
+
   // ---- The room panel ---------------------------------------------------------------------------------------
 
   function parseRoom(text) {
@@ -372,7 +416,7 @@
     say.textContent = p;
     say.hidden = !p;
     $('netbar').classList.toggle('detail', !!p);
-    if (kind !== 2) { room = null; window.dlRoom = null; }
+    if (kind !== 2) { room = null; window.dlRoom = null; netPaths(0, 0, 0); }
     renderRoom();
   }
 
@@ -430,6 +474,7 @@
       cfg = c;
       readAddress();
       bind();
+      initDirect();
       fillMaps();
       updateStart();
     },
@@ -437,6 +482,7 @@
     pwadsChanged: pwadsChanged,
     netStatus: netStatus,
     netRoom: netRoom,
+    netPaths: netPaths,
     // the game ended (the page's end state): nothing of the network game is left on the page
     ended: function () { $('room').hidden = true; $('online').hidden = true; $('playagain').hidden = true; },
     // the start button's label and what it does, for page.js

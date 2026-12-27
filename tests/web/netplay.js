@@ -176,6 +176,10 @@ async function startBrowser(name, o) {
   if (SITE) { for (const k of ['raw', 'iwad', 'relay']) { q.delete(k); } }      // the site's own config.js gives the data and the relay
   else if (o.transport === 'wt' && SABOTAGE !== 'nowt') { q.set('relay_wt', o.relay.wt); q.set('relay_cert', o.relay.cert); }
   if (o.impair) { q.set('impair', o.impair); }
+  // Direct connections (vnet 0.6): only where a scenario is about them (the web/config.js of a build may allow them by default), and
+  // with no STUN server, so that nothing outside this machine is contacted.
+  q.set('direct', o.direct ? '1' : '0');
+  if (!SITE) { q.set('stun', 'none'); }
   for (const k of Object.keys(o.query || {})) { q.set(k, o.query[k]); }
   m.context = await e.browser.newContext({ viewport: { width: 800, height: 600 } });
   m.page = await m.context.newPage();
@@ -326,6 +330,11 @@ const SCENARIOS = {
   'native-walk': { desc: 'browser host, native joiner at the start that walks from its first tic, WebTransport', transport: 'wt', machines: [B({ runlag: 4 }), N({ walk: [0, 100000] })] },
   'hot-join-browser-walk': { desc: 'browser host and joiner, a second browser that walks joins in progress, WebTransport', transport: 'wt', machines: [B({ runlag: 4 }), B(), B({ late: true, walk: [0, 100000] })] },
   'hot-join-native-walk': { desc: 'browser host, a native that walks joins in progress, WebTransport', transport: 'wt', machines: [B({ runlag: 4 }), N({ late: true, walk: [0, 100000] })] },
+  // vnet 0.6: direct connections (WebRTC) between the browsers; a native player stays on the relay
+  'direct': { desc: 'direct connections: browser host, browser and native joiner at the start; the browsers talk directly', transport: 'ws', direct: true, machines: [B(), B(), N()] },
+  'direct-hot-join': { desc: 'direct connections: browser host, a browser joins in progress (its savegame may come directly), ' + IMPAIR, transport: 'wt', direct: true, impair: IMPAIR, machines: [B(), B({ late: true })] },
+  'direct-toggle': { desc: 'direct connections turned off and on again on the joiner in the middle of a game', transport: 'wt', direct: true, toggle: true, machines: [B(), B()] },
+  'direct-one-sided': { desc: 'the joiner does not allow direct connections: everything stays on the relay', transport: 'ws', direct: true, machines: [B(), B({ nodirect: true })] },
   'bots': { desc: 'browser host with two bots, a browser joins in progress, WebTransport', transport: 'wt', bots: true, machines: [B(), B({ late: true })] },
 };
 
@@ -352,7 +361,7 @@ async function playGame(name, sc, run) {
       } else { args.push('-connect', code); }
       // F5: a joiner that is already moving: its ticcmds, from the first one it sends, are not empty (L91)
       if (d.walk) { args.push('-testwalk', String(d.walk[0]), String(d.walk[1])); }
-      const o = { relay, transport: sc.transport, args, impair: spec(i), music: !!d.music };
+      const o = { relay, transport: sc.transport, args, impair: spec(i), music: !!d.music, direct: !!sc.direct && !d.nodirect };
       const m = d.kind === 'browser' ? await startBrowser(mname, o) : startNative(mname, o);
       m.label = labels[i]; m.late = !!d.late;
       machines.push(m);
@@ -387,6 +396,20 @@ async function playGame(name, sc, run) {
         const m = await make(i, code);
         if (m.startError) { check(false, labels[i] + ' started', m.startError); return; }
       }
+    }
+    if (sc.toggle) {
+      const [h, a] = machines;
+      const paths = () => h.text().split('\n').filter((l) => /vnet: path to /.test(l)).map((l) => (/: direct$/.test(l) ? 'D' : 'r')).join('');
+      const box = (on) => a.page.evaluate((v) => { const b = document.getElementById('roomdirectbox'); if (b.checked !== v) { b.click(); } }, on);
+      check(!!(await waitFor(() => /D$/.test(paths()), 60000)), 'toggle: the path is direct at first');
+      const shown = await waitFor(() => a.page.evaluate(() => /directly/.test(document.getElementById('roompath').textContent)), 5000);
+      check(!!shown, 'toggle: the joiner\'s room panel says so');
+      await box(false);
+      check(!!(await waitFor(() => /D+r+$/.test(paths()), 10000)), 'toggle: the joiner turned it off, and the host is back on the relay', paths());
+      await sleep(3000);
+      check(!/D$/.test(paths()), 'toggle: and it stays there', paths());
+      await box(true);
+      check(!!(await waitFor(() => /rD$/.test(paths()), 60000)), 'toggle: turned on again, the path is direct again', paths());
     }
     // play until the last machine has PLAY seconds of game time
     const last = machines[machines.length - 1];
@@ -462,6 +485,23 @@ async function playGame(name, sc, run) {
     console.log('  polls: ' + machines.map((m, i) => `${m.label} longest gap ${stats[i].gap} ms (state ${stats[i].gapFrom} to ${stats[i].gapTo}), ${stats[i].gaps100} gaps over 100 ms, ${stats[i].gaps1000} over 1 s`).join('; '));
     check(machines.every((m, i) => stats[i].closed && stats[i].gap >= 0 && stats[i].gap < GAPMAX), `every machine left the room and polled vnet at least every ${GAPMAX / 1000} s (the relay's keepalive is 5 s)`,
       machines.map((m, i) => `${m.label} ${stats[i].closed ? stats[i].gap + ' ms' : 'no "vnet: closed" line'}`).join(', '));
+    // Direct connections: the counters of vnet itself, on every page
+    const dstats = machines.map((m) => { const d = /vnet: direct paths: sent (\d+) datagrams, received (\d+); (\d+) came into use/.exec(m.text()); return d ? { tx: +d[1], rx: +d[2], up: +d[3] } : { tx: 0, rx: 0, up: 0 }; });
+    if (sc.direct && !sc.machines.some((d) => d.nodirect)) {
+      console.log('  direct: ' + machines.map((m, i) => `${m.label} sent ${dstats[i].tx} of ${stats[i].sent}, received ${dstats[i].rx} of ${stats[i].received}`).join('; '));
+      machines.forEach((m, i) => {
+        if (m.kind === 'native') { check(dstats[i].tx === 0 && dstats[i].rx === 0, `${m.label} (native) stayed on the relay`); return; }
+        if (sc.toggle) {      // some seconds on the relay in the middle, on purpose: both ways were used, and the path came up twice
+          check(dstats[i].up === 2 && dstats[i].tx > 50 && dstats[i].rx > 50 && stats[i].sent - dstats[i].tx > 50, `${m.label}: datagrams went both ways, and the direct path came into use twice`, JSON.stringify([dstats[i], stats[i].sent]));
+          return;
+        }
+        // the host also sends to the native player, through the relay: at least a third of its datagrams are direct
+        const share = i === 0 && machines.some((x) => x.kind === 'native') ? 1 / 3 : 1 / 2;
+        check(dstats[i].tx > stats[i].sent * share && dstats[i].rx > stats[i].received * share, `${m.label}: most of the traffic between the browsers was direct (over ${Math.round(share * 100)} % of all datagrams, both ways)`, JSON.stringify([dstats[i], stats[i].sent, stats[i].received]));
+      });
+    } else {
+      check(dstats.every((d) => d.tx === 0 && d.rx === 0 && d.up === 0), 'no datagram went directly from player to player: everything through the relay', JSON.stringify(dstats));
+    }
     if (sc.impair) {
       let named = 0, lost = 0, dup = 0, reo = 0;
       machines.forEach((m, i) => {

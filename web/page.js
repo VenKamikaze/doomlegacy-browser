@@ -41,6 +41,9 @@
 //   wake_every=N     (brief 04b) a hidden tab is woken by only every Nth wake-up of vnet (a peer that is quiet); Module.dlHidden.stat has the counts
 //   impair=SPEC      vnet's impairment spec, e.g. lat=30,jit=10,loss=3,dup=2,reorder=3,seed=7 (VNET_IMPAIR: a browser has no environment)
 //                    a malformed or over-long value of these four is refused with a message and the game does not start
+//   stun=URL         the STUN server for direct connections ('none' for none), in place of config.js's stun
+//   direct=1|0       allow or refuse direct connections, whatever the player's box says (not remembered; only on a page served
+//                    from this machine: a link must not share a visitor's address)
 //   relayraw=1       the four values go to the game as they are (a test of the game's own checks of them)
 //   window.dlNet     what the page shows about the network game: {kind, text}; kind 0 none, 1 connecting, 2 in a room, 3 ended
 //   window.dlData    what the loader produced (source, from, name, game, size, sha256, cached, notes, hashMs, ...)
@@ -88,7 +91,7 @@
   // deployed page whose config.js names no relay offers no network game, and a link must not give it one (it could send the
   // visitor's game to another relay), also with testMode: true.
   var RELAY_RE = /^wss?:\/\/(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9.-]+)(:[0-9]{1,5})?\/[\x21-\x7e]*$/;
-  var NET = { relay: '', relayWt: '', relayCert: '', impair: '', error: '', note: '', locked: false };
+  var NET = { relay: '', relayWt: '', relayCert: '', impair: '', direct: 'off', stun: '', error: '', note: '', locked: false };
   (function () {
     var cfg = window.DL_CONFIG && window.DL_CONFIG.relay;
     if (cfg) {
@@ -98,6 +101,14 @@
       else if (!RELAY_RE.test(cfg)) { NET.note = 'config.js: relay is not a ws:// or wss:// URL in lower case (ws://HOST:PORT/vnet): no network game is offered.'; }
       else { NET.relay = cfg; }
     }
+    // Direct connections between browsers (vnet 0.6; web/lobby.js has the player's box). Anything but 'on' and 'never' is 'off':
+    // a mistake in config.js must not share anybody's address.
+    var dir = window.DL_CONFIG && window.DL_CONFIG.direct;
+    NET.direct = dir === 'on' || dir === 'never' ? dir : 'off';
+    var STUN_RE = /^(none|stun:(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9.-]+)(:[0-9]{1,5})?)$/;
+    var stun = (window.DL_CONFIG && window.DL_CONFIG.stun) || '';
+    if (typeof stun === 'string' && stun.length <= 190 && (stun === '' || STUN_RE.test(stun))) { NET.stun = stun; }
+    else { NET.stun = 'none'; console.warn('config.js: stun is not "stun:HOST:PORT" or "none": no STUN server is used.'); }
     if (!TEST) { return; }
     // relayraw=1 (a test of the game's own checks): the values go to the game as they are
     var raw = params.get('relayraw') === '1';
@@ -116,6 +127,7 @@
     NET.relayWt = knob('relay_wt', 190, /^https:\/\/[\x21-\x7e]+$/, 'give the WebTransport address as https://HOST:PORT/vnet, the scheme in lower case');
     NET.relayCert = knob('relay_cert', 64, /^[0-9a-fA-F]{64}$/, 'give the certificate hash as 64 hex digits');
     NET.impair = knob('impair', 120, /^[a-z]+=[0-9.]+(,[a-z]+=[0-9.]+)*$/, 'for example lat=30,jit=10,loss=3,dup=2,reorder=3,seed=7');
+    NET.stun = knob('stun', 190, STUN_RE, 'give the STUN server as stun:HOST:PORT, or none') || NET.stun;
   })();
 
   var canvas = document.getElementById('canvas');
@@ -216,6 +228,7 @@
       if (NET.relay) { m.ENV.DL_RELAY = NET.relay; }
       if (NET.relayWt) { m.ENV.DL_RELAY_WT = NET.relayWt; }
       if (NET.relayCert) { m.ENV.DL_RELAY_CERT = NET.relayCert; }
+      if (NET.stun) { m.ENV.DL_STUN = NET.stun; }
       if (NET.impair) { m.ENV.VNET_IMPAIR = NET.impair; }
     }],
     onRuntimeInitialized: function () { prepare().catch(function (e) { finish('Could not start: ' + describe(e), true); }); },
@@ -247,6 +260,10 @@
     netBar.hidden = !(kind > 0 && text);
     if (window.DlLobby) { DlLobby.netStatus(kind, text); }      // the plain line, the room panel (web/lobby.js)
   };
+  // Direct connections (vnet 0.6): the game reads Module.dlDirect when it opens a room and twice a second after that, and
+  // reports how many of the machines it talks to it reaches directly.
+  Module.dlDirect = false;
+  Module.dlNetPaths = function (direct, trying, peers) { if (window.DlLobby) { DlLobby.netPaths(direct, trying, peers); } };
   Module.dlNetRoom = function (text) { if (window.DlLobby) { DlLobby.netRoom(text); } };
   if (TEST) {
     if (params.get('fast') === '1') {
@@ -836,7 +853,7 @@
                    onChange: function (l) { if (window.DlLobby && FS) { DlLobby.pwadsChanged(FS, l.map(function (e) { return WORK_DIR + '/' + e.name; })); } } });
   }
   if (window.DlLobby) {
-    DlLobby.init({ relay: NET.relay, note: NET.note, start: start, started: function () { return running; } });
+    DlLobby.init({ relay: NET.relay, note: NET.note, direct: NET.direct, forceDirect: TEST && LOOPBACK ? params.get('direct') : null, start: start, started: function () { return running; } });
   }
 
   // ---- Load the game ----------------------------------------------------------------------------------

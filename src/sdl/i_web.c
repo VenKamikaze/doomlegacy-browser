@@ -94,6 +94,13 @@ void I_Web_NetStatus( int kind, const char * text )
 //   player's name, in the player order.  A name's control characters are spaces; the page shows it as text.
 EM_JS(void, dl_net_room, (const char * text), { if (Module.dlNetRoom) { Module.dlNetRoom(UTF8ToString(text)); } });
 
+// Direct connections (vnet 0.6): the page owns the setting (Module.dlDirect, changed at any time), because it shows the
+// players each other's IP address and the page is where that is said.  The driver asks now and then (src/i_vnet.c).
+EM_JS(int, dl_net_direct, (void), { return Module.dlDirect ? 1 : 0; });
+EM_JS(void, dl_net_paths, (int direct, int trying, int peers), { if (Module.dlNetPaths) { Module.dlNetPaths(direct, trying, peers); } });
+int  I_Web_NetDirect( void ) { return dl_net_direct(); }
+void I_Web_NetPaths( int direct, int trying, int peers ) { dl_net_paths( direct, trying, peers ); }
+
 extern byte  serverplayer;   // d_clisrv.c
 
 void I_Web_NetRoom( const char * code, int joining, int max_players )

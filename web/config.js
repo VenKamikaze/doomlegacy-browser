@@ -39,6 +39,19 @@
 //               it is served from this machine (localhost, 127.x.x.x, ::1): elsewhere it offers no network game at all.
 //               doco/browser/data-hosting.md says what the relay needs.
 //
+// Direct connections (vnet 0.6): the properties "direct" and "stun" of DL_CONFIG, below.
+//
+//   direct      Whether two browsers in a room may send the game's data straight to each other (WebRTC) and not through the relay.
+//               It is faster. IT SHOWS THE PLAYERS EACH OTHER'S IP ADDRESS, which the relay otherwise hides, so it is the
+//               player's choice: a box on the start screen and in the room panel, remembered by the browser. A connection is direct
+//               only when both players allow it and their networks let it through; everything else stays on the relay.
+//                 'on'     the box is ticked for a player who has not chosen yet
+//                 'off'    the box is there, not ticked (also when this property is missing)
+//                 'never'  no box, and no direct connections
+//   stun        The STUN server that tells a browser its public address, as 'stun:HOST:PORT'. It sees the player's IP address and
+//               nothing of the game. '' (the default) is vnet's, stun.cloudflare.com:3478; 'none' uses no server, and then only
+//               players on one network find each other.
+//
 // Test mode (brief 06): the property "testMode" of DL_CONFIG, below.
 //
 //   testMode    false (the default, and what a public site must keep). With true, a link with ?test=1 turns on the page's test
@@ -75,6 +88,8 @@
   window.DL_CONFIG = {
     data: doom1,
     relay: '',
+    direct: 'on',         // vnet 0.6 test build: ticked by default. 'off' lets each player tick it first
+    stun: '',
     testMode: false
   };
 })();

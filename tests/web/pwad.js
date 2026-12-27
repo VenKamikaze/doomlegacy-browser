@@ -103,7 +103,7 @@ async function newWorld(o) {
   if (o.relay !== false) { w.relay = await startRelay(w.origin, o.relayArgs); }
   const url = w.relay && o.configRelay !== false ? w.relay.ws : '';
   const real = fs.readFileSync(path.join(L.BUILD, 'config.js'), 'utf8');
-  const text = url ? real.replace(/relay: ''/, `relay: '${url}'`) : real;
+  const text = url ? real.replace(/relay: ''/, `relay: '${url}'`).replace("stun: ''", "stun: 'none'") : real;   // no STUN: nothing outside this machine is contacted
   if (url && text === real) { throw new Error("build/wasm/bin/config.js has no relay: '' to replace"); }
   ds.set('/config.js', () => ({ body: Buffer.from(text), type: 'text/javascript' }));
   w.browser = await chromium.launch(o.chromiumArgs ? { args: o.chromiumArgs } : {});

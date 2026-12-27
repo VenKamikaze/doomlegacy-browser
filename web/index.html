@@ -31,6 +31,9 @@
       <div class="onlinerow">
         <label>Your name <input id="playername" type="text" maxlength="20" autocomplete="off" spellcheck="false"></label>
       </div>
+      <div class="onlinerow" id="directrow" hidden>
+        <label><input id="directbox" type="checkbox"> Allow direct connections to other players (faster; shares your IP address with everyone in the room)</label>
+      </div>
     </div>
     <p id="onlinemsg" hidden role="alert"></p>
     <details id="pwadbox" hidden>
@@ -63,6 +66,7 @@
   <p id="roomcount"></p>
   <p id="roomnames"></p>
   <p id="roomgame"></p>
+  <p id="roomdirect" hidden><label><input id="roomdirectbox" type="checkbox"> Direct connections (shares your IP address)</label> <span id="roompath" role="status"></span></p>
   <p id="roompwads" hidden></p>
   <p id="roomhint" hidden>The game has the mouse: press Esc to use the buttons above (it also opens the game's menu; Esc closes it).</p>
 </section>
