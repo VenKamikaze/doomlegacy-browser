@@ -56,6 +56,7 @@ function makePwads(pads) {
 }
 const pw = (name) => path.join(PW, name);
 const size = (name) => fs.statSync(pw(name)).size;
+const md5Of = (file) => (fs.existsSync(file) ? crypto.createHash('md5').update(fs.readFileSync(file)).digest('hex') : 'no file');
 const md5 = (name) => crypto.createHash('md5').update(fs.readFileSync(pw(name))).digest('hex');
 
 // ---- the world of a scenario: a page server, a relay, a browser ---------------------------------------------------
@@ -470,15 +471,15 @@ SCENARIOS['refusals'] = { desc: 'AC1: an IWAD (by its header, and by a known SHA
   await refuse('notawad.wad', /notawad.wad is too short to be a WAD file|notawad.wad is not a WAD file: it does not start with PWAD/, 'a text file named .wad is refused');
   fs.writeFileSync(path.join(PW, 'text-long.wad'), 'this is not a WAD file but it is longer than twelve bytes\n');
   await refuse('text-long.wad', /text-long.wad is not a WAD file: it does not start with PWAD/, 'a longer text file named .wad: "does not start with PWAD"');
-  // files that are no WAD: a .pk3, a .deh, a .lmp, a .txt
-  for (const [ext, re] of [['pk3', /not supported: a .pk3 is a different kind of archive/], ['deh', /not supported as a file of its own: a DEHACKED patch works only when it is a DEHACKED lump inside a PWAD/],
-                           ['lmp', /is a demo or a lump, not a PWAD/], ['txt', /is not a .wad or a .zip file/]]) {
+  // files that are no WAD: a .pk3 that is no zip, a .pk7, a .deh, a .lmp, a .txt (a real .pk3: the scenario "pk3")
+  for (const [ext, re] of [['pk3', /x.pk3 is not a zip file, or is over 2 GB/], ['pk7', /not supported: of archives, only .pk3 and .zip files work here/], ['deh', /not supported as a file of its own: a DEHACKED patch works only when it is a DEHACKED lump inside a PWAD/],
+                           ['lmp', /is a demo or a lump, not a PWAD/], ['txt', /is not a .wad, .pk3 or .zip file/]]) {
     fs.writeFileSync(path.join(PW, 'x.' + ext), 'data\n');
     await refuse('x.' + ext, re, `a .${ext} file is refused with its reason`);
   }
   // zips
   await refuse('cut.zip', /cut.zip is not a zip file \(no end-of-archive record\), or is cut short/, 'a cut-off zip is refused');
-  await refuse('nowad.zip', /nowad.zip has no .wad files in it/, 'a zip with no .wad in it is refused');
+  await refuse('nowad.zip', /nowad.zip has no .wad or .pk3 files in it/, 'a zip with no .wad or .pk3 in it is refused');
   const dm = await addFiles(A, ['damaged.zip']);
   check(JSON.stringify(await listNames(A)) === JSON.stringify(['map-b.wad']) && dm.some((x) => /^bad: res.wad in damaged.zip: .*(valid|checksum)/i.test(x)),
         'a zip with a damaged file in it refuses that file, names it, and adds the good one', JSON.stringify(dm));
@@ -605,6 +606,62 @@ SCENARIOS['hires'] = { desc: 'brief 11: a host with a texture pack, in OpenGL; t
   check((await A.page.evaluate(() => window.dlHires.stats.bytes)) > 0, 'the host\'s game reads the pack');
   check(!(await B.panel()).pwadsShown && (await B.page.evaluate(() => (window.dlRoomFiles || []).length + (window.dlPwadLog || []).length)) === 0, 'the room lists no file, and the joiner gets none');
   await playAndCompare('a texture pack', [A, B]);
+} };
+
+// The .pk3 of tests/tools/make-pk3.py; what comes out of one is compared with a hand-made PWAD in tests/pk3.sh.
+SCENARIOS['pk3'] = { desc: 'brief 12: a .pk3 in the list is made into a PWAD, by the same code as the native game\'s; a room gets that PWAD; bad ones are refused', run: async () => {
+  execFileSync('python3', ['-I', path.join(root, 'tests', 'tools', 'make-pk3.py'), DOOM1, PW]);
+  execFileSync('python3', ['-I', '-c', 'import sys, zipfile\nwith zipfile.ZipFile(sys.argv[1] + "/wrap.zip", "w") as z:\n  z.write(sys.argv[1] + "/mod.pk3", "stuff/inner.pk3")\n  z.writestr("readme.txt", "x")', PW]);
+  const w = await newWorld();
+  // refused, each with its reason
+  const R = await openPage(w, 'R', {});
+  await openList(R); await settle(R);
+  for (const [file, re] of [['iwad.pk3', /^bad: iwad.pk3 has an IWAD in it \(base.lmp\)/], ['zdoom.pk3', /^bad: zdoom.pk3 has nothing in it that Doom Legacy can use/], ['cut.pk3', /^bad: cut.pk3 is not a zip file, or is cut short/]]) {
+    const msgs = await addFiles(R, [file]);
+    check((await listNames(R)).length === 0 && msgs.some((x) => re.test(x)), file + ' is refused with its reason', JSON.stringify(msgs));
+  }
+  // a .pk3 called .zip, and one inside a .zip
+  const mz = await addFiles(R, ['mod.zip', 'wrap.zip']);
+  check(JSON.stringify(await listNames(R)) === JSON.stringify(['mod.zip.wad']) && mz.some((x) => /inner.pk3 \(in wrap.zip\) is already in the list \(as mod.zip.wad\)/.test(x)), 'a .zip that is a .pk3 is taken as one, and a .pk3 in a .zip too', JSON.stringify(mz));
+  await R.kill();
+
+  const A = await openPage(w, 'A', { query: 'host', args: LUMPS });
+  await openList(A); await settle(A);
+  const before = await A.page.evaluate(() => document.querySelectorAll('#hostmap option').length);
+  const said = await addFiles(A, ['mod.pk3']);
+  check(JSON.stringify(await listNames(A)) === JSON.stringify(['mod.pk3.wad']) && said.some((x) => /^ok: Added mod.pk3.wad .*maps E1M1\)/.test(x)) && said.some((x) => /^note: mod.pk3: maps: 1, textures: 5, flats: 2/.test(x)), 'mod.pk3 is in the list, and the page says what is in it', JSON.stringify(said));
+  check(before > 0 && (await A.page.evaluate(() => Array.from(document.querySelectorAll('#hostmap option')).some((o) => /E1M1/.test(o.value + o.textContent)))), 'the host can choose its map');
+  check((await A.page.evaluate(() => window.dlTest.listFiles('/work').filter((n) => /pk3-/.test(n)).length)) === 0, 'nothing of the making of it is left behind');
+  await clickStart(A);
+  const p = await waitPanel(A, 60000);
+  if (!check(!!p, 'the host\'s panel shows a room code', JSON.stringify(await A.panel()))) { return; }
+  const B = await openPage(w, 'B', { query: 'join=' + p.code, args: LUMPS });
+  await clickStart(B);
+  check(!!(await waitPlayers(B, 2, 90000)), 'the browser joiner is in the room', JSON.stringify(await B.net()));
+  const info = await dlInfo(B);
+  check(JSON.stringify(info.files) === JSON.stringify(['mod.pk3.wad']), 'it downloaded mod.pk3.wad', JSON.stringify(info.files));
+  // a native joiner makes its own of the same .pk3, the same to the byte: nothing is downloaded
+  const N = startNative(w, 'N', { args: ['-connect', p.code, '-file', pw('mod.pk3')] });
+  check(!!(await waitPlayers(A, 3, 60000)), 'a native player with -file mod.pk3 joins', N.text().slice(-300));
+  check(!fs.existsSync(path.join(N.dir, 'DOWNLOAD')) && md5Of(path.join(N.dir, '.doomlegacy', 'pk3', 'mod.pk3.wad')) === (info.room[0] || {}).md5, 'its own mod.pk3.wad is that of the page, to the byte, and it downloads nothing', N.text().slice(-300));
+  await playAndCompare('pk3 room', [A, B, N]);
+  const tr = [await A.out(), await B.out()].map((x) => lumpFile(x, 'TROOA1'));
+  check(tr[0] && tr[1] && tr[0].file === 'mod.pk3.wad' && tr[0].hash === tr[1].hash, 'both pages have its TROOA1', JSON.stringify(tr));
+  for (const m of [A, B, N]) { await m.quit(); }
+  await Promise.all([A, B, N].map((m) => m.waitEnd(15000)));
+
+  // a native host
+  const H = startNative(w, 'H', { args: ['-server', '1', '-warp', '1', '1', '-file', pw('mod.pk3')] });
+  const code = await waitFor(async () => logCode(H), 30000);
+  if (!check(!!code, 'a native host with -file mod.pk3 made a room', H.text().slice(-300))) { return; }
+  const C = await openPage(w, 'C', { query: 'join=' + code, args: LUMPS });
+  await clickStart(C);
+  check(!!(await waitPlayers(C, 2, 90000)), 'a browser joiner is in it', JSON.stringify(await C.net()));
+  check(JSON.stringify((await dlInfo(C)).files) === JSON.stringify(['mod.pk3.wad']), 'with the PWAD from the host');
+  await playAndCompare('pk3 native host', [H, C]);
+  await C.quit(); await H.quit();
+  await Promise.all([C.waitEnd(15000), H.waitEnd(15000)]);
+  await w.close();
 } };
 
 SCENARIOS['room'] = { desc: 'AC2: a browser host with PWADs; a browser joiner with an empty store downloads them and stays in step; a second join downloads nothing; a native joiner with -file', run: async () => {

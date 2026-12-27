@@ -1377,7 +1377,7 @@ endif
 # objs that are in main directories
 MOBJS:=\
 screen.o v_video.o \
-r_draw.o r_plane.o r_segs.o r_sky.o r_things.o r_splats.o r_model.o r_modelfile.o r_modelsw.o r_hires.o \
+r_draw.o r_plane.o r_segs.o r_sky.o r_things.o r_splats.o r_model.o r_modelfile.o r_modelsw.o r_hires.o w_pk3.o \
 r_bsp.o r_data.o r_main.o \
 z_zone.o \
 p_sight.o p_mobj.o p_enemy.o p_user.o p_inter.o p_pspr.o \

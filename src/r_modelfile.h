@@ -45,6 +45,8 @@ uint8_t *     MF_Scale_Image( mf_image_t * image, int width, int height );
 
 // Unpacks a deflate stream (RFC 1951), as in a zip.  Whether it was all there, and no more than max.
 int  MF_Inflate( const uint8_t * data, size_t size, uint8_t * out, size_t max );
+// The same when its length is not known: the bytes it came to, 0 when it is damaged or more than max.
+size_t  MF_Inflate_Some( const uint8_t * data, size_t size, uint8_t * out, size_t max );
 
 // By the first bytes: 1 a model, 2 an image, 0 neither. (A TGA has no mark: only a header that makes sense.)
 int  MF_Kind( const uint8_t * data, size_t size );

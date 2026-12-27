@@ -117,6 +117,7 @@ typedef enum {
    LNS_patch,  // PP_START to PP_END
    LNS_dehacked,
    LNS_legacy,
+   LNS_texture, // TX_START to TX_END: a wall texture of one picture (R_Load_Textures), found only when asked for
    LNS_hires   // HI_START to HI_END: found only when asked for, as each has the name of the texture it is for
 } lump_namespace_e;
 
@@ -171,6 +172,7 @@ typedef enum {
     FC_deh,
     FC_bex,
     FC_zip,
+    FC_pk3,  // see w_pk3.h
 } file_classify_e;
 
 typedef struct wadfile_s

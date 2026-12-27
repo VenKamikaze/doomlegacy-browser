@@ -37,6 +37,7 @@ The goal is Doom Legacy playable in a browser (Emscripten/WASM), **with its musi
 | 09 | [GPU renderer](09-gpu-renderer.md): the OpenGL renderer on WebGL 2, chosen in the menu; 3D floors as in native OpenGL | done (27 Dec 2026); play-test on real graphics cards pending |
 | 10 | [3D models](10-models.md): MD2 and MD3 in place of sprites, in the software and the OpenGL renderer; `scripts/models2wad.py` packs a model pack into a PWAD | done (27 Dec 2026); play-test with real model packs pending |
 | 11 | [High-resolution textures](11-hires-textures.md): texture packs such as DHTP in the OpenGL renderer, chosen on the page or with `-hires` | done (27 Dec 2026); play-test on real graphics cards pending |
+| 12 | [.pk3 files](12-pk3.md) as mods: made into a PWAD, on the page and with `-file` | done (27 Dec 2026); play-test with real mods pending |
 
 ## Settled decisions
 

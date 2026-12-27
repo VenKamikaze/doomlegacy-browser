@@ -1008,6 +1008,14 @@ SOURCE=..\W_wad.c
 # End Source File
 # Begin Source File
 
+SOURCE=..\w_pk3.c
+# End Source File
+# Begin Source File
+
+SOURCE=..\w_pk3.h
+# End Source File
+# Begin Source File
+
 SOURCE=..\W_wad.h
 # End Source File
 # Begin Source File

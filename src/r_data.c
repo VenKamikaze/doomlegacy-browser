@@ -1950,6 +1950,20 @@ void R_Flush_Texture_Cache (void)
     R_Release_all_extra_texren();
 }
 
+// Wall textures of one picture each, a Doom patch between TX_START and TX_END (ZDoom's; what w_pk3.c makes of a .pk3 has them).
+// They come on top of those of TEXTURE1 and TEXTURE2, and replace the ones of the same name.
+static int  R_Count_Single_Textures( void )
+{
+    int  w, i, n = 0;
+    for( w=0; w<numwadfiles; w++ )
+        for( i=0; wadfiles[w]->lumpinfo && i<wadfiles[w]->numlumps; i++ )
+            n += wadfiles[w]->lumpinfo[i].lump_namespace == LNS_texture;
+    return n;
+}
+
+static void  R_Load_Single_Textures( void );
+
+
 //
 // R_Load_Textures
 // Initializes the texture list with the textures from the world map.
@@ -2040,6 +2054,7 @@ void R_Load_Textures (void)
         numtextures2 = 0;
         maxoff2 = 0;
     }
+    j = R_Count_Single_Textures();  // room for them at the end
 #ifdef BUGFIX_TEXTURE0
 #define FIRST_TEXTURE  1
     // [WDJ] make room for using 0 as no-texture and keeping first texture
@@ -2058,11 +2073,11 @@ void R_Load_Textures (void)
         Z_Free(textureheight);
     }
 
-    textures         = Z_Malloc(numtextures * sizeof(*textures),         PU_STATIC, 0);
-    texture_render   = Z_Malloc(numtextures * sizeof(texture_render_t),  PU_STATIC, 0);
+    textures         = Z_Malloc((numtextures + j) * sizeof(*textures),         PU_STATIC, 0);
+    texture_render   = Z_Malloc((numtextures + j) * sizeof(texture_render_t),  PU_STATIC, 0);
     // NULL the cache ptrs, format, and flags.
-    memset( texture_render, 0, sizeof(texture_render_t) * numtextures );
-    textureheight    = Z_Malloc(numtextures * sizeof(*textureheight),    PU_STATIC, 0);
+    memset( texture_render, 0, sizeof(texture_render_t) * (numtextures + j) );
+    textureheight    = Z_Malloc((numtextures + j) * sizeof(*textureheight),    PU_STATIC, 0);
 
 #ifdef BUGFIX_TEXTURE0
     for (i=0 ; i<numtextures-1 ; i++, directory++)
@@ -2165,6 +2180,8 @@ void R_Load_Textures (void)
     textures[0] = NULL;	// force segfault on any access to textures[0]
 #endif   
 
+    R_Load_Single_Textures();
+
     //added:01-04-98: this takes 90% of texture loading time..
     // Precalculate whatever possible.
 
@@ -2178,6 +2195,57 @@ void R_Load_Textures (void)
 
     for (i=0 ; i<numtextures ; i++)
         texturetranslation[i] = i;
+}
+
+
+// Called by R_Load_Textures, at its end.
+static void  R_Load_Single_Textures( void )
+{
+    int  w, i, j;
+    for( w=0; w<numwadfiles; w++ )
+    {
+        for( i=0; wadfiles[w]->lumpinfo && i<wadfiles[w]->numlumps; i++ )
+        {
+            const lumpinfo_t * li = & wadfiles[w]->lumpinfo[i];
+            texture_t *  texture;
+            byte  head[8];
+            int   width, height;
+
+            if( li->lump_namespace != LNS_texture || li->size < 13 )  continue;  // (TX_START itself has no size)
+            if( W_ReadLumpHeader( WADLUMP(w,i), head, 8 ) != 8 )  continue;
+            width = head[0] | (head[1] << 8);
+            height = head[2] | (head[3] << 8);
+            if( width < 1 || width > 4096 || height < 1 || height > 4096 || li->size <= 8 + 4 * width )
+            {
+                GenPrintf( EMSG_warn, "Texture %.8s: not a Doom picture, ignored\n", li->name );
+                continue;
+            }
+
+            texture = Z_Malloc( sizeof(texture_t), PU_STATIC, 0 );
+            memset( texture, 0, sizeof(texture_t) );
+            memcpy( texture->name, li->name, sizeof(texture->name) );
+            texture->width = width;
+            texture->height = height;
+            texture->patchcount = 1;
+            texture->patches[0].lumpnum = WADLUMP(w,i);
+
+            for( j=FIRST_TEXTURE; j<numtextures; j++ )
+                if( ! strncasecmp( textures[j]->name, texture->name, 8 ) )  break;
+            if( j < numtextures )
+                Z_Free( textures[j] );
+            else
+                numtextures++;  // R_Count_Single_Textures made room
+            textures[j] = texture;
+            textureheight[j] = height << FRACBITS;
+            texture_render[j].width = width;
+            if( width & (width - 1) )
+                texture->detect |= TD_odd_width;
+            else
+                texture_render[j].width_tile_mask = width - 1;
+            if( texture->detect & TD_odd_width )
+                texture_render[j].width_tile_mask = 0;
+        }
+    }
 }
 
 

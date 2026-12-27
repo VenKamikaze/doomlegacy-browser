@@ -126,6 +126,9 @@
 #include "m_misc.h"
 #include "infoext.h"
   // prefix_detect_t
+#include "w_pk3.h"
+#include "d_main.h"
+  // legacyhome
 
 #ifdef HWRENDER
 #include "hardware/hw_main.h"
@@ -187,7 +190,7 @@ typedef struct {
 } marker_ident_t;
 
 // At the end of each section, return to LNS_global namespace.
-#define NUM_MARKER_IDENT   14
+#define NUM_MARKER_IDENT   16
 // Fill each string with 0, out to 8 characters.
 marker_ident_t  marker_ident[ NUM_MARKER_IDENT ] =
 {
@@ -203,6 +206,8 @@ marker_ident_t  marker_ident[ NUM_MARKER_IDENT ] =
    { "FF_END\0\0",    LNS_global },
    { "PP_START",  LNS_patch },  // PP_START to PP_END
    { "PP_END\0\0",    LNS_global },
+   { "TX_START",  LNS_texture },  // TX_START to TX_END, see R_Load_Textures
+   { "TX_END\0\0",    LNS_global },
    { "HI_START",  LNS_hires },  // HI_START to HI_END, see r_hires.c
    { "HI_END\0\0",    LNS_global },
 };
@@ -236,6 +241,8 @@ byte  W_filename_classify( const char * filename )
             return FC_bex;
         if( strcasecmp( extp, "zip" ) == 0 )
             return FC_zip;
+        if( strcasecmp( extp, "pk3" ) == 0 )
+            return FC_pk3;
     }
     return FC_other;
 }
@@ -268,6 +275,53 @@ static void    W_Load_dehacked_wad_lumps( int wadnum );
 static void    W_Load_umapinfo_wad_lumps( int wadnum );
 #endif
 
+
+
+// A .pk3 is made into a PWAD in the user's own directory, and that is what is loaded, and sent to the players of a net game.
+//  filename : of the .pk3, or of a .zip that is one
+//  wadname  : /*OUT*/  [MAX_WADPATH]
+// Return false when it cannot be used; the user has been told.
+static boolean  W_Convert_pk3( const char * filename, /*OUT*/ char * wadname )
+{
+    char    base[MAX_WADPATH], temp[MAX_WADPATH + 16];
+    char *  report = NULL;
+    char *  line;
+    int     i, n;
+
+    // A name that a net game can use (web_name_ok in d_netfil.c)
+    dl_strncpy( base, filename, MAX_WADPATH );
+    nameonly( base );
+    if( strlen( base ) > 56 )  strcpy( base + 52, ".pk3" );
+    for( i=0; base[i]; i++ )
+        if( ! isalnum( (unsigned char) base[i] ) && ! strchr( i ? "._-+() " : "_-+()", base[i] ) )  base[i] = '_';
+
+    n = snprintf( wadname, MAX_WADPATH, "%spk3", ( legacyhome && legacyhome[0] ) ? legacyhome : "./" );
+    if( n < MAX_WADPATH )  I_mkdir( wadname, 0700 );
+    if( n + strlen( base ) + 6 >= MAX_WADPATH )
+    {
+        GenPrintf( EMSG_warn, "File %s: the path of the user's directory is too long\n", filename );
+        return false;
+    }
+    snprintf( wadname + n, MAX_WADPATH - n, "/%s.wad", base );
+    snprintf( temp, sizeof(temp), "%s.%d", wadname, (int) getpid() );
+
+    n = PK3_To_Wad( filename, numwadfiles ? wadfiles[0]->filename : NULL, temp, & report );
+    for( line = report ? strtok( report, "\n" ) : NULL; line; line = strtok( NULL, "\n" ) )
+        GenPrintf( n ? EMSG_info : EMSG_warn, "%s: %s\n", base, line );
+    free( report );
+    if( ! n )  return false;
+#ifdef WIN32
+    remove( wadname );  // rename does not replace there
+#endif
+    // Another game of this user may have the old one open: it keeps that.
+    if( rename( temp, wadname ) != 0 )
+    {
+        remove( temp );
+        GenPrintf( EMSG_warn, "File %s: cannot write %s\n", filename, wadname );
+        return false;
+    }
+    return true;
+}
 
 
 //  Allocate a wadfile, setup the lumpinfo (directory) and
@@ -364,6 +418,16 @@ int W_Load_WadFile ( const char * filename )
         // Get the filesize
         fstat(handle,&bufstat);
         file_size = bufstat.st_size;
+    }
+
+    if( fc == FC_pk3 || ( fc == FC_zip && handle >= 0 && PK3_Is_Pk3( filenamebuf ) ) )
+    {
+        char  wadname[MAX_WADPATH];
+        if( handle >= 0 )
+            close( handle );
+        if( handle < 0 || ! W_Convert_pk3( filenamebuf, /*OUT*/ wadname ) )
+            goto return_fail;  // (one inside a zip is not read)
+        return W_Load_WadFile( wadname );
     }
 
     if( fc == FC_zip )
@@ -774,6 +838,8 @@ lumpnum_t  W_Check_Namespace (const char* name, lump_namespace_e within_namespac
             {
                 if( lump_p->lump_namespace == LNS_hires && within_namespace != LNS_hires )
                     continue;
+                if( lump_p->lump_namespace == LNS_texture && within_namespace == LNS_any )
+                    continue;   // (as a patch it is the last resort, for a PNAMES that counts on it)
                 // Name matches.
                 // Check if lump is from the wanted namespace.
                 if( within_namespace == LNS_any
@@ -833,7 +899,7 @@ lumpnum_t  W_CheckNumForNamePwad (const char* name, int wadid, int startlump)
         {
             // Fast numerical name compare.
             if ( *(uint64_t *)lump_p->name == name8.namecode
-                 && lump_p->lump_namespace != LNS_hires )
+                 && lump_p->lump_namespace != LNS_hires && lump_p->lump_namespace != LNS_texture )
             {
                 return WADLUMP(wadid,i);
             }

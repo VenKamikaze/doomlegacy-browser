@@ -567,7 +567,7 @@ static void  inflate_codes( inflate_t * z, const huff_t * lit, const huff_t * di
     }
 }
 
-int  MF_Inflate( const uint8_t * p, size_t size, uint8_t * out, size_t max )
+size_t  MF_Inflate_Some( const uint8_t * p, size_t size, uint8_t * out, size_t max )
 {
     static const uint8_t  order[19] = { 16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15 };
     inflate_t  z;
@@ -634,7 +634,12 @@ int  MF_Inflate( const uint8_t * p, size_t size, uint8_t * out, size_t max )
             return 0;
         }
     }
-    return ! z.bad && z.n == max;
+    return z.bad ? 0 : z.n;
+}
+
+int  MF_Inflate( const uint8_t * p, size_t size, uint8_t * out, size_t max )
+{
+    return max && MF_Inflate_Some( p, size, out, max ) == max;
 }
 
 static const uint8_t  png_mark[8] = { 0x89, 'P', 'N', 'G', 13, 10, 26, 10 };

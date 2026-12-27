@@ -134,6 +134,51 @@ static byte *  read_lump( lumpnum_t ln, /*OUT*/ size_t * size )
     return data;
 }
 
+// What was a .pk3 (w_pk3.c) has its models and skins as lumps MDL00000 and on, and in MDLPATHS a line "MDL00000 models/imp/tris.md2"
+// for each: whole paths, so many files called "skin.png" are no problem.
+static byte *  find_pk3_file( const char * path, const char * name, int kind, /*OUT*/ size_t * size )
+{
+    char    want[2][300], full[300];
+    byte *  data = NULL;
+    int     w, i, k;
+
+    k = strlen( path );
+    snprintf( want[0], sizeof(want[0]), "%s%s%s", path, ( k && path[k-1] != '/' && path[k-1] != '\\' ) ? "/" : "", name );
+    snprintf( want[1], sizeof(want[1]), "%s", name );
+    for( k=0; k<2; k++ )
+        for( i=0; want[k][i]; i++ )  want[k][i] = ( want[k][i] == '\\' ) ? '/' : tolower( (byte) want[k][i] );
+
+    for( w=numwadfiles-1; w>=0 && ! data; w-- )
+    {
+        lumpnum_t  ln = W_CheckNumForNamePwad( "MDLPATHS", w, 0 );
+        size_t     n;
+        byte *     list = VALID_LUMP( ln ) ? read_lump( ln, & n ) : NULL;
+        int        try;
+        // the path as given, the same under models/, then any file of the name
+        for( try=0; list && try<5 && ! data; try++ )
+        {
+            char * p, * nl;
+            for( p = (char *) list; *p && ! data; p = nl )
+            {
+                char  lump[9], * at;
+                nl = strchr( p, '\n' );
+                nl = nl ? nl + 1 : p + strlen( p );
+                if( nl - p < 11 || p[8] != ' ' )  continue;
+                memcpy( lump, p, 8 );
+                lump[8] = 0;
+                snprintf( full, sizeof(full), "%.*s", (int)( nl - p - 10 ), p + 9 );
+                at = ( try & 1 ) ? ( strncmp( full, "models/", 7 ) ? NULL : full + 7 ) : full;
+                if( try == 4 ? strcmp( base_name( full ), base_name( want[1] ) ) : ( ! at || strcmp( at, want[try/2] ) ) )  continue;
+                ln = W_CheckNumForNamePwad( lump, w, 0 );
+                data = VALID_LUMP( ln ) ? read_lump( ln, size ) : NULL;
+                if( data && MF_Kind( data, *size ) != kind )  { free( data );  data = NULL; }
+            }
+        }
+        free( list );
+    }
+    return data;
+}
+
 // kind: that of MF_Kind.  Lumps have no type, and a model often has the name of its skin: the content decides.
 static byte *  find_file( const char * path, const char * name, int kind, /*OUT*/ size_t * size )
 {
@@ -141,6 +186,9 @@ static byte *  find_file( const char * path, const char * name, int kind, /*OUT*
     char    lump[9], full[MAX_WADPATH + 256];
     byte *  data;
     int     i, w;
+
+    data = find_pk3_file( path, name, kind, size );
+    if( data )  return data;
 
     for( i=0; i<8 && base[i] && base[i] != '.'; i++ )  lump[i] = toupper( (byte) base[i] );
     lump[i] = 0;

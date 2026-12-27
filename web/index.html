@@ -38,11 +38,11 @@
     <p id="onlinemsg" hidden role="alert"></p>
     <details id="pwadbox" hidden>
       <summary>PWADs: map packs and mods <span id="pwadcount"></span></summary>
-      <p id="pwadhelp">Add <code>.wad</code> files, or a <code>.zip</code> with them in it. They load after the game data, in the order below.
+      <p id="pwadhelp">Add <code>.wad</code> or <code>.pk3</code> files, or a <code>.zip</code> with them in it. They load after the game data, in the order below.
         When you host, the people who join get them from you. When you join, you play with the host's PWADs, not this list.</p>
       <ol id="pwadlist"></ol>
       <div class="onlinerow">
-        <label id="pwadpickwrap" class="button secondary">Add PWADs...<input id="pwadpick" type="file" multiple accept=".wad,.zip,.WAD,.ZIP"></label>
+        <label id="pwadpickwrap" class="button secondary">Add PWADs...<input id="pwadpick" type="file" multiple accept=".wad,.pk3,.zip,.WAD,.PK3,.ZIP"></label>
         <button id="pwadclear" class="secondary" type="button">Clear list</button>
       </div>
       <div id="pwadmsg" role="status" aria-live="polite"></div>

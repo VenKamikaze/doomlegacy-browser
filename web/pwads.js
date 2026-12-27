@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// PWADs in the page (brief 07): adding them (.wad files, or one .zip unpacked here), checking them, keeping them in
+// PWADs in the page (brief 07): adding them (.wad files, a .zip unpacked here, or a .pk3 made into a PWAD by the game's own code,
+// src/w_pk3.c, brief 12: from then on it is a PWAD like any other), checking them, keeping them in
 // IndexedDB, handing them to the game as -file, and the file store the game's own file transfer uses when it joins a
 // room (a file the host lists that this browser already has is not downloaded again; a file downloaded is kept).
 //
-//   DlPwads.init(options)    options: getIwadName() (the IWAD's file name in /work), test hooks { idb: 'off' }
+//   DlPwads.init(options)    options: getIwadName() (the IWAD's file name in /work), getModule() (the game's), test hooks { idb: 'off' }
 //   DlPwads.attach(FS, dir)  the game's file system is up: put the kept files in dir ("/work")
 //   DlPwads.args(joining)    the game's arguments: -file and the list, in order; none when joining (the host's list is used)
 //   DlPwads.inspect(bytes, sha256) -> { ok, error, ... }, DlPwads.md5(bytes), DlPwads.unzip(bytes) (tests use them)
@@ -169,7 +170,7 @@
   }
 
   // ---- A zip -------------------------------------------------------------------------------------------------
-  // The .wad files in it, in the zip's order. Folders are ignored (a .wad in a folder is taken, by its own name); every other file
+  // The .wad and .pk3 files in it, in the zip's order. Folders are ignored (a .wad in a folder is taken, by its own name); every other file
   // is ignored with a note. No libzip in the browser build: the central directory is read here and each file inflated with the
   // browser's own DecompressionStream('deflate-raw'). Not supported: zip64, encryption, any method but stored and deflate.
   function u16(dv, o) { return dv.getUint16(o, true); }
@@ -233,7 +234,7 @@
       var leaf = en.name.split('/').pop();
       if (/\/$/.test(en.name) || !leaf) { return; }                                  // a folder
       if (/^__MACOSX\//.test(en.name) || /^\._/.test(leaf)) { return; }               // a Mac's resource forks
-      if (!/\.wad$/i.test(leaf)) { ignored.push(en.name); return; }
+      if (!/\.(wad|pk3)$/i.test(leaf)) { ignored.push(en.name); return; }
       chain = chain.then(function () {
         if (en.flags & 1) { res.problems.push(en.name + ' in ' + zipName + ' is encrypted: it cannot be unpacked.'); return; }
         if (en.method !== 0 && en.method !== 8) { res.problems.push(en.name + ' in ' + zipName + ' uses a zip method this page cannot unpack (' + en.method + ').'); return; }
@@ -257,11 +258,11 @@
     return chain.then(function () {
       if (ignored.length) {
         res.notes.push(zipName + ': ' + ignored.length + ' other file' + (ignored.length === 1 ? '' : 's') + ' in it ' + (ignored.length === 1 ? 'was' : 'were') +
-          ' not used (' + ignored.slice(0, 4).join(', ') + (ignored.length > 4 ? ', ...' : '') + '): only .wad files are. A DEHACKED patch is used when it is a DEHACKED lump inside a PWAD.');
+          ' not used (' + ignored.slice(0, 4).join(', ') + (ignored.length > 4 ? ', ...' : '') + '): only .wad and .pk3 files are. A DEHACKED patch is used when it is a DEHACKED lump inside a PWAD.');
       }
       var folders = res.wads.filter(function (w) { return w.path.indexOf('/') >= 0; }).length;
-      if (folders) { res.notes.push(zipName + ': ' + folders + ' .wad file' + (folders === 1 ? ' is' : 's are') + ' in folders; they are taken by their own names, folders ignored.'); }
-      if (!res.wads.length && !res.problems.length) { res.problems.push(zipName + ' has no .wad files in it.'); }
+      if (folders) { res.notes.push(zipName + ': ' + folders + (res.wads.some(function (w) { return /\.pk3$/i.test(w.name); }) ? ' file' : ' .wad file') + (folders === 1 ? ' is' : 's are') + ' in folders; they are taken by their own names, folders ignored.'); }
+      if (!res.wads.length && !res.problems.length) { res.problems.push(zipName + ' has no .wad or .pk3 files in it.'); }
       return res;
     });
   }
@@ -428,6 +429,43 @@
     });
   }
 
+  // ---- A .pk3 (brief 12) ---------------------------------------------------------------------------------------
+  // The game's own code makes a PWAD of it (src/w_pk3.c), as the native game does when it loads one: with the game data's palette.
+  // The PWAD is what is kept, loaded and sent to a room.
+
+  // f(Module, path of the bytes in the game's file system), with the file there for as long as f runs. null: the game is not there yet.
+  function withGame(bytes, f) {
+    var M = opts.getModule ? opts.getModule() : null;
+    if (!FS || !M || !M.ccall) { return null; }
+    var at = dir + '/.pk3-in';
+    FS.writeFile(at, bytes);
+    try { return f(M, at); } finally { try { FS.unlink(at); } catch (e) { /* gone */ } }
+  }
+  function isPk3(bytes) { return !!withGame(bytes, function (M, at) { return M.ccall('dl_is_pk3', 'number', ['string'], [at]); }); }
+
+  function addPk3(name, bytes, from) {
+    var label = from ? name + ' (in ' + from + ')' : name;
+    var iwad = opts.getIwadName();
+    if (!FS || !iwad) { say('bad', label + ' is not added: choose the game data first, then add it again (its pictures are fitted to the game\'s colours).'); return Promise.resolve(false); }
+    var out = dir + '/.pk3-out', wad = null, res;
+    try {
+      res = withGame(bytes, function (M, at) {
+        return M.ccall('dl_pk3_to_wad', 'string', ['string', 'string', 'string'], [at, dir + '/' + iwad, out]);
+      });
+      if (res && res.charAt(0) === '+') { wad = new Uint8Array(FS.readFile(out)); }
+    } catch (e) { res = '-could not be read: ' + describe(e); }
+    try { FS.unlink(out); } catch (e) { /* not made */ }
+    var lines = String(res || '-cannot be used').slice(1).split('\n').filter(Boolean);
+    if (!wad) {
+      lines.forEach(function (l, i) { say('bad', i ? l : label + ' ' + l + '.'); });
+      return Promise.resolve(false);
+    }
+    return addWad(name, wad, from).then(function (ok) {
+      if (ok) { lines.forEach(function (l) { say('note', name + ': ' + l + '.'); }); }
+      return ok;
+    });
+  }
+
   function sha256(bytes) {
     return window.DlData ? DlData.sha256(bytes).then(function (r) { return r.hex; }) : Promise.resolve('');
   }
@@ -450,18 +488,25 @@
     picked.forEach(function (f) {
       chain = chain.then(function () {
         var low = f.name.toLowerCase();
-        if (/\.(pk3|pk7|pke|zdoom)$/.test(low)) { say('bad', f.name + ' is not supported: a .pk3 is a different kind of archive (a folder of lumps), not a WAD. Only .wad files and .zip files holding them work here. A texture pack goes under "High-resolution textures" below.'); return; }
+        if (/\.(pk7|pke|7z|rar|ipk3|ipk7)$/.test(low)) { say('bad', f.name + ' is not supported: of archives, only .pk3 and .zip files work here.'); return; }
         if (/\.(deh|bex)$/.test(low)) { say('bad', f.name + ' is not supported as a file of its own: a DEHACKED patch works only when it is a DEHACKED lump inside a PWAD.'); return; }
         if (/\.lmp$/.test(low)) { say('bad', f.name + ' is a demo or a lump, not a PWAD: it is not used.'); return; }
-        if (!/\.(wad|zip)$/.test(low)) { say('bad', f.name + ' is not a .wad or a .zip file.'); return; }
-        if (f.size > LIMIT_BYTES * (/\.zip$/.test(low) ? 2 : 1)) { say('bad', f.name + ' is ' + mb(f.size) + ', more than this page takes (' + mb(LIMIT_BYTES) + ' of PWADs in all).'); return; }
+        if (!/\.(wad|pk3|zip)$/.test(low)) { say('bad', f.name + ' is not a .wad, .pk3 or .zip file.'); return; }
+        if (f.size > LIMIT_BYTES * (/\.(zip|pk3)$/.test(low) ? 2 : 1)) {
+          say('bad', f.name + ' is ' + mb(f.size) + ', more than this page takes (' + mb(LIMIT_BYTES) + ' of PWADs in all).' +
+              (/\.(zip|pk3)$/.test(low) ? ' If it is a texture pack, it goes under "High-resolution textures" below.' : ''));
+          return;
+        }
         return readFile(f).then(function (bytes) {
+          if (/\.pk3$/.test(low) || (/\.zip$/.test(low) && isPk3(bytes))) { return addPk3(f.name, bytes, ''); }
           if (/\.zip$/.test(low)) {
             return unzip(bytes, f.name, Math.max(0, LIMIT_BYTES - totalSize())).then(function (z) {
               z.problems.forEach(function (p) { say('bad', p); });
               z.notes.forEach(function (p) { say('note', p); });
               var inner = Promise.resolve();
-              z.wads.forEach(function (w) { inner = inner.then(function () { return addWad(w.name, w.bytes, f.name); }); });
+              z.wads.forEach(function (w) {
+                inner = inner.then(function () { return (/\.pk3$/i.test(w.name) ? addPk3 : addWad)(w.name, w.bytes, f.name); });
+              });
               return inner;
             }, function (e) { say('bad', f.name + ' ' + describe(e)); });
           }

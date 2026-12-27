@@ -33,7 +33,7 @@ OPTLEV   ?= -O2
 CC       := emcc
 
 SRC_MAIN := screen v_video r_draw r_plane r_segs r_sky r_things r_splats \
-  r_model r_modelfile r_modelsw r_hires r_bsp r_data r_main z_zone p_sight p_mobj p_enemy p_user p_inter p_pspr \
+  r_model r_modelfile r_modelsw r_hires w_pk3 r_bsp r_data r_main z_zone p_sight p_mobj p_enemy p_user p_inter p_pspr \
   p_lights p_ceilng p_doors p_plats p_floor p_spec p_switch p_genlin p_telept \
   p_tick p_fab p_info p_setup p_blockmap p_extnodes p_map p_maputl p_heretic \
   p_hsight p_chex umapinfo sb_bar hu_stuff st_lib st_stuff t_array t_func \
@@ -101,7 +101,7 @@ CFLAGS   := -std=gnu17 -Wall $(OPTLEV) -ffp-contract=off -fno-strict-aliasing $(
 LDFLAGS  := $(OPTLEV) $(SDLFLAGS) -sSTACK_SIZE=2097152 -sINITIAL_MEMORY=134217728 \
   -sALLOW_MEMORY_GROWTH=1 -sEXIT_RUNTIME=1 -sFORCE_FILESYSTEM=1 \
   -sMODULARIZE=1 -sEXPORT_NAME=createDoomLegacy -sINVOKE_RUN=0 \
-  -sEXPORTED_RUNTIME_METHODS=FS,ENV,callMain,IDBFS -lidbfs.js $(VNET_LD) $(HW_LD) $(ASYNCFLAGS) $(EXTRA_LDFLAGS)
+  -sEXPORTED_RUNTIME_METHODS=FS,ENV,callMain,ccall,IDBFS -lidbfs.js $(VNET_LD) $(HW_LD) $(ASYNCFLAGS) $(EXTRA_LDFLAGS)
 
 .DEFAULT_GOAL := all
 

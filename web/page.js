@@ -855,7 +855,7 @@
   if (window.DlPwads) {
     var pwadHooks = {};
     if (TEST) { pwadHooks.idb = params.get('pwadidb') || ''; window.dlPwadLog = []; }
-    DlPwads.init({ getIwadName: function () { return dataName; }, hooks: pwadHooks,
+    DlPwads.init({ getIwadName: function () { return dataName; }, getModule: function () { return Module; }, hooks: pwadHooks,
                    onBusy: function (b) { if (startBtn) { startBtn.disabled = b; } },
                    onChange: function (l) { if (window.DlLobby && FS) { DlLobby.pwadsChanged(FS, l.map(function (e) { return WORK_DIR + '/' + e.name; })); } } });
   }

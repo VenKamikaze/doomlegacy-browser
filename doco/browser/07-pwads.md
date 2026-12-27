@@ -50,7 +50,7 @@ An IWAD is never sent: not by the host's slot 0, and not as a PWAD under another
 
 ## Out of scope
 
-- `.pk3` archives (lump trees in a zip, a Doom Legacy 2 and ZDoom format), separate `.deh` and `.bex` files, and `.lmp` demos. Note what the page says when someone picks one.
+- `.pk3` archives (lump trees in a zip, a Doom Legacy 2 and ZDoom format), separate `.deh` and `.bex` files, and `.lmp` demos. Note what the page says when someone picks one. (`.pk3` files are taken since brief [12](12-pk3.md).)
 - PWADs offered by the site in `config.js` (as `DOOM1.WAD` is, D14). Note how a later brief could add it.
 - Adding a PWAD in the middle of a game (the `addfile` console command).
 - Hostile peers: a host that sends a malformed WAD (`bugs.md` L43's class). Note what the joiner's checks already catch.
