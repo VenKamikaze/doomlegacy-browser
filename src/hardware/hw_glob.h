@@ -58,6 +58,7 @@
 #include "hw_defs.h"
 #include "hw_main.h"
 #include "hw_poly.h"
+#include "../r_model.h"
 
 // the original aspect ratio of Doom graphics isn't square
 #define ORIGINAL_ASPECT     (320.0f/200.0f)
@@ -85,6 +86,8 @@ typedef struct gr_vissprite_s
     mobj_t              *mobj; 
    //Hurdler: 25/04/2000: now support colormap in hardware mode
     byte                *colormap;
+    boolean             model;       // a 3D model in place of the sprite
+    model_pose_t        model_pose;
 } gr_vissprite_t;
 
 

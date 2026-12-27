@@ -2220,7 +2220,7 @@ int I_Rendermode_setup( void )
        HWD.pfnSetSpecialState = dlsym(dlptr,"SetSpecialState");
        HWD.pfnGetRenderer = dlsym(dlptr, "GetRenderer");
        //FIXME: check if all this is ok:
-       HWD.pfnDrawMD2 = dlsym(dlptr, "DrawMD2");
+       HWD.pfnDrawModel = dlsym(dlptr, "DrawModel");
        HWD.pfnSetTransform = dlsym(dlptr, "SetTransform");
        HWD.pfnGetTextureUsed = dlsym(dlptr, "GetTextureUsed");
        HWD.pfnGetRenderVersion = dlsym(dlptr, "GetRenderVersion");

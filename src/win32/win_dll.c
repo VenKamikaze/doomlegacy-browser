@@ -86,7 +86,7 @@ loadfunc_t hwdFuncTable[] = {
     {"_GClipRect@20",      &hwdriver.pfnGClipRect},
     {"_ClearMipMapCache@0",&hwdriver.pfnClearMipMapCache},
     {"_SetSpecialState@8", &hwdriver.pfnSetSpecialState},
-    {"_DrawMD2@16",        &hwdriver.pfnDrawMD2},
+    {"_DrawModel@24",      &hwdriver.pfnDrawModel},
     {"_SetTransform@4",    &hwdriver.pfnSetTransform},
     {"_GetTextureUsed@0",  &hwdriver.pfnGetTextureUsed},
     {"_GetRenderVersion@0",&hwdriver.pfnGetRenderVersion},

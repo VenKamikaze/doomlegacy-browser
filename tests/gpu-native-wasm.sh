@@ -11,7 +11,9 @@
 # have a colour channel off by more than 32 of 255. Two renderings of the same scene give 0.0 to 0.2 %; the rasterizers
 # differ by a pixel at edges. A screenshot now and then catches the neighbouring frame, so the view stands still at the tics
 # compared, and the water is in the middle of a step of its animation (8 tics each: tic % 8 = 5). The cases with "ff" use a map with every kind of Legacy 3D floor (tests/tools/make-3dfloor-map.py): it is walked
-# through, and looked at from several places. About a minute; two cases run at a time.
+# through, and looked at from several places. The cases with "model" have 3D models in place of the sprites
+# (tests/tools/make-model-wad.py), in the GPU renderer and in the software one (-software); the game is paused for the picture, as
+# a model is between two frames in every tic; and the picture must not be the one with sprites. Two minutes; two cases at a time.
 #
 # Needs both builds, scripts/fetch-test-data.sh, xvfb-run and Mesa's llvmpipe (libgl1-mesa-dri on Debian, mesa on Arch).
 set -u
@@ -23,6 +25,8 @@ DATA=$ROOT/testdata
 LIMIT=1.0
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
 python3 tests/tools/make-3dfloor-map.py "$WORK/ff.wad" || exit 2
+python3 tests/tools/make-model-wad.py "$WORK/crowd.wad" crowd || exit 2
+python3 tests/tools/make-model-wad.py "$WORK/gallery.wad" gallery || exit 2
 
 # name | IWAD | tics of the screenshots | arguments
 CASES=$(cat <<'END'
@@ -40,30 +44,45 @@ ff-in-water|freedoom2.wad|197|-file ff.wad -warp 1 -skill 3 -testwalk 40 150
 ff-fluid|freedoom2.wad|253|-file ff.wad -warp 1 -skill 3 -testwalk 40 205
 ff-in-fog|freedoom2.wad|293|-file ff.wad -warp 1 -skill 3 -testwalk 40 242
 ff-light|freedoom2.wad|309|-file ff.wad -warp 1 -skill 3 -testwalk 40 256
+model-crowd|freedoom2.wad|26|-file crowd.wad -warp 1 -skill 3 -testpause 18
+model-fight|freedoom2.wad|74|-file crowd.wad -warp 1 -skill 3 -testfire 10 20 -testpause 67
+model-dead|freedoom2.wad|26|-file gallery.wad -warp 1 -skill 3 -testpause 18
+model-water|freedoom2.wad|170|-file crowd.wad -warp 1 -skill 3 -testcmd 3 god -testcmd 4 noclip -testwalk 40 116 -testpause 160
+model-crowd-sw|freedoom2.wad|26|-software -file crowd.wad -warp 1 -skill 3 -testpause 18
+model-fight-sw|freedoom2.wad|74|-software -file crowd.wad -warp 1 -skill 3 -testfire 10 20 -testpause 67
+model-dead-sw|freedoom2.wad|26|-software -file gallery.wad -warp 1 -skill 3 -testpause 18
+model-water-sw|freedoom2.wad|170|-software -file crowd.wad -warp 1 -skill 3 -testcmd 3 god -testcmd 4 noclip -testwalk 40 116 -testpause 160
+model-split-sw|freedoom2.wad|26|-software -file gallery.wad -warp 1 -skill 3 -testcmd 5 'splitscreen 1' -testpause 18
 END
 )
 
 one()     # name, IWAD, tics, arguments
 {
-    local d=$WORK/$1 iwad=$2 t i=0 last=0 bad=0 cmds=() gets=() put=()
-    local -a args; eval "args=($4)"
+    local d=$WORK/$1 iwad=$2 t f i=0 last=0 bad=0 cmds=() gets=() put=() renderer=-opengl
+    local r; local -a args; eval "args=($4)"
     mkdir -p "$d/n/.doomlegacy"
-    ln -s "$NATIVE/legacy.wad" "$WORK/ff.wad" "$d/n/"
-    [[ "$4" == *ff.wad* ]] && put=(--put "$WORK/ff.wad")
+    ln -s "$NATIVE/legacy.wad" "$WORK"/*.wad "$d/n/"
+    for f in ff crowd gallery; do [[ "$4" == *$f.wad* ]] && put=(--put "$WORK/$f.wad"); done
+    [[ "$4" == *-software* ]] && renderer=
     for t in $3; do
         cmds+=(-testcmd "$t" screenshot); gets+=(--get "$(printf 'DOOM%04d.tga=%s/w%d.tga' $i "$d" $i)"); i=$((i+1)); last=$t
     done
-    local common=(-opengl -window -width 640 -height 480 "${args[@]}" "${cmds[@]}" -testquit $((last+3)))
+    local common=($renderer -window -width 640 -height 480 "${args[@]}" "${cmds[@]}" -testquit $((last+3)))
     ( cd "$d/n" && LIBGL_ALWAYS_SOFTWARE=1 timeout 90 xvfb-run -a -s "-screen 0 1280x1024x24" "$NATIVE/doomlegacy" -home "$d/n" \
         -iwad "$DATA/$iwad" -nosound -nomusic -noendtext "${common[@]}" ) > "$d/n.log" 2>&1 < /dev/null &
     timeout 100 node tests/tools/run-wasm.js --timeout 90 --wasm "$WASM" --iwad "$DATA/$iwad" "${put[@]}" "${gets[@]}" -- "${common[@]}" > "$d/w.log" 2>&1
     wait
-    grep -q '^WebGL:' "$d/w.log" || { echo "FAIL: $1: the wasm game did not use WebGL"; bad=1; }
+    [ -z "$renderer" ] || grep -q '^WebGL:' "$d/w.log" || { echo "FAIL: $1: the wasm game did not use WebGL"; bad=1; }
     for ((t=0; t<i; t++)); do
-        local r
         if r=$(python3 tests/tools/picture-diff.py "$d/n/$(printf 'DOOM%04d.tga' $t)" "$d/w$t.tga" $LIMIT 30 2>&1); then echo "ok:   $1, picture $t: $r"
         else echo "FAIL: $1, picture $t: $r"; bad=1; fi
     done
+    if [[ "$1" == model-* ]]; then      # the same with sprites: another picture, or no model was drawn
+        ( cd "$d/n" && rm -f DOOM*.tga && LIBGL_ALWAYS_SOFTWARE=1 timeout 90 xvfb-run -a -s "-screen 0 1280x1024x24" "$NATIVE/doomlegacy" \
+            -home "$d/n" -iwad "$DATA/$iwad" -nosound -nomusic -noendtext "${common[@]}" -testcmd 3 "models Off" ) > "$d/s.log" 2>&1 < /dev/null
+        if r=$(python3 tests/tools/picture-diff.py "$d/n/DOOM0000.tga" "$d/w0.tga" 0.3 30 2>&1); then echo "FAIL: $1: the picture is that of sprites ($r)"; bad=1
+        else echo "ok:   $1, not the picture of sprites: $r"; fi
+    fi
     [ -n "${KEEP:-}" ] && { mkdir -p "$KEEP/$1"; cp "$d"/w*.tga "$d"/n/*.tga "$d"/*.log "$KEEP/$1/" 2>/dev/null; }
     return $bad
 }

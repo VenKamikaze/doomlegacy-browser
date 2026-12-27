@@ -12,6 +12,8 @@
 #                                           # audio device) and without -nosound: music must not touch the simulation (brief M1)
 #   tests/demo-hash.sh --opengl             # the wasm build plays with the GPU renderer (09-gpu-renderer.md), the native one
 #                                           # still in software: the renderer must not touch the simulation
+#   tests/demo-hash.sh --models             # the wasm build plays with 3D models in place of sprites (10-models.md), the
+#                                           # native one without; also with --opengl
 #   tests/demo-hash.sh --native-bin FILE --wasm-dir DIR
 #
 # Needs scripts/build-native.sh, scripts/build-wasm.sh, scripts/fetch-test-data.sh.
@@ -32,12 +34,15 @@ jobs=3
 fast=0
 audio_args="-nosound -nomusic"
 wasm_args=""
+wasm_puts=()
+models=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --only) only="${2:?}"; shift 2 ;;
         --jobs) jobs="${2:?}"; shift 2 ;;
         --fast-math) fast=1; shift ;;
-        --opengl) wasm_args="-opengl"; shift ;;
+        --opengl) wasm_args="$wasm_args -opengl"; shift ;;
+        --models) models=1; shift ;;
         --music) audio_args=""; shift ;;
         --native-bin) native="${2:?}"; shift 2 ;;
         --wasm-dir) wasmdir="${2:?}"; shift 2 ;;
@@ -57,6 +62,11 @@ done
 work="$(mktemp -d "${TMPDIR:-/tmp}/demo-hash.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 diffpy="$root/tests/tools/testdump-diff.py"
+if [ "$models" = 1 ]; then
+    python3 "$root/tests/tools/make-model-wad.py" "$work/models.wad" models || exit 2
+    wasm_args="$wasm_args -file models.wad"
+    wasm_puts=(--put "$work/models.wad")
+fi
 
 iwad_of() {
     case "$1" in
@@ -82,7 +92,7 @@ run_wasm() {
     local dir="$1" iwad="$2" demo="$3" wto; shift 3
     wto=$(( ${NATIVE_SECS:-20} * 5 + 60 ))
     mkdir -p "$dir"
-    node "$root/tests/tools/run-wasm.js" --wasm "$wasmdir" --timeout "$wto" --iwad "$iwad" --demo "$demo" \
+    node "$root/tests/tools/run-wasm.js" --wasm "$wasmdir" --timeout "$wto" --iwad "$iwad" --demo "$demo" "${wasm_puts[@]}" \
         --get o.bin="$dir/o.bin" --get o.bin.state="$dir/o.bin.state" \
         -- $wasm_args -timedemo "$(basename "$demo")" -testdump o.bin "$@" > "$dir/out.txt" 2>&1
     echo $? > "$dir/exit"

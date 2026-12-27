@@ -124,6 +124,8 @@ extern RGBA_t  *pLocalPalette;
 
 // Retrieve the ARGB value from a palette color index
 #define V_GetColor(color)  (pLocalPalette[color&0xFF])
+// A red, green or blue with the gamma that V_GetColor has in it
+byte V_Gamma( byte c );
 
 // Use the built-in font (font1), for Launch (before fonts are loaded)
 extern byte  use_font1;

@@ -26,6 +26,9 @@
 //                         the host's own player slot.
 //   -testcmd TIC TEXT     (F3 fix round 1) at game tic TIC run the console command TEXT
 //                         (for example "map e1m4"); may be given several times
+//   -testpause TIC        (brief 10) from game tic TIC on the level stands still, at exactly that tic (the console
+//                         command "pause" goes through the tic stream and takes effect a tic or more later), for a
+//                         picture that another run can be compared with. Only in a game with one machine.
 //   -testwalk FROM TO     the local player (the first one) walks forward, running, with
 //                         this machine's ticcmds built for game tics FROM to TO: a human
 //                         who is moving at the join, with no input device
@@ -719,6 +722,7 @@ static tic_t  testfire_from = 0, testfire_to = 0;
 static tic_t  testwake_tic = 0;
 static struct { tic_t tic; const char * text; } testcmd[MAX_TESTCMD];
 static int  num_testcmd = 0;
+static tic_t  testpause = 0;
 static tic_t  addbots_tic = 0;
 static int  addbots_count = 0;
 
@@ -768,6 +772,8 @@ static void read_options( void )
         testcmd[num_testcmd].text = myargv[i + 2];
         num_testcmd++;
     }
+    i = M_CheckParm( "-testpause" );
+    if( i && i + 1 < myargc )  testpause = (tic_t) atoi( myargv[i + 1] );
     i = M_CheckParm( "-testaddbots" );
     if( i && i + 2 < myargc )
     {
@@ -1092,6 +1098,7 @@ void TestDump_Tic( void )
         load_savegame( name );
     }
 
+    if( testpause && gametic >= testpause )  paused |= 1;
     for( i = 0; i < num_testcmd; i++ )
     {
         if( testcmd[i].tic == gametic )

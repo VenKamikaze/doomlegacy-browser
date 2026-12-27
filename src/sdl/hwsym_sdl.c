@@ -103,9 +103,9 @@ void *hwSym(const char *funcName)
     {
 	return &GetTextureUsed;
     }
-    else if(0 == strcmp("DrawMD2", funcName))
+    else if(0 == strcmp("DrawModel", funcName))
     {
-	return &DrawMD2;
+	return &DrawModel;
     }
     else if(0 == strcmp("SetTransform", funcName))
     {

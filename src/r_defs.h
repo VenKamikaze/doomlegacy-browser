@@ -1115,6 +1115,9 @@ typedef struct vissprite_s
 
     uint8_t             cut;  // spritecut_b
 
+    // Drawn with a 3D model: 1 + its picture (r_modelsw.c).  0 for a sprite.
+    int                 model;
+
     // To clip sprite for drawseg conflict drawing.
     int16_t          *  clip_top;
     int16_t          *  clip_bot;

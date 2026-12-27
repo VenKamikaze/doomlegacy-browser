@@ -65,7 +65,8 @@
 #include "screen.h"
 #include "hw_defs.h"
 #include "hw_data.h"
-#include "hw_md2.h"
+#include "hw_glob.h"
+#include "../r_model.h"
 
 
 
@@ -148,8 +149,9 @@ EXPORT void HWRAPI( ClearMipMapCache ) (void) ;
 EXPORT void HWRAPI( SetSpecialState ) (hwd_specialstate_e IdState, int Value) ;
 
 //Hurdler: added for new development
-EXPORT void HWRAPI( DrawMD2 ) (int *gl_cmd_buffer, md2_frame_t *frame,
-                               FTransform_t *pos, float scale);
+// Triangles of a 3D model.  The vertices have the coordinates of the map (z is up); the colour of pSurf is times the shade of each.
+EXPORT void HWRAPI( DrawModel ) ( FSurfaceInfo_t * pSurf, const model_vertex_t * verts, uint32_t num_verts,
+                                  const uint32_t * indices, uint32_t num_indices, FBITFIELD polyflags );
 EXPORT void HWRAPI( SetTransform ) (FTransform_t *transform);
 EXPORT int  HWRAPI( GetTextureUsed ) (void);
 EXPORT int  HWRAPI( GetRenderVersion ) (void);
@@ -182,7 +184,7 @@ struct hwdriver_s {
     GClipRect           pfnGClipRect;
     ClearMipMapCache    pfnClearMipMapCache;
     SetSpecialState     pfnSetSpecialState;//Hurdler: added for backward compatibility
-    DrawMD2             pfnDrawMD2;
+    DrawModel           pfnDrawModel;
     SetTransform        pfnSetTransform;
     GetTextureUsed      pfnGetTextureUsed;
     GetRenderVersion    pfnGetRenderVersion;

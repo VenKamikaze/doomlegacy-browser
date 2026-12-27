@@ -175,6 +175,7 @@
 #include "console.h"
 
 #include "r_local.h"
+#include "r_model.h"
 #include "hu_stuff.h"
 #include "g_game.h"
 #include "g_input.h"
@@ -2311,6 +2312,7 @@ menuitem_t EffectsOption1Menu[]=
     {IT_STRING | IT_CVAR,0, "Max splats"      , &cv_maxsplats     , 0},
     {IT_STRING | IT_CVAR,0, "BloodTime"       , &cv_bloodtime     , 0},
     {IT_STRING | IT_CVAR,0, "Sprites limit"   , &cv_spritelim     , 0},
+    {IT_STRING | IT_CVAR,0, "3D models"       , &cv_models        , 0},
     {IT_STRING | IT_CVAR,0, "Pickup Flash"    , &cv_pickupflash   , 0},
     {IT_STRING | IT_CVAR,0, "Sky"             , &cv_sky_gen       , 0},
     {IT_STRING | IT_CVAR,0, "Water Effect"    , &cv_water_effect  , 0},
@@ -6753,7 +6755,7 @@ menuitem_t OGL_ColorMenu[]=
 menuitem_t OGL_DevMenu[]=
 {
 //    {IT_STRING | IT_CVAR, "Polygon smooth"  , &cv_grpolygonsmooth    ,  0},
-    {IT_STRING | IT_CVAR, 0, "MD2 models"      , &cv_grmd2              , 10},
+    {IT_STRING | IT_CVAR, 0, "3D models"       , &cv_models             , 10},
 #ifdef TRANSWALL_CHOICE
     {IT_STRING | IT_CVAR, 0, "Translucent walls", &cv_grtranswall       , 20},
 #endif

@@ -108,6 +108,7 @@
 
 #include "hw_glob.h"
 #include "hw_drv.h"
+#include "hw_model.h"
 
 #include "doomstat.h"
   //gamemode
@@ -1027,6 +1028,7 @@ void HWR_SetPalette( RGBA_t *palette )
         gamma_correction.s.blue  = cv_grgammablue.value;
         HWD.pfnSetPalette( palette, &gamma_correction );
     }
+    HWR_Model_PaletteChanged();
 
     // hardware driver will flush their own cache if cache is non paletized
     // now flush data texture cache so 32 bit texture are recomputed
@@ -1273,7 +1275,7 @@ void HWR_GetPatch( MipPatch_t* gpatch )
 // HWR_GetMappedPatch : Same as HWR_GetPatch for sprite color
 // -------------------+
 // colormap variations only, drawflags are fixed for whole sprite
-// Called from HWR_DrawSmallPatch, HWR_DrawMappedPatch, HWR_DrawSprite, HWR_DrawMD2
+// Called from HWR_DrawSmallPatch, HWR_DrawMappedPatch, HWR_DrawSprite
 void HWR_GetMappedPatch(MipPatch_t* gpatch, byte *colormap)
 {
     Mipmap_t   *grmip, *newmip;

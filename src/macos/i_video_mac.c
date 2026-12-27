@@ -428,7 +428,7 @@ int I_Rendermode_setup( void )
     HWD.pfnClearMipMapCache = hwSym("ClearMipMapCache");
     HWD.pfnSetSpecialState  = hwSym("SetSpecialState");
     HWD.pfnSetTransform     = hwSym("SetTransform");
-    HWD.pfnDrawMD2          = hwSym("DrawMD2");
+    HWD.pfnDrawModel        = hwSym("DrawModel");
     HWD.pfnSetPalette       = OglMacSetPalette;
     HWD.pfnGetTextureUsed   = GetTextureMemoryUsed;
     return 1;

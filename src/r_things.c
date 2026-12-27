@@ -129,6 +129,7 @@
 #include "console.h"
 #include "g_game.h"
 #include "r_local.h"
+#include "r_model.h"
 #include "sounds.h"             //skin sounds
 #include "st_stuff.h"
 #include "w_wad.h"
@@ -1110,6 +1111,10 @@ void R_Clear_Sprites (void)
     vissprite_far = & vsprsortedhead;
     vspr_halfcnt = 0; // force vissprite_far init
     vspr_count = 0;  // stat for allocation
+
+    // 3D models
+    R_Model_Setup();
+    R_ModelSW_Clear();
 }
 
 
@@ -1434,6 +1439,13 @@ static void R_DrawVisSprite ( vissprite_t *  vis,
     if(!dc_colormap)
       dc_colormap = & reg_colormaps[0];
 
+    if( vis->model )
+    {
+        R_ModelSW_Draw( vis->model - 1, dlx1, dlx2 );
+        colfunc = basecolfunc;
+        return;
+    }
+
     dc_texheight = 0;  // no wrap repeat
 
     dm_windowtop = dm_windowbottom = dm_bottom_patch = FIXED_MAX; // disable
@@ -1663,6 +1675,11 @@ static void R_ProjectSprite (mobj_t* thing)
     int                 thingmodelsec;
     boolean	        thing_has_model;  // has a model, such as water
 
+    // A 3D model in place of the sprite.
+    int                 model_pic;
+    fixed_t             model_top = 0, model_bot = 0;
+    boolean             model3d;
+
 
     // transform the origin point
     tr_x = thing->x - viewx;
@@ -1764,6 +1781,8 @@ static void R_ProjectSprite (mobj_t* thing)
     }
 #endif
 
+    model3d = R_ModelSW_Project( thing, tz, /*OUT*/ &x1, &x2, &model_top, &model_bot, &model_pic );
+
     // calculate edges of the shape
     if( flip )
     {
@@ -1780,12 +1799,14 @@ static void R_ProjectSprite (mobj_t* thing)
         // apply offset from sprite lump normally
         tx -= sprlump->leftoffset;
     }
-    x1 = (centerxfrac + FixedMul (tx,xscale) ) >>FRACBITS;
+    if( ! model3d )
+        x1 = (centerxfrac + FixedMul (tx,xscale) ) >>FRACBITS;
 
     // off the right side?
     if (x1 > rdraw_viewwidth)
         return;
 
+    if( ! model3d )
 #ifdef MONSTER_VARY
     x2 = ((centerxfrac + FixedMul (tx + draw_width, xscale) ) >>FRACBITS) - 1;
 #else
@@ -1819,6 +1840,8 @@ static void R_ProjectSprite (mobj_t* thing)
 #else
     gz_top = thing->z + sprlump->topoffset;  // world coord of sprite top (head or cut)
 #endif
+    if( model3d )
+        gz_top = model_top;
 
     thingsector = thing->subsector->sector;	 // [WDJ] 11/14/2009
     if(thingsector->numlights)
@@ -1908,6 +1931,12 @@ static void R_ProjectSprite (mobj_t* thing)
     vis->gz_bot = gz_top - sprlump->height;  // world coord of sprite bot (feet or cut)
     vis->texturemid = vis->gz_top - viewz;
 #endif
+    vis->model = 0;
+    if( model3d )
+    {
+        vis->model = model_pic + 1;
+        vis->gz_bot = model_bot;
+    }
     // foot clipping
     if(thing->flags2&MF2_FEETARECLIPPED
        && thing->z <= thingsector->floorheight)
@@ -2208,6 +2237,7 @@ void R_DrawPSprite (pspdef_t* psp)
         vis->tex_x0 = 0;
     }
 
+    vis->model = 0;
     //Fab: see above for more about spritelump_id,lumppat
     vis->patch_lumpnum = sprfrot->pat_lumpnum;
     vis->translucentmap = NULL;

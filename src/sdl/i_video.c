@@ -1150,7 +1150,7 @@ int I_Rendermode_setup( void )
        HWD.pfnSetPalette       = hwSym("SetPalette");
        HWD.pfnGetTextureUsed   = hwSym("GetTextureUsed");
 
-       HWD.pfnDrawMD2          = hwSym("DrawMD2");
+       HWD.pfnDrawModel        = hwSym("DrawModel");
        HWD.pfnSetTransform     = hwSym("SetTransform");
        HWD.pfnGetRenderVersion = hwSym("GetRenderVersion");
 

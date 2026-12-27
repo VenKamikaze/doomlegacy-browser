@@ -791,6 +791,11 @@ RGBA_t *pLocalPalette = NULL;
 int    num_palette = 0;
 #endif
 
+byte V_Gamma( byte c )
+{
+    return gammatable[c];
+}
+
 // Update working palette when palette loaded, or gamma changes.
 // Keep a copy of the palette so that we can get the RGB
 // value for a color index at any time.

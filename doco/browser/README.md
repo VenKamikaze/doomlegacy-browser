@@ -35,6 +35,7 @@ The goal is Doom Legacy playable in a browser (Emscripten/WASM), **with its musi
 | M3 | [Doom 1.1's OPL driver](M3-opl-1-1.md): `opl_driver 1.1`, matched to a recording of Doom 1.1's title music on a Sound Blaster | done (1 Dec 2026; the user: "sounds pretty close") |
 | 08 | [Direct connections](08-direct-connections.md): vnet 0.6.0, two browsers of a room exchange datagrams over WebRTC when both players allow it | done, for testing (27 Dec 2026); play-test pending; vnet 0.6.0 not tagged yet |
 | 09 | [GPU renderer](09-gpu-renderer.md): the OpenGL renderer on WebGL 2, chosen in the menu; 3D floors as in native OpenGL | done (27 Dec 2026); play-test on real graphics cards pending |
+| 10 | [3D models](10-models.md): MD2 and MD3 in place of sprites, in the software and the OpenGL renderer; `scripts/models2wad.py` packs a model pack into a PWAD | done (27 Dec 2026); play-test with real model packs pending |
 
 ## Settled decisions
 

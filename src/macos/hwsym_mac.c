@@ -90,9 +90,9 @@ void *hwSym(char *funcName)
     {
 	return &SetTransform;
     }
-    else if(0 == strcmp("DrawMD2", funcName))
+    else if(0 == strcmp("DrawModel", funcName))
     {
-	return &DrawMD2;
+	return &DrawModel;
     }
 
     return NULL;

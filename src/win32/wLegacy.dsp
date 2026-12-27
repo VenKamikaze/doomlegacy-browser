@@ -261,11 +261,11 @@ SOURCE=..\hardware\hw_main.h
 # End Source File
 # Begin Source File
 
-SOURCE=..\hardware\hw_md2.c
+SOURCE=..\hardware\hw_model.c
 # End Source File
 # Begin Source File
 
-SOURCE=..\hardware\hw_md2.h
+SOURCE=..\hardware\hw_model.h
 # End Source File
 # Begin Source File
 

@@ -91,7 +91,8 @@ def tree(parts):
     return len(nodes) - 1, merge(lb, rb)
 
 
-def main(out):
+def main(out, more_things=(), more_lumps=()):
+    """more_things: (x, y, angle, type, flags); more_lumps: (name, bytes), after the map."""
     n = len(KINDS)
     room = [sector(0, CEIL, 'FLOOR0_1' if i % 2 else 'FLAT5_4', 'CEIL3_5', 208 - 8 * (i % 3), 0, 100 + i) for i in range(n)]
     lines = [[] for _ in range(n)]          # (linedef, side) of a room
@@ -139,6 +140,8 @@ def main(out):
         things.append((i * W + 160, H // 2 + 112, 0, t, 7))
         things.append((i * W + 96, H // 2 - 128, 0, 2035 if t != 2035 else 2028, 7))
 
+    things.extend(more_things)
+
     ns = len(sectors)
     # the blockmap: every line in every block it touches
     ox, oy = -8, -520
@@ -173,7 +176,7 @@ def main(out):
         ('SECTORS', b''.join(sectors)),
         ('REJECT', bytes((ns * ns + 7) // 8)),
         ('BLOCKMAP', blockmap),
-    ]
+    ] + list(more_lumps)
     data, directory = b'', b''
     for nm, b in lumps:
         directory += struct.pack('<ii8s', 12 + len(data), len(b), name(nm))

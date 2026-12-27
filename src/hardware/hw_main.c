@@ -305,6 +305,7 @@
 
 #include "hw_glob.h"
 #include "hw_light.h"
+#include "hw_model.h"
 
 #include "doomstat.h"
 #include "i_video.h"
@@ -428,7 +429,6 @@ consvar_t cv_grpolyshape = { "gr_polygon_shape", "Trim", CV_SAVE, grpolyshape_co
 
 // console variables in development
 consvar_t cv_grpolygonsmooth = { "gr_polygonsmooth", "Off", CV_CALL, CV_OnOff, CV_grPolygonSmooth_OnChange };
-consvar_t cv_grmd2 = { "gr_md2", "Off", 0, CV_OnOff };
 
 #ifdef TRANSWALL_CHOICE
 // three choices for debugging
@@ -3352,6 +3352,7 @@ gr_vissprite_t * gr_vissprite_p;
 static void HWR_Clear_Sprites(void)
 {
     gr_vissprite_p = gr_vissprites;
+    R_Model_Setup();
 }
 
 // --------------------------------------------------------------------------
@@ -3381,10 +3382,7 @@ static void HWR_DrawSprite(gr_vissprite_t * spr)
     FSurfaceInfo_t Surf;
 
     // cache sprite graphics
-    //12/12/99: Hurdler:
-    //          OK, I don't change anything for MD2 support because I want to be
-    //          sure to do it the right way. So actually, we keep normal sprite
-    //          in memory and we add the md2 model if it exists for that sprite
+    // A thing with a 3D model has its sprite too, for the lights that belong to the sprite.
 
     // convert sprite differently when fxtranslucent is detected
     Surf.polyflags = 0;
@@ -3432,7 +3430,6 @@ static void HWR_DrawSprite(gr_vissprite_t * spr)
     vxtx[0].tow = vxtx[1].tow = gpatch->max_t;
 
     // cache the patch in the graphics card memory
-    //12/12/99: Hurdler: same comment as above (for md2)
     //Hurdler: 25/04/2000: now support colormap in hardware mode
     HWR_GetMappedPatch(gpatch, spr->colormap);
 
@@ -3459,8 +3456,6 @@ static void HWR_DrawSprite(gr_vissprite_t * spr)
         }
     }
 
-    //TODO: do the test earlier
-    if (!cv_grmd2.value || (md2_models[spr->mobj->sprite].scale < 0.0f))
     {
         int blend = 0;
         if (spr->mobj->frame & FF_TRANSMASK)
@@ -3485,6 +3480,14 @@ static void HWR_DrawSprite(gr_vissprite_t * spr)
             blend = PF_Translucent | PF_Occlude;
         }
 
+        if( spr->model )
+        {
+            // In the coordinates of the map; sprites are in those of the view.
+            HWD.pfnSetTransform( &atransform );
+            HWR_DrawModel( spr->mobj, & spr->model_pose, & Surf, blend, spr->colormap );
+            HWD.pfnSetTransform( NULL );
+        }
+        else
         HWD.pfnDrawPolygon(&Surf, vxtx, 4, blend | PF_Modulated | PF_Clip);
     }
 
@@ -3557,23 +3560,6 @@ static void HWR_SortVisSprites(void)
 
 
 // --------------------------------------------------------------------------
-//  Draw all MD2
-// --------------------------------------------------------------------------
-static void HWR_DrawMD2S(void)
-{
-    if (gr_vissprite_p > gr_vissprites)
-    {
-        gr_vissprite_t * spr;
-
-        // draw all MD2 back to front
-        for (spr = gr_vsprsortedhead.next; spr != &gr_vsprsortedhead; spr = spr->next)
-        {
-            HWR_DrawMD2(spr);
-        }
-    }
-}
-
-// --------------------------------------------------------------------------
 // HWR_AddSprites
 // During BSP traversal, this adds sprites by sector.
 // --------------------------------------------------------------------------
@@ -3616,6 +3602,8 @@ static void HWR_AddSprites(sector_t * sec, lightlev_t sprite_lightlevel)
 // BP why not use x_to_viewangle/viewangle_to_x like in bsp ?....
 static void HWR_ProjectSprite(mobj_t * thing)
 {
+    model_pose_t model_pose;
+    boolean model3d;
     gr_vissprite_t * vis;
 
     float tr_x, tr_y;
@@ -3708,6 +3696,16 @@ static void HWR_ProjectSprite(mobj_t * thing)
     // project x
     px1 = gr_windowcenterx + (tx1 * gr_centerx / tz);
 
+    // A 3D model: the columns that a cylinder around the thing can cover
+    model3d = R_Model_Find( thing, & model_pose );
+    if( model3d )
+    {
+        float r = model_pose.radius;
+        float tz1 = ( tz - r > SPRITE_NEAR_CLIP_DIST ) ? tz - r : SPRITE_NEAR_CLIP_DIST;
+        px1 = gr_windowcenterx + ((tx - r) * gr_centerx / ((tx - r < 0) ? tz1 : tz + r));
+        px2 = gr_windowcenterx + ((tx + r) * gr_centerx / ((tx + r > 0) ? tz1 : tz + r));
+    }
+
     // BP: FOV des sprites, c'est ici que sa ce passe
     // left edge off the right side?
 #ifdef NO_MLOOK_EXTENDS_FOV
@@ -3719,6 +3717,7 @@ static void HWR_ProjectSprite(mobj_t * thing)
         return;
 
     tx2 = tx1 + FIXED_TO_FLOAT( sprlump->width );
+    if( ! model3d )
     px2 = gr_windowcenterx + (tx2 * gr_centerx / tz);
 
     // BP: FOV des sprites, ici aussi
@@ -3765,6 +3764,8 @@ static void HWR_ProjectSprite(mobj_t * thing)
     // Has feet-in-ground problem, due to z-buffer.
     fixed_t  gz_top = thing->z + sprlump->topoffset;
 #endif
+    if( model3d )
+        gz_top = thing->z + MODEL_FIXED( model_pose.zmax );
     thingsector = thing->subsector->sector;	 // [WDJ] 11/14/2009
     if(thingsector->numlights)
     {
@@ -3821,6 +3822,9 @@ static void HWR_ProjectSprite(mobj_t * thing)
     vis->patch_lumpnum = sprfrot->pat_lumpnum;
     vis->flip = sprfrot->flip;
     vis->mobj = thing;
+    vis->model = model3d;
+    if( model3d )
+        vis->model_pose = model_pose;
 
     //Hurdler: 25/04/2000: now support colormap in hardware mode
     if (thing->tflags & MFT_TRANSLATION6)
@@ -4510,9 +4514,8 @@ void HWR_RenderPlayerView(byte pind, player_t * player)
     // subsector, see other comments;
     HWR_Reset_Lights();
 
-    // Draw MD2 and sprites
+    // Draw sprites, and the 3D models that are in place of sprites
     HWR_SortVisSprites();
-    HWR_DrawMD2S();
 #ifdef CORONA_CHOICE
     // mirror corona choice, with auto -> sprite draw
     corona_draw_choice = (cv_corona.EV==0)? 0 : ((cv_grcorona_draw.value == 3)?  1 : cv_grcorona_draw.value);
@@ -4639,7 +4642,6 @@ void HWR_Register_Gr1Commands(void)
     CV_RegisterVar(&cv_grgammared);
     //CV_RegisterVar (&cv_grcontrast);
     //CV_RegisterVar (&cv_grpolygonsmooth); // moved below
-    CV_RegisterVar(&cv_grmd2);
     CV_RegisterVar(&cv_grstaticlighting);
     CV_RegisterVar(&cv_grdynamiclighting);
     CV_RegisterVar(&cv_grcorona_draw);
@@ -4708,8 +4710,6 @@ void HWR_Startup_Render(void)
         if( ! VALID_LUMP(doomwaterflat) )        // if FWATER1 not found (in doom shareware)
             doomwaterflat = W_GetNumForName("WATER0");
 #endif
-
-        HWR_Init_MD2();
     }
 
     HWR_Init_Light();

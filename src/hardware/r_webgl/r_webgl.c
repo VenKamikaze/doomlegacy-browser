@@ -835,9 +835,31 @@ static void  wgl_SetSpecialState( hwd_specialstate_e id, int value )
 }
 
 // The old models' function, replaced by the models of brief 10; never called without md2 files, which a browser has not.
-static void  wgl_DrawMD2( int * cmd, md2_frame_t * frame, FTransform_t * pos, float scale )
+static void  wgl_DrawModel( FSurfaceInfo_t * surf, const model_vertex_t * v, uint32_t nv, const uint32_t * index, uint32_t ni,
+                            FBITFIELD polyflags )
 {
-    (void) cmd;  (void) frame;  (void) pos;  (void) scale;
+    uint32_t  colour, i;
+    cmd_t   * c;
+    vtx_t   * d;
+
+    if( ! started || ! ni )  return;
+    wgl_SetBlend( polyflags );
+    colour = polygon_colour( surf, polyflags );
+    c = draw_cmd( CMD_TRIANGLES, polyflags & DRAW_FLAGS, cur_texture );
+    vtx = grow( vtx, num_vtx + nv, &max_vtx, sizeof(*vtx) );
+    idx = grow( idx, num_idx + ni, &max_idx, sizeof(*idx) );
+    d = & vtx[ num_vtx ];
+    for( i=0; i<nv; i++, d++ )
+    {
+        d->x = v[i].x;  d->y = v[i].z;  d->z = v[i].y;      // y is up
+        d->s = v[i].s;  d->t = v[i].t;
+        d->rgba = pack( (colour & 0xFF) * v[i].shade, ((colour >> 8) & 0xFF) * v[i].shade, ((colour >> 16) & 0xFF) * v[i].shade,
+                        colour >> 24 );
+    }
+    for( i=0; i<ni; i++ )  idx[ num_idx++ ] = num_vtx + index[i];
+    num_vtx += nv;
+    c->count += ni;
+    counting.polygons += ni / 3;
 }
 
 static int  wgl_GetRenderVersion( void )
@@ -859,7 +881,7 @@ void *  WGL_Sym( const char * name )
       { "Init", wgl_Init }, { "Draw2DLine", wgl_Draw2DLine }, { "DrawPolygon", wgl_DrawPolygon }, { "SetBlend", wgl_SetBlend },
       { "ClearBuffer", wgl_ClearBuffer }, { "SetTexture", wgl_SetTexture }, { "ReadRect", wgl_ReadRect },
       { "GClipRect", wgl_GClipRect }, { "ClearMipMapCache", flush_textures }, { "SetSpecialState", wgl_SetSpecialState },
-      { "SetPalette", WGL_SetPalette }, { "GetTextureUsed", wgl_GetTextureUsed }, { "DrawMD2", wgl_DrawMD2 },
+      { "SetPalette", WGL_SetPalette }, { "GetTextureUsed", wgl_GetTextureUsed }, { "DrawModel", wgl_DrawModel },
       { "SetTransform", wgl_SetTransform }, { "GetRenderVersion", wgl_GetRenderVersion }, { "GetRenderer", wgl_GetRenderer },
     };
     unsigned int i;

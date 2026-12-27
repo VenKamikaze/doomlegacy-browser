@@ -1480,10 +1480,10 @@ EXPORT void HWRAPI( SetSpecialState ) (hwdspecialstate_t IdState, int value)
 
 
 // -----------------+
-// HWRAPI DrawMD2   : Draw an MD2 model with glcommands
+// DrawModel        : Triangles of a 3D model, see hw_drv.h.  Not done here.
 // -----------------+
-EXPORT void HWRAPI( DrawMD2 ) (int *gl_cmd_buffer, md2_frame_t *frame,
-                               FTransform_t *pos, float scale)
+EXPORT void HWRAPI( DrawModel ) ( FSurfaceInfo_t * pSurf, const model_vertex_t * verts, uint32_t num_verts,
+                                  const uint32_t * indices, uint32_t num_indices, FBITFIELD polyflags )
 {
 }
 

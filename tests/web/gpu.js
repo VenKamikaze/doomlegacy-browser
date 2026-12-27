@@ -3,7 +3,7 @@
 //
 // The GPU renderer (WebGL 2) as a choice in the menu (doco/browser/09-gpu-renderer.md).
 //
-//   node tests/web/gpu.js [menu] [floors] [fallback] [hidden]     # all, about a minute, at the same time
+//   node tests/web/gpu.js [menu] [floors] [models] [fallback] [hidden]     # all, about a minute, at the same time
 //   WASM_DIR=build/wasm-old/bin node tests/web/gpu.js             # a build without the renderer: FAILS
 //
 //   menu      In a level: Options > Video Options > Drawing Options, OpenGL and back, three times. Each time the renderer
@@ -12,6 +12,8 @@
 //   floors    The map with every kind of Legacy 3D floor (tests/tools/make-3dfloor-map.py): the GPU's picture and the
 //             software renderer's are the same scene, from three places. (tests/gpu-native-wasm.sh compares pixel by pixel
 //             with the native OpenGL renderer.)
+//   models    3D models (10-models.md) from a PWAD (tests/tools/make-model-wad.py) in both renderers. "3D models" in the Effects menu turns them off and
+//             on. The page takes a PWAD that has nothing but models.
 //   fallback  A browser without WebGL 2: no OpenGL in the menu, and -opengl starts in software. A browser that has it, but
 //             refuses the game's canvas: software too, with a picture.
 //   hidden    A hidden tab: no frame is drawn, the game goes on, and the picture is back when the tab is.
@@ -28,7 +30,8 @@ const SAME = 0.53;
 const OPENGL = ['-opengl'];
 const gpu = (page) => page.evaluate(() => { const g = window.Module && window.Module.dlGpu; return g ? Object.assign({}, g) : null; });
 const shot = (page) => page.locator('#canvas').screenshot();
-const FF = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gpu-')), 'ff.wad');
+const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'gpu-'));
+const FF = path.join(DIR, 'ff.wad'), GALLERY = path.join(DIR, 'gallery.wad'), ONLY = path.join(DIR, 'models.wad');
 
 async function compare(page, a, b) {
   return page.evaluate(async (pngs) => {
@@ -67,6 +70,9 @@ async function play(page) {
 }
 async function keys(page, list) { for (const k of list) { await t.tap(page, k, 110); await page.waitForTimeout(140); } }
 const TO_DRAWMODES = ['Escape', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'Enter', 'ArrowUp', 'ArrowUp', 'Enter', 'Enter'];
+const TO_EFFECTS = ['Escape', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'Enter', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'Enter']
+  .concat(Array(7).fill('ArrowDown'));                                 // to "3D models"
+const TO_EFFECTS_AGAIN = ['Escape', 'Enter', 'Enter'];                 // the menus remember their lines
 const out = async (page) => page.evaluate(() => window.dlOut.concat(window.dlErr).join('\n'));
 
 async function menu(env) {
@@ -128,6 +134,26 @@ async function floors(env) {
   }
 }
 
+async function models(env) {
+  const args = ['-warp', '1', '-skill', '3', '-testpause', '18'];
+  const both = await Promise.all([[], OPENGL].map((r) => t.open(env, query(r.concat(['-file', 'gallery.wad'], args), '/freedoom2.wad', '&persist=0&files=/gallery.wad'))));
+  await Promise.all(both.map(async (o, i) => {
+    const p = o.page, what = i ? 'OpenGL' : 'software';
+    await play(p);
+    const on = await shot(p);
+    t.check(!!(await gpu(p)) === !!i && t.notBlank(await t.analysePng(p, on)), `models: ${what}: a picture`);
+    await keys(p, TO_EFFECTS); await keys(p, ['ArrowLeft', 'Escape', 'Escape', 'Escape']); await p.waitForTimeout(500);
+    const off = await shot(p), d1 = await sceneDiff(p, on, off);
+    await keys(p, TO_EFFECTS_AGAIN); await keys(p, ['ArrowRight', 'Escape', 'Escape', 'Escape']); await p.waitForTimeout(500);
+    const d2 = await sceneDiff(p, on, await shot(p));
+    t.check(d1 > 3 && d2 < 0.5, `models: ${what}: "3D models" off in the menu shows the sprites, on again the models (difference ${d1.toFixed(1)}, then ${d2.toFixed(1)})`);
+    t.check(o.errors.length === 0, 'models: ... no page error', o.errors.join(' | '));
+  }));
+  const p = both[0].page, bytes = fs.readFileSync(ONLY).toString('base64');
+  const r = await p.evaluate((b) => window.DlPwads.inspect(Uint8Array.from(atob(b), (c) => c.charCodeAt(0))), bytes);
+  t.check(r.ok && r.maps.length === 0, 'models: the page takes a PWAD with nothing but models', JSON.stringify(r));
+}
+
 async function fallback(env) {
   const NONE = "const g = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (k, a) { return /webgl/.test(k) ? null : g.call(this, k, a); };";
   // the first WebGL 2 context asked of the game's canvas is refused
@@ -167,10 +193,12 @@ async function hidden(env) {
 }
 
 async function main() {
-  const all = { menu, floors, fallback, hidden };
+  const all = { menu, floors, models, fallback, hidden };
   const names = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(all);
   execFileSync('python3', [path.join(t.root, 'tests/tools/make-3dfloor-map.py'), FF]);
-  const env = await t.start({ '/ff.wad': FF });
+  execFileSync('python3', [path.join(t.root, 'tests/tools/make-model-wad.py'), GALLERY, 'gallery']);
+  execFileSync('python3', [path.join(t.root, 'tests/tools/make-model-wad.py'), ONLY, 'models']);
+  const env = await t.start({ '/ff.wad': FF, '/gallery.wad': GALLERY });
   try {
     // two at a time: a software GPU needs the processor
     const queue = names.slice();
@@ -178,7 +206,7 @@ async function main() {
     await Promise.all([worker(), worker()]);
   } finally {
     await t.stop(env);
-    fs.rmSync(path.dirname(FF), { recursive: true });
+    fs.rmSync(DIR, { recursive: true });
   }
   return t.summary('gpu');
 }

@@ -138,7 +138,6 @@ extern consvar_t cv_grstaticlighting;
 extern consvar_t cv_grcorona_draw;
 extern consvar_t cv_grfov;
 extern consvar_t cv_grpolygonsmooth;
-extern consvar_t cv_grmd2;
 extern consvar_t cv_grtranswall;
 extern consvar_t cv_grfog;
 extern consvar_t cv_grfogcolor;

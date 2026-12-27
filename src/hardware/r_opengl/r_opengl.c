@@ -1299,9 +1299,6 @@ EXPORT void HWRAPI( DrawPolygon ) ( FSurfaceInfo_t  *pSurf,
         glColor4fv( (float *)&c );
     }
 #endif
-    if (polyflags & PF_MD2) 
-        return;
-
     glBegin( GL_TRIANGLE_FAN );
     for( i=0; i<iNumPts; i++ )
     {
@@ -1411,63 +1408,56 @@ EXPORT void HWRAPI( SetSpecialState ) (hwd_specialstate_e IdState, int Value)
     }
 }
 
-FTransform_t  md2_transform;
-
 // -----------------+
-// HWRAPI DrawMD2   : Draw an MD2 model with glcommands
+// DrawModel        : Triangles of a 3D model, see hw_drv.h
 // -----------------+
-//EXPORT void HWRAPI( DrawMD2 ) (md2_model_t *model, int frame)
-EXPORT void HWRAPI( DrawMD2 ) (int *gl_cmd_buffer, md2_frame_t *frame,
-                               FTransform_t *pos, float scale)
+EXPORT void HWRAPI( DrawModel ) ( FSurfaceInfo_t * pSurf, const model_vertex_t * verts, uint32_t num_verts,
+                                  const uint32_t * indices, uint32_t num_indices, FBITFIELD polyflags )
 {
-    int     val, count, index;
-    GLfloat s, t;
+    // GL_T2F_C4UB_V3F
+    typedef struct { GLfloat s, t;  GLubyte c[4];  GLfloat x, y, z; }  gl_vertex_t;
+    static gl_vertex_t * gv = NULL;
+    static uint32_t      max_gv = 0;
+    float     r = pSurf->FlatColor.s.red, g = pSurf->FlatColor.s.green, b = pSurf->FlatColor.s.blue;
+    uint32_t  i;
 
-    //TODO: Maybe we can put all this in a display list the first time it's
-    //      called and after, use this display list: faster (how much?) but
-    //      require more memory (how much?)
-
-    DrawPolygon( NULL, NULL, 0, PF_Masked|PF_Modulated|PF_Occlude|PF_Clip);
-
-    glPushMatrix(); // should be the same as glLoadIdentity
-    //Hurdler: now it seems to work
-    glTranslatef(pos->x, pos->z, pos->y);
-    glRotatef(pos->angley, 0.0f, -1.0f, 0.0f);
-    glRotatef(pos->anglex, -1.0f, 0.0f, 0.0f);
-    glScalef(scale, scale, scale);
-
-    val = *gl_cmd_buffer++;
-
-    while (val != 0)
+    if( num_verts > max_gv )
     {
-        if (val < 0)
+        free( gv );
+        max_gv = num_verts + num_verts/2;
+        gv = malloc( max_gv * sizeof(*gv) );
+        if( ! gv )
         {
-            glBegin (GL_TRIANGLE_FAN);
-            count = -val;
+            max_gv = 0;
+            return;
         }
-        else
-        {
-            glBegin (GL_TRIANGLE_STRIP);
-            count = val;
-        }
-
-        while (count--)
-        {
-            s = *(float *) gl_cmd_buffer++;
-            t = *(float *) gl_cmd_buffer++;
-            index = *gl_cmd_buffer++;
-
-            glTexCoord2f (s, t);
-            glVertex3f (frame->vertices[index].vertex[0]/2.0f,
-                        frame->vertices[index].vertex[1]/2.0f,
-                        frame->vertices[index].vertex[2]/2.0f);
-        }
-
-        glEnd ();
-
-        val = *gl_cmd_buffer++;
     }
-    glPopMatrix(); // should be the same as glLoadIdentity
+    SetBlend( polyflags );
+    if( tint_color_id )  // as DrawPolygon
+    {
+        r = (tint_rgb.red * 255 + r) / 2;
+        g = (tint_rgb.green * 255 + g) / 2;
+        b = (tint_rgb.blue * 255 + b) / 2;
+    }
+    for( i=0; i<num_verts; i++ )
+    {
+        const model_vertex_t * v = & verts[i];
+        gl_vertex_t * o = & gv[i];
+        o->s = v->s;
+        o->t = v->t;
+        o->c[0] = r * v->shade;
+        o->c[1] = g * v->shade;
+        o->c[2] = b * v->shade;
+        o->c[3] = pSurf->FlatColor.s.alpha;
+        o->x = v->x;
+        o->y = v->z;    // up
+        o->z = v->y;
+    }
+    glInterleavedArrays( GL_T2F_C4UB_V3F, sizeof(*gv), gv );
+    glDrawElements( GL_TRIANGLES, num_indices, GL_UNSIGNED_INT, indices );
+    glDisableClientState( GL_VERTEX_ARRAY );
+    glDisableClientState( GL_COLOR_ARRAY );
+    glDisableClientState( GL_TEXTURE_COORD_ARRAY );
 }
 
 // -----------------+
@@ -1480,8 +1470,6 @@ EXPORT void HWRAPI( SetTransform ) (FTransform_t *transform)
     glLoadIdentity();
     if (transform)
     {
-        // keep a trace of the transformation for md2
-        memcpy(&md2_transform, transform, sizeof(md2_transform));
         glScalef(transform->scalex, transform->scaley, -transform->scalez);
         glRotatef(transform->anglex       , 1.0, 0.0, 0.0);
         glRotatef(transform->angley+270.0f, 0.0, 1.0, 0.0);
