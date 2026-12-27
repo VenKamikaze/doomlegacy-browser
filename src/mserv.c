@@ -156,6 +156,7 @@
 #include "i_system.h"
 #include "d_clisrv.h"
 #include "d_net.h"
+#include "i_web.h"
 
 // ================================ DEFINITIONS ===============================
 
@@ -241,7 +242,9 @@ static void Command_Listserv_f(void);
 //TODO: when we change the port or ip, unregister to the old master server, register to the new one
 
 #define MS_DEFAULT_PORT "28910"
-consvar_t cv_internetserver= {"sv_public", "No", CV_SAVE, CV_YesNo };
+// With a relay (-relay) it is the relay's public page that shows the game (i_vnet.c), not the master server.
+static void CV_internetserver_OnChange( void )  { I_Web_NetPublic( cv_internetserver.value != 0 ); }
+consvar_t cv_internetserver= {"sv_public", "No", CV_SAVE | CV_CALL | CV_NOINIT, CV_YesNo, CV_internetserver_OnChange };
 consvar_t cv_masterserver  = {"masterserver", "doomlegacy.dyndns.org:28910", CV_SAVE, NULL };
 consvar_t cv_servername    = {"sv_name", "Doom Legacy server", CV_SAVE, NULL };
 

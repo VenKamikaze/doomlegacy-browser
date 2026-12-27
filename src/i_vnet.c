@@ -41,6 +41,8 @@
 #include "doomstat.h"
 #include "i_web.h"
 #include "m_menu.h"
+#include "mserv.h"
+#include "w_wad.h"
 
 #ifndef USE_VNET
 
@@ -142,6 +144,10 @@ static boolean   nodeused[MAX_CON_NETNODE];
 static byte      nodepath[MAX_CON_NETNODE];
 static int       direct_on = 0;          // VNET_DIRECT_*, as given to the context
 static uint64_t  direct_time = 0;        // the last look at the setting and the paths
+
+// The relay's public page of rooms (vnet 0.7): the last look, and what was last told of it.
+static uint64_t  listing_time = 0;
+static int       listing_told = VNET_LISTING_NONE;
 
 static pending_t pending[PENDING_MAX];
 static int       pending_count = 0;
@@ -774,6 +780,85 @@ static void vn_look_at_paths(void)
     I_Web_NetPaths(direct, trying, peers);
 }
 
+// The relay's public page (vnet 0.7): a relay started with -rooms shows the rooms that ask for it, with a link that joins,
+// so anyone can join them.  sv_public ("Internet Server" in the menus, the box on the browser's page) asks for it.  Only the
+// host does.  vnet sends it again only when something in it has changed.
+#define LISTING_LOOK_MS  500
+
+// The line of text: "Doom shareware, E1M1, co-op, skill 3, 2 add-on files".  No name of a player or a file: it is public.
+static void vn_listing_text(char * buf, size_t size)
+{
+    size_t n = 0;
+    const char * p;
+    int  k, files = 0;
+
+    for( p = gamedesc.gname; p && *p && n < 40; p++ )
+        if( *p >= ' ' && *p <= '~' )  buf[n++] = *p;
+    buf[n] = '\0';
+    if( gamestate == GS_LEVEL )
+        n += snprintf(buf+n, size-n, (gamemode == doom2_commercial)? ", MAP%02d" : ", E%dM%d",
+                      (gamemode == doom2_commercial)? gamemap : gameepisode, gamemap);
+    n += snprintf(buf+n, size-n, ", %s, skill %d", deathmatch? "deathmatch" : "co-op", (int) gameskill + 1);
+    for( k=1; k<numwadfiles && wadfiles[k]; k++ )
+    {
+        char  name[MAX_WADPATH];
+        snprintf(name, sizeof(name), "%s", wadfiles[k]->filename);
+        nameonly(name);
+        if( strcasecmp(name, "legacy.wad") != 0 )  files++;
+    }
+    if( files )
+        snprintf(buf+n, size-n, ", %d add-on file%s", files, (files == 1)? "" : "s");
+}
+
+static void vn_look_at_listing(const vnet_status_info * st)
+{
+    char  text[VNET_MAX_ROOM_INFO + 1];
+    vnet_listing  l;
+    const char *  url = getenv("DL_JOIN_URL");   // from the page: where a browser joins, with {code}
+    uint64_t  now = vnet_time(ctx);
+    int  asked = cv_internetserver.value != 0;
+
+    if( joining || ( listing_time && now - listing_time < LISTING_LOOK_MS ) )  return;
+    listing_time = now;
+
+#ifdef __EMSCRIPTEN__
+    if( ! url || ! url[0] )  asked = 0;          // config.js says never
+#endif
+    if( asked && ! cv_allownewplayer.value )  asked = 2;
+    memset(&l, 0, sizeof(l));
+    if( asked == 1 )
+    {
+        vn_listing_text(text, sizeof(text));
+        l.listed = 1;
+        l.game = "Doom Legacy";
+        l.info = text;
+        l.max_players = (cv_maxplayers.value < max_members)? cv_maxplayers.value : max_members;
+        l.host_not_playing = dedicated;
+        l.join_url = url;
+    }
+    if( vnet_set_listing(ctx, &l) == VNET_EINVAL )
+    {
+        l.join_url = NULL;                       // an address of the page that vnet does not take
+        vnet_set_listing(ctx, &l);
+    }
+
+    I_Web_NetListing(asked, st->listing, st->listing_refused);
+    if( st->listing == VNET_LISTING_PENDING || st->listing == listing_told )  return;
+    listing_told = st->listing;
+    switch( listing_told )
+    {
+     case VNET_LISTING_LISTED:
+        vn_say("vnet: this room is public: anyone can join");   // short: the picture is 40 letters wide
+        break;
+     case VNET_LISTING_UNSUPPORTED:
+        vn_say("vnet: public room not confirmed by relay");
+        break;
+     default:
+        vn_say("vnet: this room is not public any more");
+        break;
+    }
+}
+
 // Pump the context and look at its state.  Called by every driver function.
 void I_VNet_Poll(void)
 {
@@ -808,6 +893,7 @@ void I_VNet_Poll(void)
         if( cv_maxplayers.value < most )  most = cv_maxplayers.value;
         I_Web_NetRoom(room_code, joining, most);
         vn_look_at_paths();
+        vn_look_at_listing(&st);
     }
 
     if( state == IVN_READY && joining && ! host_heard
@@ -1063,6 +1149,8 @@ static boolean open_socket(void)
     end_pending = false;
     direct_on = 0;
     direct_time = 0;
+    listing_time = 0;
+    listing_told = VNET_LISTING_NONE;
 
     if( ! relay_numeric[0] )
     {
@@ -1108,7 +1196,7 @@ static boolean open_socket(void)
 #else
     cfg.relay_udp = relay_numeric;
 #endif
-    cfg.room = joining? room_request : NULL;
+    cfg.room = joining? room_request : NULL;   // cfg.listing: vn_look_at_listing, once in the room
     cfg.rx_queue_len = 512;       // a long frame (a level load) must not drop datagrams
     cfg.log = vn_log;
 

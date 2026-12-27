@@ -25,6 +25,8 @@ void I_Web_NetStatus( int kind, const char * text );  // tell the page about the
 void I_Web_NetRoom( const char * code, int joining, int max_players );  // the room panel's data (brief 05)
 int  I_Web_NetDirect( void );    // the player's choice on the page: direct connections (WebRTC) between browsers allowed
 void I_Web_NetPaths( int direct, int trying, int peers );  // how many of the machines this one talks to are reached directly
+void I_Web_NetPublic( int on );  // sv_public changed: the page's box follows
+void I_Web_NetListing( int asked, int listing, int refused );  // the relay's public page: asked 0 no, 1 yes, 2 not while nobody may join; VNET_LISTING_*
 int  I_Web_TestQuitAsked( void );  // test hook: the page asked the game to quit (brief 04)
 void I_Web_Wake( void * user ); // vnet's wake callback (brief 04b): a datagram came; ends a hidden pass's wait. Calls nothing of vnet.
 int  I_Web_Hidden_Net( void );  // the page is hidden and a vnet context exists: D_DoomLoop draws nothing and is driven by the network
@@ -55,6 +57,8 @@ void I_Web_Pwad_Progress( int index, int count, const char * name, unsigned int 
 #define I_Web_NetRoom(code,joining,max) ((void)0)
 #define I_Web_NetDirect() 0
 #define I_Web_NetPaths(direct,trying,peers) ((void)0)
+#define I_Web_NetPublic(on) ((void)0)
+#define I_Web_NetListing(asked,listing,refused) ((void)0)
 #define I_Web_TestQuitAsked() 0
 #define I_Web_Hidden_Net() 0
 #define I_Web_Hidden_Draw() ((void)0)

@@ -101,6 +101,12 @@ EM_JS(void, dl_net_paths, (int direct, int trying, int peers), { if (Module.dlNe
 int  I_Web_NetDirect( void ) { return dl_net_direct(); }
 void I_Web_NetPaths( int direct, int trying, int peers ) { dl_net_paths( direct, trying, peers ); }
 
+// The relay's public page (vnet 0.7): sv_public has the setting, the page shows it in a box and sets it with a command.
+EM_JS(void, dl_net_public, (int on), { if (Module.dlNetPublic) { Module.dlNetPublic(on); } });
+EM_JS(void, dl_net_listing, (int asked, int listing, int refused), { if (Module.dlNetListing) { Module.dlNetListing(asked, listing, refused); } });
+void I_Web_NetPublic( int on ) { dl_net_public( on ); }
+void I_Web_NetListing( int asked, int listing, int refused ) { dl_net_listing( asked, listing, refused ); }
+
 extern byte  serverplayer;   // d_clisrv.c
 
 void I_Web_NetRoom( const char * code, int joining, int max_players )

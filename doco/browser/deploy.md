@@ -115,6 +115,7 @@ window.DL_CONFIG = {
   relay: 'wss://game.example.org/vnet',
   direct: 'off',
   stun: '',
+  publicRooms: 'on',
   data: {
     url: 'doom1.wad',
     name: 'doom1.wad',
@@ -130,6 +131,7 @@ window.DL_CONFIG = {
 - `relay`: the relay's WebSocket URL, as the browser reaches it. Empty means no network games: the page offers none, and the game refuses them with a message.
 - `direct`: whether two browsers in a room may send the game's data **straight to each other** (WebRTC) and not through the relay. It is faster, and **it shows the players each other's IP address**, so the page asks: a box on the start screen and in the room panel. `'on'` ticks the box for a player who has not chosen yet, `'off'` (also when the field is missing) leaves it to them, `'never'` removes it. A connection is direct only if both players allow it and their networks let it through; native players, and everybody else, stay on the relay. The relay needs no change, and its `-direct=off` forbids direct connections for all its rooms.
 - `stun`: the server that tells a browser its public address: `'stun:HOST:PORT'`. `''` is Cloudflare's (`stun.cloudflare.com:3478`); it learns the player's IP address and nothing of the game, and is asked only when both players allow direct connections. If your site has a privacy notice, name it there. `'none'` uses no server: then only players on one network connect directly.
+- `publicRooms`: whether a game hosted from the page is shown on the **relay's public page of games** (`https://game.example.org/rooms`), with a link that joins it. **Anyone who sees that page can join**, so the page asks the host: a box on the start screen and in the room panel. `'on'` ticks the box for a player who has not chosen yet, `'off'` (also when the field is missing: a `config.js` from before vnet 0.7) leaves it to them, `'never'` removes it. The relay must have its page on, see [The public page of games](#the-public-page-of-games).
 - `testMode` **must stay `false`**. With `true`, a link with `?test=1` turns on the page's test hooks on your site, among them `?args=`, which hands the visitor's game any command-line argument (`-warp`, `-server`, `-connect`, `-file`, `-testdump`, other game files from the browser's storage and so on). With `false`, `?test=1` does nothing on a deployed page: the page behaves as without it, and the browser console says once that it was ignored. (`?test=1` still acts on a page served from the machine itself, `localhost` or `127.x.x.x`, so `scripts/serve-wasm.sh` and the tests work; `relay=`, `relay_wt=` and `relay_cert=` never act on a deployed page, with or without `testMode`.)
 - `data`: the IWAD's URL (relative to the page), name, size and SHA-256 (`data-hosting.md`). Changing any of them makes every visitor download the file again.
 
@@ -241,6 +243,9 @@ SSLSessionCache "shmcb:/run/httpd/ssl_scache(512000)"
     ProxyRequests off
     ProxyPass        /vnet http://127.0.0.1:8080/vnet upgrade=websocket
     ProxyPassReverse /vnet http://127.0.0.1:8080/vnet
+    # The relay's public page of games (-rooms), and the same as data
+    ProxyPass        /rooms.json http://127.0.0.1:8080/rooms.json
+    ProxyPass        /rooms http://127.0.0.1:8080/rooms
 </VirtualHost>
 ```
 
@@ -251,6 +256,7 @@ SSLSessionCache "shmcb:/run/httpd/ssl_scache(512000)"
 Notes:
 
 - `Listen 443` is only needed if nothing else in your configuration already listens on 443 (Arch's stock `conf/extra/httpd-ssl.conf` does; don't include both).
+- `/rooms` and `/rooms.json` need a `ProxyPass` line each: Apache matches whole parts of a path, so `/rooms` does not cover `/rooms.json`.
 - `mod_proxy_wstunnel` is not needed: `upgrade=websocket` on `ProxyPass` (Apache 2.4.47 or later) does the job.
 - Every file but the IWAD is `no-cache`, the wasm and `legacy.wad` included. A long `max-age` on `doomlegacy.wasm` would let a browser keep an old wasm next to a new `doomlegacy.js` after a redeploy, and the game then fails to start. (`data-hosting.md`'s example uses a `<FilesMatch "\.wad$">` rule for the data; that would also catch `legacy.wad`, which is why the rule here names `doom1.wad`.)
 - Caddy and nginx work as well: the relay's `README.md` (`ext/vnet/relay/README.md`, "TLS (`wss://`) in front of the relay") has the proxy snippets. Serve the same files with the same types and cache headers.
@@ -341,6 +347,7 @@ ExecStart=/usr/local/bin/vnet-relay \
     -udp :7777 \
     -http 127.0.0.1:8080 -trust-forwarded-for \
     -origins game.example.org \
+    -rooms -rooms-link-sites https://game.example.org \
     -stats 127.0.0.1:8081 \
     -wt :443 -wt-cert /etc/vnet-relay/certs/fullchain.pem -wt-key /etc/vnet-relay/certs/privkey.pem \
     -v
@@ -369,6 +376,7 @@ What the flags do here:
 - `-udp :7777`: desktop players, on every interface.
 - `-http 127.0.0.1:8080 -trust-forwarded-for`: the WebSocket listener, reachable only by Apache. The relay takes each browser's address from the `X-Forwarded-For` header Apache adds, so its per-address limits count players, not Apache. **Never use `-trust-forwarded-for` on a listener the internet can reach directly** (`-http :8080`): anyone could then write the header and claim any address.
 - `-origins game.example.org`: only pages from your site may open sessions. It is matched against the browser's `Origin` exactly, **including a port**: a page served on a non-standard port, say 8443, needs `-origins game.example.org:8443`. List several, comma separated. It is the *page's* host, wherever the relay runs. (Desktop players send no `Origin` and are not affected.)
+- `-rooms -rooms-link-sites https://game.example.org`: the [public page of games](#the-public-page-of-games). Leave both out to have none.
 - `-stats 127.0.0.1:8081`: counters as JSON, local only (`curl -s 127.0.0.1:8081/stats`): rooms, sessions, `websockets`, `webtransports`, and what was dropped: `rate_limited`, `ws_queue_drops`, `wt_datagram_drops` and `wt_rx_queue_drops`. All the drop counters should stay at 0. Optional; never on a public address.
 - `-wt :443 ...`: WebTransport on UDP 443, so the URL the game derives from `wss://game.example.org/vnet`, `https://game.example.org/vnet`, needs no port. Apache does not use UDP 443 (it has no HTTP/3), so the two do not clash.
 - `-v`: log rooms as they are created and closed. The relay's log does not name each member's transport; `/stats` counts them, and each browser's console says which one it got (`vnet: transport relay-wt` or `relay-ws`).
@@ -378,7 +386,21 @@ The unit's last lines keep the relay to itself: its own user, one capability (bi
 
 **Memory.** A WebTransport member is a QUIC connection: plan on 250 to 300 KB each in normal play, and up to about 3.5 MB each in the worst case, when every queue is full (`ext/vnet/relay/README.md`, "Sizing WebTransport"). `-max-wt` (4000 by default) caps the number of them; for a home server with a few rooms nothing needs changing, and a small machine can lower it (`-max-wt 200`: at most about 700 MB even in the worst case; browsers over the cap use the WebSocket).
 
-Build the page from `ext/vnet` **0.6.0 or later** and the relay from **0.5.0 or later** (direct connections need nothing new in the relay) (this repository's `claudeai` branch has it).
+Build both the page and the relay from `ext/vnet` **0.7.0 or later**. (An older relay still works, without the public page: games are played as before, and the room panel says that the relay has not confirmed it.)
+
+### The public page of games
+
+With `-rooms` the relay shows the games whose hosts want it at `https://game.example.org/rooms` (and as data at `/rooms.json`): the game, the players, a line such as "Doom shareware, E1M1, co-op, skill 3", the room code and a **Join** link. It needs all of these:
+
+1. the relay's `-rooms`, and `-rooms-link-sites` with the *page's* address: `https://` or `http://`, the host, and the port if it is not the usual one; nothing after it. Without that address games are shown with their code and no link;
+2. the two `ProxyPass` lines for `/rooms` and `/rooms.json`;
+3. `publicRooms` in `config.js` (`'on'` or `'off'`, above), and the host's box ticked. A desktop host sets "Internet Server" to Yes in Start Server (or `+sv_public 1`); its game is shown with its code and no link.
+
+Everything on the page comes from players, and it is open to everyone. The game sends no player's name and no file's name, but the relay takes what any client sends: `-rooms-info=false` shows no text at all. Check it with a game hosted:
+
+```bash
+curl -s https://game.example.org/rooms.json
+```
 
 ### Without WebTransport
 
@@ -392,6 +414,7 @@ ExecStart=/usr/local/bin/vnet-relay \
     -udp :7777 \
     -http 127.0.0.1:8080 -trust-forwarded-for \
     -origins game.example.org \
+    -rooms -rooms-link-sites https://game.example.org \
     -stats 127.0.0.1:8081 \
     -v
 AmbientCapabilities=
@@ -572,10 +595,13 @@ Plain HTTP works on a LAN, but browsers allow WebTransport only on HTTPS pages, 
     ProxyRequests off
     ProxyPass        /vnet http://127.0.0.1:8080/vnet upgrade=websocket
     ProxyPassReverse /vnet http://127.0.0.1:8080/vnet
+    # The relay's public page of games (-rooms), and the same as data
+    ProxyPass        /rooms.json http://127.0.0.1:8080/rooms.json
+    ProxyPass        /rooms http://127.0.0.1:8080/rooms
 </VirtualHost>
 ```
 
-Set `relay: 'ws://game.example.org/vnet'` in `config.js`. The relay runs [without WebTransport](#without-webtransport) (the drop-in), and needs no certificate copy. The page is at `http://game.example.org/games/doom/`, and the `curl` checks are the same with `http://` (the WebSocket one with `Origin: http://game.example.org`; `check-site.sh` takes it from the URL). Desktop players are not affected: they use UDP 7777 either way.
+Set `relay: 'ws://game.example.org/vnet'` in `config.js`. The relay runs [without WebTransport](#without-webtransport) (the drop-in; there write `-rooms-link-sites http://game.example.org`, the page's address as it is), and needs no certificate copy. The page is at `http://game.example.org/games/doom/`, and the `curl` checks are the same with `http://` (the WebSocket one with `Origin: http://game.example.org`; `check-site.sh` takes it from the URL). Desktop players are not affected: they use UDP 7777 either way.
 
 What a browser allows on a plain `http://` page: the game runs, and so does the download and its check (where `crypto.subtle` is missing, which it is on a plain `http://` page that is not `localhost`, the page hashes in JavaScript: 42 ms for the shareware file instead of 7 ms). WebTransport is only available to secure contexts (`https://` pages and `localhost`), so the page uses the WebSocket, and the relay URL in `config.js` must match the page: `ws://` with `http://` and `wss://` with `https://` (a browser refuses a `ws://` connection from an `https://` page, and `check-site.sh` says so). `navigator.storage`, which the page uses to ask the browser to keep the data, exists only in secure contexts, so on a plain `http://` page the browser may drop the stored IWAD under storage pressure, and the page downloads it again.
 

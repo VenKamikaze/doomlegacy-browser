@@ -67,6 +67,28 @@ async function main() {
       check(p.warnings.some((w) => /config\.js: stun is not/.test(w)) === !ok, `stun: ${JSON.stringify(stun)} is ${ok ? 'taken' : 'refused, with a note in the console'}`, p.warnings.join('; '));
       await p.context().close();
     }
+    // The box for the relay's public page (vnet 0.7) follows the same rules: it shows somebody's game to everyone.
+    const pubBox = (q) => q.evaluate(() => ({ shown: !!document.getElementById('publicbox').offsetParent, ticked: document.getElementById('publicbox').checked, room: document.getElementById('roompublicbox').checked }));
+    for (const [what, cfg, query, shown, on] of [
+      ['publicRooms: \'on\'', { publicRooms: 'on' }, '', true, true],
+      ['publicRooms: \'off\'', { publicRooms: 'off' }, '', true, false],
+      ['no "publicRooms" (an older config.js)', {}, '', true, false],
+      ['publicRooms: true (a mistake)', { publicRooms: true }, '', true, false],
+      ['publicRooms: \'never\'', { publicRooms: 'never' }, '', false, false],
+      ['publicRooms: \'on\' and no relay', { publicRooms: 'on', relay: '' }, '', false, false],
+      ['?public=1 on a page that is not on this machine', { publicRooms: 'off' }, '?test=1&fakehost=example.org&public=1', true, false],
+    ]) {
+      p = await page(cfg, query);
+      b = await pubBox(p);
+      check(b.shown === shown && b.ticked === on && b.room === on, `${what}: the public-page box is ${shown ? (on ? 'ticked' : 'not ticked') : 'not there'}`, JSON.stringify(b));
+      await p.context().close();
+    }
+    p = await page({ publicRooms: 'on' });
+    await p.click('#publicbox');
+    p = await page({ publicRooms: 'on' }, '', p.context());
+    b = await pubBox(p);
+    check(!b.ticked && !b.room, 'the host\'s "no" to the public page is remembered, and wins over publicRooms: \'on\'', JSON.stringify(b));
+    await p.context().close();
   } finally { await L.stop(env); }
   return L.summary('direct-box');
 }

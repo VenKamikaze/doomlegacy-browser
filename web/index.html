@@ -24,6 +24,9 @@
         <label>Skill <select id="hostskill"><option value="1">1 Too young to die</option><option value="2">2 Not too rough</option><option value="3" selected>3 Hurt me plenty</option><option value="4">4 Ultra-Violence</option><option value="5">5 Nightmare!</option></select></label>
         <label>Map <select id="hostmap"><option value="E1M1">E1M1</option></select></label>
       </div>
+      <div class="onlinerow" id="publicrow" hidden>
+        <label><input id="publicbox" type="checkbox"> Show the game I host on the relay's public page (anyone can see it and join)</label>
+      </div>
       <div class="onlinerow">
         <input id="codefield" type="text" autocomplete="off" spellcheck="false" autocapitalize="characters" maxlength="300" placeholder="Room code or invite link" aria-label="Room code or invite link">
         <button id="joinbtn" type="button">Join with a code</button>
@@ -76,6 +79,7 @@
   <p id="roomcount"></p>
   <p id="roomnames"></p>
   <p id="roomgame"></p>
+  <p id="roompublic" hidden><label><input id="roompublicbox" type="checkbox"> Show on the relay's public page (anyone can join)</label> <span id="roompublicsay" role="status"></span></p>
   <p id="roomdirect" hidden><label><input id="roomdirectbox" type="checkbox"> Direct connections (shares your IP address)</label> <span id="roompath" role="status"></span></p>
   <p id="roompwads" hidden></p>
   <p id="roomhint" hidden>The game has the mouse: press Esc to use the buttons above (it also opens the game's menu; Esc closes it).</p>

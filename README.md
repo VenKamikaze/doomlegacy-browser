@@ -11,7 +11,7 @@ Upstream's own readme is [`README`](README), and its documentation is in [`docs/
 | `src/`, `Makefile`, `CMakeLists.txt`, `docs/`, `resources/`, `tools/`, `make_options_*`, ... | Upstream SVN trunk r1749, as released in `doomlegacy_1.48.18_source.tar.bz2` (unchanged) |
 | `common/legacy.wad` | From `doomlegacy_1.48.18_common.zip`. The game needs it at run time; it is not built from this tree |
 | `docs/release-1.48.18/` | The tarball's own top-level files (old readmes, make_options templates) |
-| `ext/vnet/` | vnet, a git submodule pinned to its branch `claude` at `6f89282` (0.6.0, not tagged yet) |
+| `ext/vnet/` | vnet, a git submodule pinned to its branch `claude` at `5e57c8e` (0.7.0, not tagged yet) |
 | `scripts/` | Set-up, build, test-data and headless-run scripts for this port (`README.rst` and `release.sh` are upstream's) |
 | `doco/browser/` | Briefs, the feasibility survey, building notes and bugs found |
 

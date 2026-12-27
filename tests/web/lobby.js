@@ -89,12 +89,12 @@ async function newWorld(o) {
   o = o || {};
   const ds = await DataServer.start(L.BUILD);
   const w = { ds, base: `http://127.0.0.1:${ds.port}/index.html`, origin: `127.0.0.1:${ds.port}`, relay: null, browser: null };
-  if (o.relay !== false && typeof o.relay !== 'string') { w.relay = await startRelay(w.origin, o.relayArgs); }
+  if (o.relay !== false && typeof o.relay !== 'string') { w.relay = await startRelay(w.origin, typeof o.relayArgs === 'function' ? o.relayArgs(w) : o.relayArgs); }
   const url = typeof o.relay === 'string' ? o.relay : (w.relay ? w.relay.ws : '');
   const real = fs.readFileSync(path.join(L.BUILD, 'config.js'), 'utf8');
   const text = url ? real.replace(/relay: ''/, `relay: '${url}'`).replace("stun: ''", "stun: 'none'") : real;   // no STUN: nothing outside this machine is contacted
   if (url && text === real) { throw new Error("build/wasm/bin/config.js has no relay: '' to replace"); }
-  w.configText = text;
+  w.configText = o.config ? o.config(text) : text;
   ds.set('/config.js', () => ({ body: Buffer.from(w.configText), type: 'text/javascript' }));
   w.browser = await chromium.launch();
   everyWorld.add(w);
@@ -1138,6 +1138,92 @@ SCENARIOS['connect-fails-in-game'] = { desc: 'a connect to an address the driver
   console.log('  (N log: ' + N.text().split('\n').slice(-8).join(' / ').slice(-500) + ')');
   check(await N.alive(), 'and the game is still running');
   await N.quit();
+  await w.close();
+} };
+
+// The relay's public page (vnet 0.7): a relay with -rooms, asked at /rooms.json as a visitor's browser asks for /rooms.
+const withPage = (w) => ['-rooms', '-rooms-link-sites', 'http://' + w.origin];
+async function listed(w) { return (await (await fetch(w.relay.ws.replace(/^ws:/, 'http:').replace(/\/vnet$/, '/rooms.json'))).json()).rooms; }
+// The rooms on the page, once `ok` accepts them (null: it never did)
+async function untilListed(w, ok, ms) { return waitFor(async () => { const r = await listed(w); return ok(r) ? r : null; }, ms || 30000); }
+const publicBoxes = (m) => m.page.evaluate(() => ({ start: document.getElementById('publicbox').checked, startShown: !document.getElementById('publicrow').hidden, room: document.getElementById('roompublicbox').checked,
+  roomShown: !document.getElementById('roompublic').hidden, say: document.getElementById('roompublicsay').textContent, words: document.getElementById('publicrow').textContent.trim() }));
+const saysOf = (m, re) => waitFor(async () => { const b = await publicBoxes(m); return re.test(b.say) ? b : null; }, 20000);
+
+SCENARIOS['public-room'] = { desc: 'a hosted game is on the relay\'s public page; its Join link joins; the box, the console and Leave game take it off', run: async () => {
+  const w = await newWorld({ relayArgs: withPage });
+  const A = await openPage(w, 'A', { query: 'host' });
+  let b = await publicBoxes(A);
+  check(b.startShown && b.start && /anyone can see it and join/.test(b.words), 'the start screen has the box, ticked, and it says that anyone can join', JSON.stringify(b));
+  await setName(A, 'Alice');
+  check((await listed(w)).length === 0, 'nothing is on the page before the game is hosted');
+  await clickStart(A);
+  const p = await waitPanel(A, 60000);
+  if (!check(!!p, 'A hosts', JSON.stringify(await A.panel()))) { return; }
+  let r = await untilListed(w, (x) => x.length === 1 && /E1M1/.test(x[0].info) && !!x[0].join_url);
+  if (!check(!!r, 'the room is on the relay\'s page', JSON.stringify(await listed(w)))) { return; }
+  console.log('  (' + JSON.stringify(r[0]) + ')');
+  check(r[0].code === p.code && r[0].game === 'Doom Legacy' && r[0].players === 1 && r[0].max_players === 8, 'with its code, the game and 1 of 8 players', JSON.stringify(r[0]));
+  check(r[0].info === 'Doom shareware, E1M1, co-op, skill 3', 'and the game data, map, mode and skill; no player\'s name', r[0].info);
+  check(r[0].join_url === p.link, 'the Join link is the invite link', r[0].join_url + ' / ' + p.link);
+  b = await saysOf(A, /^It is shown\.$/);
+  check(!!b && b.roomShown && b.room, 'the room panel says "It is shown."', JSON.stringify(await publicBoxes(A)));
+  const B = await openAt(w, 'B', linkWithPlumbing(w, r[0].join_url, 'B'));
+  await setName(B, 'Bob');
+  await clickStart(B);
+  check(!!(await waitPlayers(A, 2, 60000)), 'the page\'s Join link joins the game', JSON.stringify(await A.panel()));
+  check(!!(await untilListed(w, (x) => x.length === 1 && x[0].players === 2)), 'and the page counts 2 players');
+  check(!(await publicBoxes(B)).roomShown, 'a joiner has no such box: it is the host\'s to say');
+  await A.page.click('#roompublicbox');
+  check(!!(await untilListed(w, (x) => x.length === 0, 10000)), 'unticked in the room panel: it is off the page', JSON.stringify(await listed(w)));
+  await sleep(1500);
+  b = await publicBoxes(A);
+  check(!b.room && !b.start && b.say === '', 'and both boxes stay unticked', JSON.stringify(b));
+  await A.cmd('sv_public 1');
+  check(!!(await untilListed(w, (x) => x.length === 1)), 'sv_public 1 in the console: it is back');
+  check((await publicBoxes(A)).room, 'and the box is ticked again');
+  await A.cmd('sv_allownewplayers 0');
+  check(!!(await untilListed(w, (x) => x.length === 0)) && !!(await saysOf(A, /allows no new players/)), 'it is off while the game lets nobody in, and the panel says why', JSON.stringify(await publicBoxes(A)));
+  await A.cmd('sv_allownewplayers 1');
+  check(!!(await untilListed(w, (x) => x.length === 1)), 'and back after that');
+  await playAndCompare('public-room', [A, B]);
+  await A.page.click('#leavebtn');
+  check(!!(await untilListed(w, (x) => x.length === 0, 10000)), 'Leave game takes it off the page');
+  await w.close();
+} };
+
+SCENARIOS['public-room-off'] = { desc: 'who is not on the relay\'s page: a box unticked, config.js "never", a desktop host who did not ask; and relays without the page or the link', run: async () => {
+  let w = await newWorld({ relayArgs: withPage, config: (t) => t.replace("publicRooms: 'on'", "publicRooms: 'off'") });
+  const host = async (world, name) => { const m = await openPage(world, name, { query: 'host' }); const b = await publicBoxes(m); await clickStart(m); await waitPanel(m, 60000); await waitPlayers(m, 1, 30000); return [m, b]; };
+  let [A, b] = await host(w, 'A');
+  check(b.startShown && !b.start, "publicRooms: 'off': the box is there, not ticked", JSON.stringify(b));
+  const N = startNative(w, 'N', { args: ['-server', '1', '-warp', '1', '1'] });
+  await waitFor(async () => logCode(N), 30000);
+  await sleep(4000);
+  check(!!logCode(N) && (await listed(w)).length === 0, 'neither that game nor a desktop host\'s who did not ask is on the page', JSON.stringify(await listed(w)));
+  const N2 = startNative(w, 'N2', { args: ['-server', '1', '-warp', '1', '2', '+sv_public', '1'] });
+  const r = await untilListed(w, (x) => x.length === 1 && /E1M2/.test(x[0].info));      // (the map comes with the level)
+  check(!!r && r[0].code === logCode(N2) && !r[0].join_url, 'a desktop host with "Internet Server" on (sv_public) is, with its code and no link', JSON.stringify(r));
+  check(!!(await waitFor(async () => /vnet: this room is public: anyone can join/.test(N2.text()), 5000)), 'and the game says so');
+  check(![A, N, N2].some((m) => /master server/i.test(m.text())), 'nobody asked the old master server', [A, N, N2].map((m) => (/.*master server.*/i.exec(m.text()) || [''])[0]).join('; '));
+  await w.close();
+
+  w = await newWorld({ relayArgs: withPage, config: (t) => t.replace("publicRooms: 'on'", "publicRooms: 'never'") });
+  [A, b] = await host(w, 'A');
+  await A.cmd('sv_public 1');
+  await sleep(4000);
+  check(!b.startShown && !(await publicBoxes(A)).roomShown && (await listed(w)).length === 0, "publicRooms: 'never': no box, and nothing on the page, also after sv_public 1", JSON.stringify(await listed(w)));
+  await w.close();
+
+  w = await newWorld({ relayArgs: ['-rooms', '-rooms-link-sites', 'https://other.example.org'] });
+  [A] = await host(w, 'A');
+  check(!!(await saysOf(A, /without a link/)) && !!(await untilListed(w, (x) => x.length === 1 && !x[0].join_url)), 'a relay that does not allow links to this site: shown without one, and the panel says so', JSON.stringify(await publicBoxes(A)));
+  await w.close();
+
+  w = await newWorld();
+  [A] = await host(w, 'A');
+  check(!!(await saysOf(A, /has not confirmed it/)), 'a relay without the page: the panel says it is not confirmed', JSON.stringify(await publicBoxes(A)));
+  check(await A.alive() && !FAULTS.test(A.text()), 'and the game goes on');
   await w.close();
 } };
 

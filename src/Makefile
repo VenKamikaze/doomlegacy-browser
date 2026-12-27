@@ -1585,7 +1585,8 @@ $(O)/%.o: $(SD)hardware/%.c
 
 # vnet: its own files with its own flags, and the driver that uses it.
 ifneq ($(VNET_OBJS),)
-$(O)/vnet-%.o: $(VNETDIR)/src/%.c
+# (The headers too: its structs grow from version to version, and objects of two versions must not meet, bugs.md L143.)
+$(O)/vnet-%.o: $(VNETDIR)/src/%.c $(wildcard $(VNETDIR)/include/*.h $(VNETDIR)/src/*.h)
 	$(CC) -O2 $(if $(DEBUG),-g) -Wall -Wextra -std=c11 -D_POSIX_C_SOURCE=200809L -I$(VNETDIR)/include -I$(VNETDIR)/src -c $< -o $@
 
 $(O)/i_vnet.o: $(SD)i_vnet.c $(SD)i_vnet.h $(wildcard $(VNETDIR)/include/*.h)

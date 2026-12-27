@@ -91,7 +91,7 @@
   // deployed page whose config.js names no relay offers no network game, and a link must not give it one (it could send the
   // visitor's game to another relay), also with testMode: true.
   var RELAY_RE = /^wss?:\/\/(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9.-]+)(:[0-9]{1,5})?\/[\x21-\x7e]*$/;
-  var NET = { relay: '', relayWt: '', relayCert: '', impair: '', direct: 'off', stun: '', error: '', note: '', locked: false };
+  var NET = { relay: '', relayWt: '', relayCert: '', impair: '', direct: 'off', publicRooms: 'off', stun: '', error: '', note: '', locked: false };
   (function () {
     var cfg = window.DL_CONFIG && window.DL_CONFIG.relay;
     if (cfg) {
@@ -105,6 +105,9 @@
     // a mistake in config.js must not share anybody's address.
     var dir = window.DL_CONFIG && window.DL_CONFIG.direct;
     NET.direct = dir === 'on' || dir === 'never' ? dir : 'off';
+    // The relay's public page (vnet 0.7): the same, for the same reason: a mistake must not show anybody's game.
+    var pub = window.DL_CONFIG && window.DL_CONFIG.publicRooms;
+    NET.publicRooms = pub === 'on' || pub === 'never' ? pub : 'off';
     var STUN_RE = /^(none|stun:(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9.-]+)(:[0-9]{1,5})?)$/;
     var stun = (window.DL_CONFIG && window.DL_CONFIG.stun) || '';
     if (typeof stun === 'string' && stun.length <= 190 && (stun === '' || STUN_RE.test(stun))) { NET.stun = stun; }
@@ -229,6 +232,8 @@
       if (NET.relayWt) { m.ENV.DL_RELAY_WT = NET.relayWt; }
       if (NET.relayCert) { m.ENV.DL_RELAY_CERT = NET.relayCert; }
       if (NET.stun) { m.ENV.DL_STUN = NET.stun; }
+      // {code} as plain text: vnet and the relay put the room code there. Nothing else of this page's address goes into it.
+      if (NET.relay && NET.publicRooms !== 'never') { m.ENV.DL_JOIN_URL = location.origin + location.pathname + '?join={code}'; }
       if (NET.impair) { m.ENV.VNET_IMPAIR = NET.impair; }
     }],
     onRuntimeInitialized: function () { prepare().catch(function (e) { finish('Could not start: ' + describe(e), true); }); },
@@ -264,6 +269,8 @@
   // reports how many of the machines it talks to it reaches directly.
   Module.dlDirect = false;
   Module.dlNetPaths = function (direct, trying, peers) { if (window.DlLobby) { DlLobby.netPaths(direct, trying, peers); } };
+  Module.dlNetPublic = function (on) { if (window.DlLobby) { DlLobby.netPublic(!!on); } };
+  Module.dlNetListing = function (asked, listing, refused) { if (window.DlLobby) { DlLobby.netListing(asked, listing, refused); } };
   Module.dlNetRoom = function (text) { if (window.DlLobby) { DlLobby.netRoom(text); } };
   if (TEST) {
     if (params.get('fast') === '1') {
@@ -861,7 +868,8 @@
   }
   if (window.DlHires) { DlHires.init({ hooks: { idb: TEST ? params.get('pwadidb') || '' : '' } }); }
   if (window.DlLobby) {
-    DlLobby.init({ relay: NET.relay, note: NET.note, direct: NET.direct, forceDirect: TEST && LOOPBACK ? params.get('direct') : null, start: start, started: function () { return running; } });
+    DlLobby.init({ relay: NET.relay, note: NET.note, direct: NET.direct, forceDirect: TEST && LOOPBACK ? params.get('direct') : null,
+                   publicRooms: NET.publicRooms, forcePublic: TEST && LOOPBACK ? params.get('public') : null, start: start, started: function () { return running; } });
   }
 
   // ---- Load the game ----------------------------------------------------------------------------------

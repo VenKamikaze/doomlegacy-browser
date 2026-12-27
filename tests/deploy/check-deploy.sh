@@ -397,6 +397,7 @@ done
 r="$(curl -sI "$base/legacy.wad" | grep -iE '^HTTP|^cache-control|^content-type')"
 expect "legacy.wad (a .wad, but the build's own file): 200, no-cache" "$r" '^HTTP/1.1 200' '^Cache-Control: no-cache' '^Content-Type: application/octet-stream'
 mkdir -m 755 "$SITE/check-deploy-listing"
+expect "the relay's public page of games is served (-rooms, and its ProxyPass lines)" "$(curl -s "${base%/games/doom*}/rooms.json"; curl -sI "${base%/games/doom*}/rooms" | head -1)" '"rooms":\[' '^HTTP/[0-9.]* 200'
 expect "no directory listings in the game's directory (Options -Indexes)" "$(curl -sI "$base/check-deploy-listing/" | head -1)" '^HTTP/1.1 403'
 rmdir "$SITE/check-deploy-listing"
 r="$(curl -sI "$base/doomlegacy.wasm" | grep -iE '^cross-origin')"

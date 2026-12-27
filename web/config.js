@@ -52,6 +52,16 @@
 //               nothing of the game. '' (the default) is vnet's, stun.cloudflare.com:3478; 'none' uses no server, and then only
 //               players on one network find each other.
 //
+// The relay's public page (vnet 0.7): the property "publicRooms" of DL_CONFIG, below.
+//
+//   publicRooms Whether a game hosted from this page is shown on the relay's page of games (https://RELAY/rooms), with a link that
+//               joins it from here. A GAME ON THAT PAGE IS OPEN TO ANYONE, so it is the host's choice: a box on the start screen and
+//               in the room panel, remembered by the browser. The relay must have its page on (-rooms) and allow this site's links
+//               (-rooms-link-sites https://THIS-SITE): doco/browser/deploy.md.
+//                 'on'     the box is ticked for a player who has not chosen yet
+//                 'off'    the box is there, not ticked (also when this property is missing)
+//                 'never'  no box, and no game is shown
+//
 // Test mode (brief 06): the property "testMode" of DL_CONFIG, below.
 //
 //   testMode    false (the default, and what a public site must keep). With true, a link with ?test=1 turns on the page's test
@@ -90,6 +100,7 @@
     relay: '',
     direct: 'on',         // vnet 0.6 test build: ticked by default. 'off' lets each player tick it first
     stun: '',
+    publicRooms: 'on',    // ticked by default. 'off' lets each host tick it first
     testMode: false
   };
 })();

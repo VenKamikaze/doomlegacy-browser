@@ -88,6 +88,7 @@
     var n = nameArg();
     if (n) { a.push('+name', n); }
     if (!cfg || !cfg.relay) { return a; }
+    sendCommands([publicCommand()]);     // not an argument: the game's menus go back to the saved settings from those
     if (intent.kind === 'join') { a.push('-connect', intent.code); }
     if (intent.kind === 'host') {
       var h = hostChoices();
@@ -363,6 +364,50 @@
     setText('roompath', t);
   }
 
+  // ---- The relay's public page (vnet 0.7) ------------------------------------------------------------------
+  //
+  // Whether the game this player hosts is shown on the relay's page of games. The game has the setting (sv_public, "Internet
+  // Server" in its menus): these two boxes set it with a command and follow it. The words must keep saying that anyone can join.
+
+  var pub = false;
+  function setPublic(on, remember) {
+    pub = !!on && cfg.publicRooms !== 'never';
+    $('publicbox').checked = pub;
+    $('roompublicbox').checked = pub;
+    if (remember) { try { localStorage.setItem('dlPublic', pub ? '1' : '0'); } catch (e) { /* no storage */ } }
+  }
+  function publicCommand() { return 'sv_public ' + (pub ? '1' : '0'); }
+  function initPublic() {
+    var offered = !!cfg.relay && cfg.publicRooms !== 'never';
+    $('publicrow').hidden = !offered;
+    var on = cfg.publicRooms === 'on';
+    try {
+      var stored = localStorage.getItem('dlPublic');
+      if (stored === '1' || stored === '0') { on = stored === '1'; }
+    } catch (e) { /* no storage */ }
+    if (cfg.forcePublic === '1' || cfg.forcePublic === '0') { on = cfg.forcePublic === '1'; }
+    setPublic(offered && on, false);
+    ['publicbox', 'roompublicbox'].forEach(function (id) {
+      $(id).addEventListener('change', function () {
+        setPublic($(id).checked, true);
+        if (cfg.started()) { sendCommands([publicCommand()]); }
+        if (id === 'roompublicbox') { $('canvas').focus(); }
+      });
+    });
+  }
+  // The game's setting changed (its menu, its console, or our own command).
+  function netPublic(on) { if (cfg && cfg.relay && cfg.publicRooms !== 'never' && on !== pub) { setPublic(on, true); } }
+  // asked: 0 no, 1 yes, 2 not while new players are not allowed; listing: VNET_LISTING_*; refused: 1 no text, 2 no link
+  function netListing(asked, listing, refused) {
+    var t = '';
+    if (asked === 2) { t = 'Not shown while the game allows no new players.'; }
+    else if (listing === 1) { t = asked ? 'Asking the relay...' : 'Taking it off...'; }
+    else if (listing === 2) { t = (refused & 2) ? 'It is shown, without a link to join: the relay does not allow links to this site.' : 'It is shown.'; }
+    else if (listing === 3) { t = asked ? 'The relay has not confirmed it: its public page may be off.' : ''; }
+    window.dlListing = { asked: asked, listing: listing, refused: refused };
+    if ($('roompublicsay').textContent !== t) { setText('roompublicsay', t); }
+  }
+
   // ---- The room panel ---------------------------------------------------------------------------------------
 
   function parseRoom(text) {
@@ -381,6 +426,7 @@
     setText('roomcode', room.code);
     var link = inviteLink(room.code);
     $('roomlink').value = link;
+    $('roompublic').hidden = room.joining || cfg.publicRooms === 'never';     // only the host's to say
     $('invitebox').hidden = room.joining;     // a joiner needs no invite link (the host has it), but may copy the code
     var count = room.names.length;
     var most = room.max || '?';
@@ -416,7 +462,7 @@
     say.textContent = p;
     say.hidden = !p;
     $('netbar').classList.toggle('detail', !!p);
-    if (kind !== 2) { room = null; window.dlRoom = null; netPaths(0, 0, 0); }
+    if (kind !== 2) { room = null; window.dlRoom = null; netPaths(0, 0, 0); netListing(0, 0, 0); }
     renderRoom();
   }
 
@@ -475,6 +521,7 @@
       readAddress();
       bind();
       initDirect();
+      initPublic();
       fillMaps();
       updateStart();
     },
@@ -483,6 +530,8 @@
     netStatus: netStatus,
     netRoom: netRoom,
     netPaths: netPaths,
+    netPublic: netPublic,
+    netListing: netListing,
     // the game ended (the page's end state): nothing of the network game is left on the page
     ended: function () { $('room').hidden = true; $('online').hidden = true; $('playagain').hidden = true; },
     // the start button's label and what it does, for page.js

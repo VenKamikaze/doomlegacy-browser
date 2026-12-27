@@ -4220,7 +4220,7 @@ void D_Quit_NetGame (void)
         SendPacket( BROADCAST_NODE, PT_SERVERSHUTDOWN );  // to NOS_recognized
 
         // Close registration with the Master Server.
-        if ( serverrunning && cv_internetserver.value )
+        if ( serverrunning && cv_internetserver.value && ! I_VNet_Requested() )
              MS_UnregisterServer(); 
     }
     else  // Client not server
@@ -4818,7 +4818,7 @@ boolean SV_SpawnServer( void )
             I_NetOpenSocket();
             network_state = NETS_open;
             // Register with the Master Server.
-            if( cv_internetserver.value )
+            if( cv_internetserver.value && ! I_VNet_Requested() )
             {
                 // MasterServer address is in cv_masterserver.
                 MS_RegisterServer();
@@ -6590,7 +6590,7 @@ void NetUpdate(void)
     {
         // By Server
         //Hurdler: added for acking the master server
-        if( cv_internetserver.value )
+        if( cv_internetserver.value && ! I_VNet_Requested() )
             MS_SendPing_MasterServer( nowtime );
 
         if(!demoplayback)

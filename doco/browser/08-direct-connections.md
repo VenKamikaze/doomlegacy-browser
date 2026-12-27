@@ -4,7 +4,7 @@
 
 ## What it does
 
-- `ext/vnet` is vnet's `claude` branch at `6f89282` (0.6.0, untagged). The build needed no change: both makefiles take every `ext/vnet/src/*.c`.
+- `ext/vnet` was vnet's `claude` branch at `6f89282` (0.6.0, untagged); it is 0.7.0 since [14](14-public-rooms.md). The build needed no change: both makefiles take every `ext/vnet/src/*.c`.
 - **The player decides.** A direct connection shows the players each other's IP address, which the relay hides. The start screen and the room panel have a box that says so. The choice is kept in `localStorage` (`dlDirect`) and acts at once, also in the middle of a game (`vnet_set_direct`).
 - **`config.js`**: `direct` is what a player who has not chosen gets: `'on'`, `'off'` (also when missing, or anything unknown) or `'never'`. `stun` is the STUN server (`''`: vnet's default, Cloudflare's; `'none'`). **The file as shipped says `'on'` for this test**; decide what a public site should have before the merge. A site keeps its own `config.js` (`deploy.md` section 2), so it needs the field added.
 - **Doom Legacy is a star**: a joiner talks only to the host. So each joiner has one path that can be direct, and the host has one for each joiner. Native players stay on the relay.
