@@ -450,7 +450,7 @@
     picked.forEach(function (f) {
       chain = chain.then(function () {
         var low = f.name.toLowerCase();
-        if (/\.(pk3|pk7|pke|zdoom)$/.test(low)) { say('bad', f.name + ' is not supported: a .pk3 is a different kind of archive (a folder of lumps), not a WAD. Only .wad files and .zip files holding them work here.'); return; }
+        if (/\.(pk3|pk7|pke|zdoom)$/.test(low)) { say('bad', f.name + ' is not supported: a .pk3 is a different kind of archive (a folder of lumps), not a WAD. Only .wad files and .zip files holding them work here. A texture pack goes under "High-resolution textures" below.'); return; }
         if (/\.(deh|bex)$/.test(low)) { say('bad', f.name + ' is not supported as a file of its own: a DEHACKED patch works only when it is a DEHACKED lump inside a PWAD.'); return; }
         if (/\.lmp$/.test(low)) { say('bad', f.name + ' is a demo or a lump, not a PWAD: it is not used.'); return; }
         if (!/\.(wad|zip)$/.test(low)) { say('bad', f.name + ' is not a .wad or a .zip file.'); return; }

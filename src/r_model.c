@@ -258,30 +258,6 @@ static int  pow2_side( int n )
     return p;
 }
 
-static void  resample( const mf_image_t * im, byte * out, int w, int h )
-{
-    int  x, y, c;
-    for( y=0; y<h; y++ )
-    {
-        float  fy = (y + 0.5f) * im->height / h - 0.5f;
-        int    y0 = floorf( fy ), y1 = y0 + 1;
-        float  ty = fy - y0;
-        if( y0 < 0 )  y0 = 0;
-        if( y1 >= im->height )  y1 = im->height - 1;
-        for( x=0; x<w; x++, out+=4 )
-        {
-            float  fx = (x + 0.5f) * im->width / w - 0.5f;
-            int    x0 = floorf( fx ), x1 = x0 + 1;
-            float  tx = fx - x0;
-            const uint8_t * r0 = im->rgba + (size_t) y0 * im->width * 4, * r1 = im->rgba + (size_t) y1 * im->width * 4;
-            if( x0 < 0 )  x0 = 0;
-            if( x1 >= im->width )  x1 = im->width - 1;
-            for( c=0; c<4; c++ )
-                out[c] = ( r0[x0*4+c] * (1-tx) + r0[x1*4+c] * tx ) * (1-ty) + ( r1[x0*4+c] * (1-tx) + r1[x1*4+c] * tx ) * ty + 0.5f;
-        }
-    }
-}
-
 // NULL when there is none, or it cannot be used
 static const model_skin_t *  get_skin( const char * path, const char * name )
 {
@@ -311,7 +287,7 @@ static const model_skin_t *  get_skin( const char * path, const char * name )
     sk->width = pow2_side( im->width );
     sk->height = pow2_side( im->height );
     n = (size_t) sk->width * sk->height;
-    sk->rgba = malloc( n * 4 );
+    sk->rgba = MF_Scale_Image( im, sk->width, sk->height );
     sk->pal = malloc( n );
     if( ! sk->rgba || ! sk->pal )
     {
@@ -321,10 +297,6 @@ static const model_skin_t *  get_skin( const char * path, const char * name )
         MF_Free_Image( im );
         return NULL;
     }
-    if( sk->width == im->width && sk->height == im->height )
-        memcpy( sk->rgba, im->rgba, n * 4 );
-    else
-        resample( im, sk->rgba, sk->width, sk->height );
     MF_Free_Image( im );
     for( i=0; i<n; i++ )
     {

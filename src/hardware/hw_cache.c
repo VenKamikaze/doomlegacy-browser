@@ -109,6 +109,7 @@
 #include "hw_glob.h"
 #include "hw_drv.h"
 #include "hw_model.h"
+#include "hw_hires.h"
 
 #include "doomstat.h"
   //gamemode
@@ -952,6 +953,7 @@ void HWR_Free_TextureCache (void)
    
     // free references to the textures
     HWD.pfnClearMipMapCache ();
+    HWR_Hires_Free();
    
     // Free GR_data before freeing mipmaps that Z_FreeTags will write.
     // Free all hardware-converted graphics cached in the heap.
@@ -1146,7 +1148,8 @@ MipTexture_t* HWR_GetTexture (int tex, uint32_t drawflags)
     }
 
 found_mipmap:
-    HWD.pfnSetTexture (mipmap);
+    if( ! HWR_Hires_Texture( tex, drawflags, mipmap ) )
+        HWD.pfnSetTexture (mipmap);
     return miptex;
 }
 
@@ -1214,7 +1217,8 @@ void HWR_GetFlat (lumpnum_t flatlumpnum)
         && !grmip->GR_data )
             HWR_CacheFlat (grmip, flatlumpnum);
 
-    HWD.pfnSetTexture (grmip);
+    if( ! HWR_Hires_Flat( flatlumpnum, grmip ) )
+        HWD.pfnSetTexture (grmip);
 }
 
 //
@@ -1707,6 +1711,8 @@ byte      sky_mipmap_state = 0;
 
 void HWR_sky_mipmap( void )
 {
+    HWR_Hires_NewSky();
+
     int sky_width = textures[sky_texture]->width;
     byte bytepp;
 

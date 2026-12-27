@@ -13,7 +13,8 @@
 # compared, and the water is in the middle of a step of its animation (8 tics each: tic % 8 = 5). The cases with "ff" use a map with every kind of Legacy 3D floor (tests/tools/make-3dfloor-map.py): it is walked
 # through, and looked at from several places. The cases with "model" have 3D models in place of the sprites
 # (tests/tools/make-model-wad.py), in the GPU renderer and in the software one (-software); the game is paused for the picture, as
-# a model is between two frames in every tic; and the picture must not be the one with sprites. Two minutes; two cases at a time.
+# a model is between two frames in every tic; and the picture must not be the one with sprites. The cases with "hires" have
+# a high-resolution texture pack (tests/tools/make-hires-pack.py), and must not be the picture without. Two minutes; two cases at a time.
 #
 # Needs both builds, scripts/fetch-test-data.sh, xvfb-run and Mesa's llvmpipe (libgl1-mesa-dri on Debian, mesa on Arch).
 set -u
@@ -27,6 +28,10 @@ WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
 python3 tests/tools/make-3dfloor-map.py "$WORK/ff.wad" || exit 2
 python3 tests/tools/make-model-wad.py "$WORK/crowd.wad" crowd || exit 2
 python3 tests/tools/make-model-wad.py "$WORK/gallery.wad" gallery || exit 2
+
+python3 tests/tools/make-hires-pack.py "$DATA/freedoom2.wad" "$WORK/hires.pk3" zdoom > /dev/null || exit 2
+python3 tests/tools/make-hires-pack.py "$DATA/freedoom2.wad" "$WORK/hires.wad" wad > /dev/null || exit 2
+python3 tests/tools/make-hires-pack.py "$DATA/freedoom1.wad" "$WORK/hires1.pk3" doomsday > /dev/null || exit 2
 
 # name | IWAD | tics of the screenshots | arguments
 CASES=$(cat <<'END'
@@ -52,6 +57,10 @@ model-crowd-sw|freedoom2.wad|26|-software -file crowd.wad -warp 1 -skill 3 -test
 model-fight-sw|freedoom2.wad|74|-software -file crowd.wad -warp 1 -skill 3 -testfire 10 20 -testpause 67
 model-dead-sw|freedoom2.wad|26|-software -file gallery.wad -warp 1 -skill 3 -testpause 18
 model-water-sw|freedoom2.wad|170|-software -file crowd.wad -warp 1 -skill 3 -testcmd 3 god -testcmd 4 noclip -testwalk 40 116 -testpause 160
+hires-room|freedoom2.wad|100|-file hires.wad -warp 15 -skill 3 -testpause 18
+hires-pack|freedoom2.wad|100|-hires hires.pk3 -warp 11 -skill 3 -testpause 18
+hires-sky|freedoom1.wad|100|-hires hires1.pk3 -warp 2 1 -skill 3 -testpause 18
+hires-ff|freedoom2.wad|100|-file ff.wad -hires hires.pk3 -warp 1 -skill 3 -testpause 18
 model-split-sw|freedoom2.wad|26|-software -file gallery.wad -warp 1 -skill 3 -testcmd 5 'splitscreen 1' -testpause 18
 END
 )
@@ -62,7 +71,7 @@ one()     # name, IWAD, tics, arguments
     local r; local -a args; eval "args=($4)"
     mkdir -p "$d/n/.doomlegacy"
     ln -s "$NATIVE/legacy.wad" "$WORK"/*.wad "$d/n/"
-    for f in ff crowd gallery; do [[ "$4" == *$f.wad* ]] && put=(--put "$WORK/$f.wad"); done
+    for f in ff.wad crowd.wad gallery.wad hires.wad hires.pk3 hires1.pk3; do [[ "$4" == *$f* ]] && put+=(--put "$WORK/$f") && ln -sf "$WORK/$f" "$d/n/"; done
     [[ "$4" == *-software* ]] && renderer=
     for t in $3; do
         cmds+=(-testcmd "$t" screenshot); gets+=(--get "$(printf 'DOOM%04d.tga=%s/w%d.tga' $i "$d" $i)"); i=$((i+1)); last=$t
@@ -77,11 +86,12 @@ one()     # name, IWAD, tics, arguments
         if r=$(python3 tests/tools/picture-diff.py "$d/n/$(printf 'DOOM%04d.tga' $t)" "$d/w$t.tga" $LIMIT 30 2>&1); then echo "ok:   $1, picture $t: $r"
         else echo "FAIL: $1, picture $t: $r"; bad=1; fi
     done
-    if [[ "$1" == model-* ]]; then      # the same with sprites: another picture, or no model was drawn
+    local off; case "$1" in model-*) off="models Off";; hires-*) off="hires Off";; *) off=;; esac
+    if [ -n "$off" ]; then      # the same without: another picture, or nothing of it was drawn
         ( cd "$d/n" && rm -f DOOM*.tga && LIBGL_ALWAYS_SOFTWARE=1 timeout 90 xvfb-run -a -s "-screen 0 1280x1024x24" "$NATIVE/doomlegacy" \
-            -home "$d/n" -iwad "$DATA/$iwad" -nosound -nomusic -noendtext "${common[@]}" -testcmd 3 "models Off" ) > "$d/s.log" 2>&1 < /dev/null
-        if r=$(python3 tests/tools/picture-diff.py "$d/n/DOOM0000.tga" "$d/w0.tga" 0.3 30 2>&1); then echo "FAIL: $1: the picture is that of sprites ($r)"; bad=1
-        else echo "ok:   $1, not the picture of sprites: $r"; fi
+            -home "$d/n" -iwad "$DATA/$iwad" -nosound -nomusic -noendtext "${common[@]}" -testcmd 3 "$off" ) > "$d/s.log" 2>&1 < /dev/null
+        if r=$(python3 tests/tools/picture-diff.py "$d/n/DOOM0000.tga" "$d/w0.tga" 0.3 30 2>&1); then echo "FAIL: $1: the picture is that with '$off' ($r)"; bad=1
+        else echo "ok:   $1, not the picture with '$off': $r"; fi
     fi
     [ -n "${KEEP:-}" ] && { mkdir -p "$KEEP/$1"; cp "$d"/w*.tga "$d"/n/*.tga "$d"/*.log "$KEEP/$1/" 2>/dev/null; }
     return $bad

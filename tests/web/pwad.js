@@ -589,6 +589,24 @@ async function hostWithList(w, files, o) {
   return { A, code: p.code, panel: p };
 }
 
+SCENARIOS['hires'] = { desc: 'brief 11: a host with a texture pack, in OpenGL; the pack is no file of the room, a joiner without one stays in step', run: async () => {
+  const pack = path.join(tmpRoot, 'pack.pk3');
+  execFileSync('python3', [path.join(root, 'tests', 'tools', 'make-hires-pack.py'), DOOM1, pack]);
+  const w = await newWorld();
+  const A = await openPage(w, 'A', { query: 'host', args: ['-opengl'] });
+  await A.page.setInputFiles('#hirespick', pack);
+  await A.page.waitForFunction(() => window.dlHires && !window.dlHires.busy && window.dlHires.name, null, { timeout: 30000 });
+  await clickStart(A);
+  const p = await waitPanel(A, 60000);
+  if (!check(!!p, 'the host\'s panel shows a room code', JSON.stringify(await A.panel()))) { return; }
+  const B = await openPage(w, 'B', { query: 'join=' + p.code });
+  await clickStart(B);
+  check(!!(await waitPlayers(A, 2, 60000)), 'the joiner is in the room');
+  check((await A.page.evaluate(() => window.dlHires.stats.bytes)) > 0, 'the host\'s game reads the pack');
+  check(!(await B.panel()).pwadsShown && (await B.page.evaluate(() => (window.dlRoomFiles || []).length + (window.dlPwadLog || []).length)) === 0, 'the room lists no file, and the joiner gets none');
+  await playAndCompare('a texture pack', [A, B]);
+} };
+
 SCENARIOS['room'] = { desc: 'AC2: a browser host with PWADs; a browser joiner with an empty store downloads them and stays in step; a second join downloads nothing; a native joiner with -file', run: async () => {
   makePwads([]);
   const w = await newWorld();

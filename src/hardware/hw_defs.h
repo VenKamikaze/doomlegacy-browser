@@ -256,6 +256,7 @@ typedef enum
     TF_TRANSPARENT      = 0x00000040,            // texture with some alpha=0
     TF_Opaquetrans      = 0x00000100,   // Some translucent pixels are opaque (fx1)
     TF_Fogsheet         = 0x00000200,   // Generate a fog sheet
+    TF_Mipmap           = 0x00000400,   // larger than it is seen most of the time: smaller ones for the distance, with any linear filter
 }  TextureFlags_e;
 
 #ifdef TODO

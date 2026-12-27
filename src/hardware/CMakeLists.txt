@@ -8,6 +8,7 @@ set(SRC_hardware_renderer
   hw_light.c
   hw_main.c
   hw_model.c
+  hw_hires.c
   hw_trick.c
   r_opengl/r_opengl.c)
 

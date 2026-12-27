@@ -14,6 +14,7 @@
 #                                           # still in software: the renderer must not touch the simulation
 #   tests/demo-hash.sh --models             # the wasm build plays with 3D models in place of sprites (10-models.md), the
 #                                           # native one without; also with --opengl
+#   tests/demo-hash.sh --opengl --hires     # ... and with a high-resolution texture pack (11-hires-textures.md)
 #   tests/demo-hash.sh --native-bin FILE --wasm-dir DIR
 #
 # Needs scripts/build-native.sh, scripts/build-wasm.sh, scripts/fetch-test-data.sh.
@@ -36,6 +37,7 @@ audio_args="-nosound -nomusic"
 wasm_args=""
 wasm_puts=()
 models=0
+hires=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --only) only="${2:?}"; shift 2 ;;
@@ -43,6 +45,7 @@ while [ $# -gt 0 ]; do
         --fast-math) fast=1; shift ;;
         --opengl) wasm_args="$wasm_args -opengl"; shift ;;
         --models) models=1; shift ;;
+        --hires) hires=1; shift ;;
         --music) audio_args=""; shift ;;
         --native-bin) native="${2:?}"; shift 2 ;;
         --wasm-dir) wasmdir="${2:?}"; shift 2 ;;
@@ -66,6 +69,11 @@ if [ "$models" = 1 ]; then
     python3 "$root/tests/tools/make-model-wad.py" "$work/models.wad" models || exit 2
     wasm_args="$wasm_args -file models.wad"
     wasm_puts=(--put "$work/models.wad")
+fi
+if [ "$hires" = 1 ]; then       # the names of doom1.wad are in all three
+    python3 "$root/tests/tools/make-hires-pack.py" "$root/testdata/doom1.wad" "$work/hires.pk3" || exit 2
+    wasm_args="$wasm_args -hires hires.pk3"
+    wasm_puts+=(--put "$work/hires.pk3")
 fi
 
 iwad_of() {

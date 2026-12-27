@@ -93,6 +93,7 @@
 #include "g_game.h"
 #include "g_input.h"
 #include "r_local.h"
+#include "r_hires.h"
 #include "r_model.h"
 #include "r_splats.h"   //faB(21jan):testing
 #include "r_sky.h"
@@ -1713,6 +1714,7 @@ consvar_t * engine_ded_cvar_list[] =
 //   &cv_fov,
    &cv_spritelim,
    &cv_models,
+   &cv_hires,
 
     // Default viewheight is changeable,
     // initialized to standard rdraw_viewheight

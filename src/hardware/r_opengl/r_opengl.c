@@ -999,6 +999,10 @@ EXPORT void HWRAPI( SetBlend ) ( FBITFIELD polyflags )
 // -----------------+
 EXPORT void HWRAPI( SetTexture ) ( FTextureInfo_t *pTexInfo )
 {
+    // TF_Mipmap: as with the trilinear filter, whatever linear one is set
+    GLint  min_filter_set = min_filter;
+    GLint  min_filter = ( (pTexInfo->tfflags & TF_Mipmap) && min_filter_set != GL_NEAREST ) ? GL_LINEAR_MIPMAP_LINEAR : min_filter_set;
+
     if( pTexInfo->downloaded )
     {
         if (pTexInfo->downloaded != tex_downloaded)
@@ -1169,6 +1173,18 @@ EXPORT void HWRAPI( SetTexture ) ( FTextureInfo_t *pTexInfo )
 
         glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, mag_filter);
         glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, min_filter);
+        if( (pTexInfo->tfflags & TF_Mipmap) && (min_filter & MIPMAP_MASK) )
+        {
+            // As r_webgl.c has it: the detail of a high resolution floor would blur a few steps away.
+#ifndef GL_TEXTURE_MAX_ANISOTROPY_EXT
+#define GL_TEXTURE_MAX_ANISOTROPY_EXT      0x84FE
+#define GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT  0x84FF
+#endif
+            const char * ext = (const char *) glGetString( GL_EXTENSIONS );
+            GLfloat  aniso = 0;
+            if( ext && strstr( ext, "texture_filter_anisotropic" ) )  glGetFloatv( GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, & aniso );
+            if( aniso > 1 )  glTexParameterf( GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, aniso < 8 ? aniso : 8 );
+        }
 
         pTexInfo->nextmipmap = NULL;
         if (gr_cachetail) { // insertion en fin de liste

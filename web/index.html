@@ -47,6 +47,16 @@
       </div>
       <div id="pwadmsg" role="status" aria-live="polite"></div>
     </details>
+    <details id="hiresbox" hidden>
+      <summary>High-resolution textures <span id="hiresname"></span></summary>
+      <p id="hireshelp">A texture pack for Doom, such as DHTP: a <code>.pk3</code> or <code>.zip</code>. It shows in the game's OpenGL renderer
+        (Options &gt; Video Options &gt; Drawing Options). It stays in this browser: only you see it, and nobody gets it from you.</p>
+      <div class="onlinerow">
+        <label id="hirespickwrap" class="button secondary">Choose a pack...<input id="hirespick" type="file" accept=".pk3,.zip,.PK3,.ZIP"></label>
+        <button id="hiresremove" class="secondary" type="button" hidden>Remove</button>
+      </div>
+      <div id="hiresmsg" role="status" aria-live="polite"></div>
+    </details>
     <button id="backtogame" class="secondary" type="button" hidden>Back to the game</button>
     <div id="datactl">
       <label id="pickwrap" class="button secondary" hidden>Use your own copy...<input id="pick" type="file" accept=".wad,.WAD"></label>
@@ -83,6 +93,7 @@
 <script src="iwads.js"></script>
 <script src="data.js"></script>
 <script src="pwads.js"></script>
+<script src="hires.js"></script>
 <script src="lobby.js"></script>
 <script src="page.js"></script>
 </body>

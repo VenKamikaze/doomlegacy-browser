@@ -175,6 +175,7 @@
 #include "console.h"
 
 #include "r_local.h"
+#include "r_hires.h"
 #include "r_model.h"
 #include "hu_stuff.h"
 #include "g_game.h"
@@ -6719,7 +6720,8 @@ menuitem_t OpenGLOptionsMenu[]=
     {IT_STRING | IT_CVAR | IT_YOFFSET, 0, "Field of view"       , &cv_grfov             , 10},
     {IT_STRING | IT_CVAR | IT_YOFFSET, 0, "Quality"             , &cv_scr_depth         , 20},
     {IT_STRING | IT_CVAR | IT_YOFFSET, 0, "Texture Filter"      , &cv_grfiltermode      , 30},
-    {IT_STRING | IT_CVAR | IT_CV_SLIDER | IT_YOFFSET, 0, "Translucent HUD", &cv_grtranslucenthud  , 40},
+    {IT_STRING | IT_CVAR | IT_YOFFSET, 0, "High-res textures"   , &cv_hires             , 40},
+    {IT_STRING | IT_CVAR | IT_CV_SLIDER | IT_YOFFSET, 0, "Translucent HUD", &cv_grtranslucenthud  , 50},
 
     {IT_SUBMENU | IT_WHITESTRING | IT_YOFFSET, 0, "Lighting >>"       , &OGL_LightingDef   , 65},
     {IT_SUBMENU | IT_WHITESTRING | IT_YOFFSET, 0, "Fog >>"            , &OGL_FogDef        , 75},

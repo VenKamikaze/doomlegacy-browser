@@ -21,7 +21,7 @@ The native game also reads a pack that is not packed: in its working directory, 
 | | |
 |---|---|
 | Models | MD2 (Quake II), MD3 (Quake III, with several surfaces). Not MDL, DMD, OBJ, IQM, MD5, voxels |
-| Skins | PCX (8 bit), PNG (not interlaced), TGA. `models2wad.py` converts others when Pillow is installed. A skin over 1024 pixels wide or high is made smaller |
+| Skins | PCX (8 bit), PNG, TGA. `models2wad.py` converts others when Pillow is installed. A skin over 1024 pixels wide or high is made smaller |
 | Definitions | GZDoom's `MODELDEF`: `Path`, `Model` 0 to 7, `Skin`, `SurfaceSkin`, `Scale`, `Offset`, `ZOffset`, `AngleOffset`, `PitchOffset`, `RollOffset`, `Rotating` and `Rotation-Speed`, `NoInterpolation`, `PitchFromMomentum`, `FrameIndex`, `Frame`. Others are ignored or named in the log. `#include` works only through `models2wad.py` |
 | `md2.dat` | as before (`SPRITE file.md2 scale offset`), but the offset now goes up; it went north |
 

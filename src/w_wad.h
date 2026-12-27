@@ -116,7 +116,8 @@ typedef enum {
  // Other namespaces
    LNS_patch,  // PP_START to PP_END
    LNS_dehacked,
-   LNS_legacy
+   LNS_legacy,
+   LNS_hires   // HI_START to HI_END: found only when asked for, as each has the name of the texture it is for
 } lump_namespace_e;
 
 

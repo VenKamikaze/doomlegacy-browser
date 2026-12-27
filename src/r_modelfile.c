@@ -319,7 +319,7 @@ void  MF_Free_Image( mf_image_t * im )
 static mf_image_t *  new_image( uint32_t w, uint32_t h )
 {
     mf_image_t *  im;
-    if( ! w || w > MAX_SIDE || ! h || h > MAX_SIDE )  return fail( "image: a side is 0 or too large" );
+    if( ! w || w > 2*MAX_SIDE || ! h || h > 2*MAX_SIDE || w*h > MAX_SIDE*MAX_SIDE )  return fail( "image: a side is 0 or too large" );
     im = calloc( 1, sizeof(*im) );
     if( im )  im->rgba = calloc( (size_t) w * h, 4 );
     if( ! im || ! im->rgba )
@@ -459,8 +459,10 @@ typedef struct {
     size_t     n, max;
 } inflate_t;
 
+#define FAST_BITS  9
 typedef struct {
     uint16_t   count[16], symbol[288];
+    uint16_t   fast[1 << FAST_BITS];    // by the next bits: symbol*16 + length; 0 = a longer code
 } huff_t;
 
 static uint32_t  getbits( inflate_t * z, int n )
@@ -494,12 +496,35 @@ static int  make_huff( huff_t * h, const uint8_t * len, int n )
     offs[1] = 0;
     for( i=1; i<15; i++ )  offs[i+1] = offs[i] + h->count[i];
     for( i=0; i<n; i++ )  if( len[i] )  h->symbol[ offs[len[i]]++ ] = i;
+    {
+        // the codes in order of length; their bits come first bit first
+        int  code = 0, at = 0, l, k;
+        for( l=1; l<=FAST_BITS; l++, code <<= 1 )
+            for( k=0; k<h->count[l]; k++, code++, at++ )
+            {
+                int  rev = 0, b;
+                for( b=0; b<l; b++ )  if( code & (1 << b) )  rev |= 1 << (l-1-b);
+                for( ; rev < (1 << FAST_BITS); rev += 1 << l )  h->fast[rev] = h->symbol[at] << 4 | l;
+            }
+    }
     return 1;
 }
 
 static int  getsym( inflate_t * z, const huff_t * h )
 {
     int  code = 0, first = 0, index = 0, l;
+    while( z->nbits < FAST_BITS && z->p < z->end )
+    {
+        z->bits |= (uint32_t) *z->p++ << z->nbits;
+        z->nbits += 8;
+    }
+    l = h->fast[ z->bits & ((1 << FAST_BITS) - 1) ];
+    if( l && (l & 15) <= z->nbits )
+    {
+        z->bits >>= l & 15;
+        z->nbits -= l & 15;
+        return l >> 4;
+    }
     for( l=1; l<16; l++ )
     {
         code |= getbits( z, 1 );
@@ -542,8 +567,7 @@ static void  inflate_codes( inflate_t * z, const huff_t * lit, const huff_t * di
     }
 }
 
-// Fills out; returns whether it was all there.
-static int  inflate_zlib( const uint8_t * p, size_t size, uint8_t * out, size_t max )
+int  MF_Inflate( const uint8_t * p, size_t size, uint8_t * out, size_t max )
 {
     static const uint8_t  order[19] = { 16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15 };
     inflate_t  z;
@@ -551,9 +575,8 @@ static int  inflate_zlib( const uint8_t * p, size_t size, uint8_t * out, size_t 
     uint8_t    len[320];
     int        last = 0, i;
 
-    if( size < 2 || (p[0] & 15) != 8 || (p[1] & 0x20) )  return 0;
     memset( &z, 0, sizeof(z) );
-    z.p = p + 2;  z.end = p + size;  z.out = out;  z.max = max;
+    z.p = p;  z.end = p + size;  z.out = out;  z.max = max;
     while( ! last && ! z.bad )
     {
         last = getbits( &z, 1 );
@@ -562,7 +585,8 @@ static int  inflate_zlib( const uint8_t * p, size_t size, uint8_t * out, size_t 
          case 0:
           {
             size_t  n;
-            z.bits = 0;  z.nbits = 0;       // to a whole byte
+            z.p -= z.nbits / 8;             // to a whole byte: those that were read ahead go back
+            z.bits = 0;  z.nbits = 0;
             if( z.end - z.p < 4 )  return 0;
             n = u16( z.p );
             if( (n ^ 0xFFFF) != u16( z.p + 2 ) )  return 0;
@@ -615,10 +639,19 @@ static int  inflate_zlib( const uint8_t * p, size_t size, uint8_t * out, size_t 
 
 static const uint8_t  png_mark[8] = { 0x89, 'P', 'N', 'G', 13, 10, 26, 10 };
 
-// 1 to 8 bits (16 is read as 8), any colour type, not interlaced.
+static int  inflate_zlib( const uint8_t * p, size_t size, uint8_t * out, size_t max )
+{
+    if( size < 2 || (p[0] & 15) != 8 || (p[1] & 0x20) )  return 0;
+    return MF_Inflate( p + 2, size - 2, out, max );
+}
+
+// 1 to 8 bits (16 is read as 8), any colour type.  An interlaced one is seven pictures, of every 8th pixel and so on.
 static mf_image_t *  read_png( const uint8_t * d, size_t size )
 {
-    uint32_t  w = 0, h = 0, depth = 0, type = 0, ch, line, x, y, bpp;
+    static const uint8_t  passes[8][4] = {{0,0,8,8}, {4,0,8,8}, {0,4,4,8}, {2,0,4,4}, {0,2,2,4}, {1,0,2,2}, {0,1,1,2}, {0,0,1,1}};
+    uint32_t  w = 0, h = 0, depth = 0, type = 0, ch, line, x, y, bpp, pw, ph;
+    int       interlaced = 0, pass;
+    uint8_t * part;
     size_t    pos = 8, zn = 0, i, rawsize;
     uint8_t   pal[256*4];
     uint8_t * zdata = NULL, * raw = NULL;
@@ -636,7 +669,7 @@ static mf_image_t *  read_png( const uint8_t * d, size_t size )
         if( ! memcmp( c-4, "IHDR", 4 ) && n >= 13 )
         {
             w = b32( c );  h = b32( c+4 );  depth = c[8];  type = c[9];
-            if( c[12] )  { fail( "PNG: interlaced" );  goto done; }
+            interlaced = c[12];
         }
         else if( ! memcmp( c-4, "PLTE", 4 ) )
             for( i=0; i < n/3 && i<256; i++ )  memcpy( pal + i*4, c + i*3, 3 );
@@ -655,9 +688,15 @@ static mf_image_t *  read_png( const uint8_t * d, size_t size )
         { fail( "PNG: unknown kind" );  goto done; }
     im = new_image( w, h );
     if( ! im )  goto done;
-    line = (w * ch * depth + 7) / 8;
+#define PASS_SIZE()  ( pw = (w + passes[pass][2] - 1 - passes[pass][0]) / passes[pass][2], \
+                       ph = (h + passes[pass][3] - 1 - passes[pass][1]) / passes[pass][3], line = (pw * ch * depth + 7) / 8 )
     bpp = ( ch * depth + 7 ) / 8;
-    rawsize = (size_t)( line + 1 ) * h;
+    rawsize = 0;
+    for( pass = interlaced ? 0 : 7; pass < ( interlaced ? 7 : 8 ); pass++ )
+    {
+        PASS_SIZE();
+        if( pw )  rawsize += (size_t)( line + 1 ) * ph;
+    }
     raw = malloc( rawsize );
     if( ! raw || ! inflate_zlib( zdata, zn, raw, rawsize ) )
     {
@@ -666,9 +705,14 @@ static mf_image_t *  read_png( const uint8_t * d, size_t size )
         im = NULL;
         goto done;
     }
-    for( y=0; y<h; y++ )
+    part = raw;
+    for( pass = interlaced ? 0 : 7; pass < ( interlaced ? 7 : 8 ); pass++ )
     {
-        uint8_t * r = raw + (size_t) y * (line+1), * up = y ? r - line : NULL;
+    PASS_SIZE();
+    if( ! pw )  continue;
+    for( y=0; y<ph; y++ )
+    {
+        uint8_t * r = part + (size_t) y * (line+1), * up = y ? r - line : NULL;
         int       f = *r++;
         for( x=0; x<line; x++ )
         {
@@ -682,9 +726,9 @@ static mf_image_t *  read_png( const uint8_t * d, size_t size )
                 r[x] += ( pa <= pb && pa <= pc ) ? a : ( pb <= pc ) ? b : c;
             }
         }
-        for( x=0; x<w; x++ )
+        for( x=0; x<pw; x++ )
         {
-            uint8_t *  o = im->rgba + ((size_t) y*w + x)*4;
+            uint8_t *  o = im->rgba + ((size_t)( y * passes[pass][3] + passes[pass][1] )*w + x * passes[pass][2] + passes[pass][0])*4;
             const uint8_t * s = r + (size_t) x * bpp;
             int  k = depth / 8;     // bytes a sample
             if( depth < 8 )
@@ -709,6 +753,9 @@ static mf_image_t *  read_png( const uint8_t * d, size_t size )
             }
         }
     }
+    part += (size_t)( line + 1 ) * ph;
+    }
+#undef PASS_SIZE
     finish( im );
 done:
     free( zdata );
@@ -731,4 +778,104 @@ mf_image_t *  MF_Read_Image( const uint8_t * d, size_t size )
     if( size >= 128 && d[0] == 10 && d[1] <= 5 && d[2] == 1 )  return read_pcx( d, size );
     if( tga_ok( d, size ) )  return read_tga( d, size );
     return fail( "neither PCX, PNG nor TGA" );
+}
+
+
+// ---- Another size ------------------------------------------------------------------------------------------------
+
+// Half as wide and/or high: the average, where a pixel counts by its alpha, so that the colour of a hole does not show at its edge.
+static void  halve( mf_image_t * im, int dx, int dy )
+{
+    int  w = im->width / dx, h = im->height / dy, x, y, c, i, n = dx * dy;
+    uint8_t * o = im->rgba;     // it is never ahead of what is read
+    for( y=0; y<h; y++ )
+        for( x=0; x<w; x++, o+=4 )
+        {
+            const uint8_t * s = im->rgba + ( (size_t)( y * dy ) * im->width + x * dx ) * 4;
+            unsigned  sum[4] = {0,0,0,0}, plain[3] = {0,0,0};
+            for( i=0; i<n; i++ )
+            {
+                const uint8_t * p = s + ( (size_t)( i / dx ) * im->width + i % dx ) * 4;
+                for( c=0; c<3; c++ )  { sum[c] += p[c] * p[3];  plain[c] += p[c]; }
+                sum[3] += p[3];
+            }
+            for( c=0; c<3; c++ )  o[c] = sum[3] ? ( sum[c] + sum[3]/2 ) / sum[3] : plain[c] / n;
+            o[3] = ( sum[3] + n/2 ) / n;
+        }
+    im->width = w;
+    im->height = h;
+}
+
+// What cannot be seen gets the colour of what is next to it: many pictures have cyan or white there, and it would show as an edge when the
+// picture is made larger, or filtered by the graphics card.
+static void  fill_holes( uint8_t * p, int w, int h )
+{
+    int  n = w * h, i, x, y, c, hw = (w+1) / 2, hh = (h+1) / 2;
+    uint8_t * half;
+
+    for( i=0; i<n && p[i*4+3]; i++ ) ;
+    if( i == n || n == 1 )  return;
+    half = malloc( (size_t) hw * hh * 4 );      // each the mean of the 1 to 4 below that can be seen
+    if( ! half )  return;
+    for( y=0; y<hh; y++ )
+        for( x=0; x<hw; x++ )
+        {
+            int  sum[3] = { 0, 0, 0 }, k = 0;
+            uint8_t * o = half + ( (size_t) y * hw + x ) * 4;
+            for( i=0; i<4; i++ )
+            {
+                int  sx = 2*x + (i & 1), sy = 2*y + (i >> 1);
+                const uint8_t * s = p + ( (size_t) sy * w + sx ) * 4;
+                if( sx >= w || sy >= h || ! s[3] )  continue;
+                for( c=0; c<3; c++ )  sum[c] += s[c];
+                k++;
+            }
+            for( c=0; c<3; c++ )  o[c] = k ? sum[c] / k : 0;
+            o[3] = k ? 255 : 0;
+        }
+    fill_holes( half, hw, hh );
+    for( y=0; y<h; y++ )
+        for( x=0; x<w; x++ )
+        {
+            uint8_t * o = p + ( (size_t) y * w + x ) * 4;
+            if( ! o[3] )  memcpy( o, half + ( (size_t)( y/2 ) * hw + x/2 ) * 4, 3 );
+        }
+    free( half );
+}
+
+uint8_t *  MF_Scale_Image( mf_image_t * im, int w, int h )
+{
+    uint8_t * out, * o;
+    int  x, y, c;
+    while( im->width >= 2*w || im->height >= 2*h )
+        halve( im, ( im->width >= 2*w ) ? 2 : 1, ( im->height >= 2*h ) ? 2 : 1 );
+    if( im->has_alpha )  fill_holes( im->rgba, im->width, im->height );
+    if( im->width == w && im->height == h )
+    {
+        out = im->rgba;
+        im->rgba = NULL;
+        return out;
+    }
+    out = o = malloc( (size_t) w * h * 4 );
+    if( ! out )  return NULL;
+    for( y=0; y<h; y++ )
+    {
+        float  fy = (y + 0.5f) * im->height / h - 0.5f;
+        int    y0 = floorf( fy ), y1 = y0 + 1;
+        float  ty = fy - y0;
+        if( y0 < 0 )  y0 = 0;
+        if( y1 >= im->height )  y1 = im->height - 1;
+        for( x=0; x<w; x++, o+=4 )
+        {
+            float  fx = (x + 0.5f) * im->width / w - 0.5f;
+            int    x0 = floorf( fx ), x1 = x0 + 1;
+            float  tx = fx - x0;
+            const uint8_t * r0 = im->rgba + (size_t) y0 * im->width * 4, * r1 = im->rgba + (size_t) y1 * im->width * 4;
+            if( x0 < 0 )  x0 = 0;
+            if( x1 >= im->width )  x1 = im->width - 1;
+            for( c=0; c<4; c++ )
+                o[c] = ( r0[x0*4+c] * (1-tx) + r0[x1*4+c] * tx ) * (1-ty) + ( r1[x0*4+c] * (1-tx) + r1[x1*4+c] * tx ) * ty + 0.5f;
+        }
+    }
+    return out;
 }

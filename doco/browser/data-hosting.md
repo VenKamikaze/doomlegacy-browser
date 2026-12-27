@@ -99,7 +99,7 @@ Modules: `mod_mime`, `mod_filter` (for `AddOutputFilterByType` in 2.4), `mod_def
 <VirtualHost *:443>
     ServerName game.example.org
     DocumentRoot /srv/http/games/doom
-    # index.html, config.js, iwads.js, data.js, pwads.js, page.js, lobby.js, page.css, doomlegacy.js, doomlegacy.wasm,
+    # index.html, config.js, iwads.js, data.js, pwads.js, hires.js, page.js, lobby.js, page.css, doomlegacy.js, doomlegacy.wasm,
     # legacy.wad and doom1.wad
 
     # Only matters when config.js has revalidate: true. mod_deflate rewrites the ETag of a compressed

@@ -306,6 +306,7 @@
 #include "hw_glob.h"
 #include "hw_light.h"
 #include "hw_model.h"
+#include "hw_hires.h"
 
 #include "doomstat.h"
 #include "i_video.h"
@@ -4254,7 +4255,8 @@ void HWR_DrawSkyBackground(player_t * player, byte upper_lower)
         v[0].tow = v[1].tow = bte / sky_height;
    
         // drawflags = 0
-        HWD.pfnSetTexture( &sky_mipmap );
+        if( ! HWR_Hires_Sky() )
+            HWD.pfnSetTexture( &sky_mipmap );
         HWD.pfnDrawPolygon(NULL, v, 4, 0);
     }
 }
@@ -4360,6 +4362,8 @@ void HWR_RenderPlayerView(byte pind, player_t * player)
 {
     // viewnumber = pind, because [0] is upper splitscreen
     //static float    distance = BASEVIDWIDTH;
+
+    if( pind == 0 )  HWR_Hires_NewFrame();
 
     // Palette moved to R_SetupFrame.
 

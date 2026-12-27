@@ -33,7 +33,7 @@ OPTLEV   ?= -O2
 CC       := emcc
 
 SRC_MAIN := screen v_video r_draw r_plane r_segs r_sky r_things r_splats \
-  r_model r_modelfile r_modelsw r_bsp r_data r_main z_zone p_sight p_mobj p_enemy p_user p_inter p_pspr \
+  r_model r_modelfile r_modelsw r_hires r_bsp r_data r_main z_zone p_sight p_mobj p_enemy p_user p_inter p_pspr \
   p_lights p_ceilng p_doors p_plats p_floor p_spec p_switch p_genlin p_telept \
   p_tick p_fab p_info p_setup p_blockmap p_extnodes p_map p_maputl p_heretic \
   p_hsight p_chex umapinfo sb_bar hu_stuff st_lib st_stuff t_array t_func \
@@ -55,7 +55,7 @@ HW_DEFS  :=
 HW_LD    :=
 else
 SRC_SDL  += webgl_sdl
-SRC_HW   := hw_bsp hw_cache hw_draw hw_light hw_main hw_model hw_trick r_webgl/r_webgl
+SRC_HW   := hw_bsp hw_cache hw_draw hw_light hw_main hw_model hw_hires hw_trick r_webgl/r_webgl
 HW_DEFS  := -DHWRENDER
 HW_LD    := -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2
 endif
@@ -120,7 +120,7 @@ FORCE:
 $(BUILD)/objs/sdl/i_web.o $(BUILD)/objs/i_vnet.o: $(FLAGS_STAMP)
 
 TARGET := $(BUILD)/bin/doomlegacy.js
-PAGE   := index.html page.js page.css config.js iwads.js data.js pwads.js lobby.js
+PAGE   := index.html page.js page.css config.js iwads.js data.js pwads.js hires.js lobby.js
 SITE   := $(addprefix $(BUILD)/bin/,$(PAGE) legacy.wad)
 
 all: $(TARGET) $(SITE)

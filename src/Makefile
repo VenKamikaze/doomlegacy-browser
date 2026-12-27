@@ -777,7 +777,7 @@ ifeq ($(SMIF), SDL)
   MAINOBJ:=i_main.o
   CDMUSOBJ:=i_cdmus.o
   SMIFOBJS:=i_system.o i_video.o i_sound.o i_net.o \
-    hw_bsp.o hw_draw.o hw_light.o hw_main.o hw_model.o hw_cache.o hw_trick.o \
+    hw_bsp.o hw_draw.o hw_light.o hw_main.o hw_model.o hw_hires.o hw_cache.o hw_trick.o \
     r_opengl.o ogl_sdl.o hwsym_sdl.o \
     filesrch.o dosstr.o endtxt.o
 
@@ -980,7 +980,7 @@ ifeq ($(SMIF), LINUX_X11)
   MAINOBJ:=i_main.o
   CDMUSOBJ:=i_cdmus.o
   SMIFOBJS:=i_system.o i_sound.o i_net.o \
-    hw_bsp.o hw_draw.o hw_light.o hw_main.o hw_model.o hw_cache.o hw_trick.o \
+    hw_bsp.o hw_draw.o hw_light.o hw_main.o hw_model.o hw_hires.o hw_cache.o hw_trick.o \
     r_opengl.o ogl_x11.o \
     searchp.o filesrch.o dosstr.o endtxt.o
 
@@ -1065,7 +1065,7 @@ ifeq ($(SMIF), FREEBSD_X11)
   MAINOBJ:=i_main.o
   CDMUSOBJ:=i_cdmus_fbsd.o
   SMIFOBJS:=i_system.o i_sound.o i_net.o \
-    hw_bsp.o hw_draw.o hw_light.o hw_main.o hw_model.o hw_cache.o hw_trick.o \
+    hw_bsp.o hw_draw.o hw_light.o hw_main.o hw_model.o hw_hires.o hw_cache.o hw_trick.o \
     searchp.o filesrch.o dosstr.o endtxt.o
 
   INSTALL_SUPPL:=r_opengl.so
@@ -1377,7 +1377,7 @@ endif
 # objs that are in main directories
 MOBJS:=\
 screen.o v_video.o \
-r_draw.o r_plane.o r_segs.o r_sky.o r_things.o r_splats.o r_model.o r_modelfile.o r_modelsw.o \
+r_draw.o r_plane.o r_segs.o r_sky.o r_things.o r_splats.o r_model.o r_modelfile.o r_modelsw.o r_hires.o \
 r_bsp.o r_data.o r_main.o \
 z_zone.o \
 p_sight.o p_mobj.o p_enemy.o p_user.o p_inter.o p_pspr.o \

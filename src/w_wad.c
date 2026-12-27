@@ -187,7 +187,7 @@ typedef struct {
 } marker_ident_t;
 
 // At the end of each section, return to LNS_global namespace.
-#define NUM_MARKER_IDENT   12
+#define NUM_MARKER_IDENT   14
 // Fill each string with 0, out to 8 characters.
 marker_ident_t  marker_ident[ NUM_MARKER_IDENT ] =
 {
@@ -203,6 +203,8 @@ marker_ident_t  marker_ident[ NUM_MARKER_IDENT ] =
    { "FF_END\0\0",    LNS_global },
    { "PP_START",  LNS_patch },  // PP_START to PP_END
    { "PP_END\0\0",    LNS_global },
+   { "HI_START",  LNS_hires },  // HI_START to HI_END, see r_hires.c
+   { "HI_END\0\0",    LNS_global },
 };
 
 
@@ -770,6 +772,8 @@ lumpnum_t  W_Check_Namespace (const char* name, lump_namespace_e within_namespac
             // Fast numerical name compare.
             if ( *(uint64_t *)lump_p->name == name8.namecode )
             {
+                if( lump_p->lump_namespace == LNS_hires && within_namespace != LNS_hires )
+                    continue;
                 // Name matches.
                 // Check if lump is from the wanted namespace.
                 if( within_namespace == LNS_any
@@ -828,7 +832,8 @@ lumpnum_t  W_CheckNumForNamePwad (const char* name, int wadid, int startlump)
         for (i = startlump; i<wadfiles[wadid]->numlumps; i++,lump_p++)
         {
             // Fast numerical name compare.
-            if ( *(uint64_t *)lump_p->name == name8.namecode )
+            if ( *(uint64_t *)lump_p->name == name8.namecode
+                 && lump_p->lump_namespace != LNS_hires )
             {
                 return WADLUMP(wadid,i);
             }

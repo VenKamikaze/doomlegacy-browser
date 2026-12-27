@@ -452,6 +452,7 @@
     useDownloadBtn.hidden = !(show && st === 'ready' && d && d.source === 'local');
     dataInfoEl.hidden = !(show && dataInfoEl.textContent);
     if (window.DlPwads) { DlPwads.show(show); }
+    if (window.DlHires) { DlHires.show(show); }
     notesEl.hidden = !notesEl.textContent;
   }
   function setNotes(list) { notesEl.textContent = list.filter(Boolean).join('\n'); notesEl.hidden = !notesEl.textContent; }
@@ -566,6 +567,7 @@
     return ready.then(function () {
       FS.chdir(WORK_DIR);   // writable: the join's $$$.sav goes to the working directory
       if (window.DlPwads) { DlPwads.attach(FS, WORK_DIR); }      // the kept PWADs go in /work
+      if (window.DlHires) { DlHires.attach(FS, WORK_DIR); }
       // legacy.wad is part of the build, not game data: served next to the page and left to the HTTP cache (data-hosting.md).
       return fetchBytes('legacy.wad', 'legacy.wad').then(function (b) { FS.writeFile(WORK_DIR + '/legacy.wad', b); });
     }).then(function () {
@@ -638,6 +640,11 @@
       // the kept PWADs are still being put in place, or a file is being checked: start when that is done
       showStatus('Getting the PWADs ready...');
       DlPwads.whenReady().then(function () { showStatus(''); start(); });
+      return;
+    }
+    if (window.DlHires && !DlHires.settled()) {
+      showStatus('Getting the texture pack ready...');
+      DlHires.whenReady().then(function () { showStatus(''); start(); });
       return;
     }
     startBtn.hidden = true;
@@ -852,6 +859,7 @@
                    onBusy: function (b) { if (startBtn) { startBtn.disabled = b; } },
                    onChange: function (l) { if (window.DlLobby && FS) { DlLobby.pwadsChanged(FS, l.map(function (e) { return WORK_DIR + '/' + e.name; })); } } });
   }
+  if (window.DlHires) { DlHires.init({ hooks: { idb: TEST ? params.get('pwadidb') || '' : '' } }); }
   if (window.DlLobby) {
     DlLobby.init({ relay: NET.relay, note: NET.note, direct: NET.direct, forceDirect: TEST && LOOPBACK ? params.get('direct') : null, start: start, started: function () { return running; } });
   }

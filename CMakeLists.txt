@@ -163,7 +163,7 @@ message( STATUS "Current source directory: ${CMAKE_CURRENT_SOURCE_DIR}" )
 set(SRC
   tables.c info.c dstrings.c
   screen.c v_video.c
-  r_draw.c r_plane.c r_segs.c r_sky.c r_things.c r_splats.c r_model.c r_modelfile.c r_modelsw.c r_bsp.c r_data.c r_main.c
+  r_draw.c r_plane.c r_segs.c r_sky.c r_things.c r_splats.c r_model.c r_modelfile.c r_modelsw.c r_hires.c r_bsp.c r_data.c r_main.c
   z_zone.c
   p_sight.c p_mobj.c p_enemy.c p_user.c p_inter.c p_pspr.c
   p_lights.c p_ceilng.c p_doors.c p_plats.c p_floor.c p_spec.c

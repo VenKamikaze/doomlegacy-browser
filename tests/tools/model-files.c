@@ -2,6 +2,7 @@
 //
 // For tests/model-files.sh: src/r_modelfile.c by itself.
 //   model-files image FILE OUT       the pixels of an image, as raw RGBA; prints "width height has_alpha"
+//   model-files scale FILE W H OUT   the same at another size
 //   model-files model FILE           prints what is in a model
 //   model-files fuzz SEED N FILE...  N times: one of the files with some bytes changed, or cut off; reads it, and walks all it gave
 
@@ -63,6 +64,21 @@ int  main( int argc, char ** argv )
         f = fopen( argv[3], "wb" );
         fwrite( im->rgba, 4, (size_t) im->width * im->height, f );
         fclose( f );
+        MF_Free_Image( im );
+        free( d );
+        return 0;
+    }
+    if( argc == 6 && ! strcmp( argv[1], "scale" ) )
+    {
+        uint8_t *  d = slurp( argv[2], & size ), * o;
+        mf_image_t *  im = MF_Read_Image( d, size );
+        int  w = atoi( argv[3] ), h = atoi( argv[4] );
+        FILE *  f;
+        if( ! im || ! (o = MF_Scale_Image( im, w, h )) )  { printf( "%s\n", mf_error );  return 1; }
+        f = fopen( argv[5], "wb" );
+        fwrite( o, 4, (size_t) w * h, f );
+        fclose( f );
+        free( o );
         MF_Free_Image( im );
         free( d );
         return 0;
@@ -131,7 +147,17 @@ int  main( int argc, char ** argv )
             m = MF_Read_Model( d, len );
             if( m )  { good++;  sum += walk( m );  MF_Free_Model( m ); }
             im = MF_Read_Image( d, len );
-            if( im )  { good++;  sum += im->rgba[ (size_t) im->width * im->height * 4 - 1 ];  MF_Free_Image( im ); }
+            if( im )
+            {
+                uint8_t * o;
+                int  w = 1 << rnd() % 8, h = 1 << rnd() % 8;
+                good++;
+                sum += im->rgba[ (size_t) im->width * im->height * 4 - 1 ];
+                o = MF_Scale_Image( im, w, h );
+                if( o )  sum += o[ w*h*4 - 1 ];
+                free( o );
+                MF_Free_Image( im );
+            }
             free( d );
         }
         printf( "%i changed files, %i still read\n", n, good );

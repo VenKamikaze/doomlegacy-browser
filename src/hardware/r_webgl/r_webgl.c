@@ -547,11 +547,14 @@ static void  flush_textures( void )
     cur_texture = white_texture;
 }
 
-static void  set_filter( void )
+static void  set_filter( uint32_t tfflags )
 {
+    GLint  min = min_filter;
+    if( ( tfflags & TF_Mipmap ) && min != GL_NEAREST )  min = GL_LINEAR_MIPMAP_LINEAR;
+    if( min == GL_LINEAR_MIPMAP_LINEAR )  glGenerateMipmap( GL_TEXTURE_2D );
     glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, mag_filter );
-    glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, min_filter );
-    if( min_filter == GL_LINEAR_MIPMAP_LINEAR && max_aniso > 1 )
+    glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, min );
+    if( min == GL_LINEAR_MIPMAP_LINEAR && max_aniso > 1 )
         glTexParameterf( GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, max_aniso < 8 ? max_aniso : 8 );
 }
 
@@ -622,10 +625,9 @@ static void  wgl_SetTexture( FTextureInfo_t * t )
     glActiveTexture( GL_TEXTURE0 );
     glBindTexture( GL_TEXTURE_2D, id );
     glTexImage2D( GL_TEXTURE_2D, 0, GL_RGBA8, t->width, t->height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba );
-    if( min_filter == GL_LINEAR_MIPMAP_LINEAR )  glGenerateMipmap( GL_TEXTURE_2D );
     glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, (t->tfflags & TF_WRAPX) ? GL_REPEAT : GL_CLAMP_TO_EDGE );
     glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, (t->tfflags & TF_WRAPY) ? GL_REPEAT : GL_CLAMP_TO_EDGE );
-    set_filter();
+    set_filter( t->tfflags );
 
     t->downloaded = id;
     cur_texture = id;
@@ -834,7 +836,7 @@ static void  wgl_SetSpecialState( hwd_specialstate_e id, int value )
     }
 }
 
-// The old models' function, replaced by the models of brief 10; never called without md2 files, which a browser has not.
+// Triangles of a 3D model (hw_drv.h).
 static void  wgl_DrawModel( FSurfaceInfo_t * surf, const model_vertex_t * v, uint32_t nv, const uint32_t * index, uint32_t ni,
                             FBITFIELD polyflags )
 {

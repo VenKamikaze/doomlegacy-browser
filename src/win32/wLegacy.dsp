@@ -261,7 +261,15 @@ SOURCE=..\hardware\hw_main.h
 # End Source File
 # Begin Source File
 
+SOURCE=..\hardware\hw_hires.c
+# End Source File
+# Begin Source File
+
 SOURCE=..\hardware\hw_model.c
+# End Source File
+# Begin Source File
+
+SOURCE=..\hardware\hw_hires.h
 # End Source File
 # Begin Source File
 
@@ -636,6 +644,22 @@ SOURCE=..\R_sky.c
 # Begin Source File
 
 SOURCE=..\R_sky.h
+# End Source File
+# Begin Source File
+
+SOURCE=..\r_hires.c
+# End Source File
+# Begin Source File
+
+SOURCE=..\r_model.c
+# End Source File
+# Begin Source File
+
+SOURCE=..\r_modelfile.c
+# End Source File
+# Begin Source File
+
+SOURCE=..\r_modelsw.c
 # End Source File
 # Begin Source File
 
