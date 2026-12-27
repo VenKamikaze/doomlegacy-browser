@@ -281,6 +281,20 @@ void SCR_SetMode( byte change_flag )
             // sets vid.width, vid.height
     }
 #endif
+
+#ifdef HWRENDER
+    if( ret_value < 0 && rendermode != render_soft )
+    {
+        // The hardware renderer cannot start (no context, or no memory for it): back to software, rather than no picture.
+        // (One call deeper at most: the software renderer's failure is an I_Error, below.)
+        GenPrintf( EMSG_error, "OpenGL cannot start, using the software renderer.\n" );
+        cv_fullscreen.EV = 0;
+        set_drawmode = DRM_native;
+        drawmode_recalc = true;
+        SCR_SetMode( 1 );
+        return;
+    }
+#endif
    
     // The screens must be setup before any error or verbose messages are
     // printed, or else it will segfault on the bad screen ptr.

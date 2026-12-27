@@ -82,6 +82,8 @@
 #include "doomstat.h"
 
 #include "hw_glob.h"
+#include "hw_main.h"
+#include "z_zone.h"
 #include "r_local.h"
 #include "i_system.h"
 
@@ -814,6 +816,15 @@ static fixed_t estimateFloorHeight(sector_t *thisSector)
 #define CORRECT_FLOAT_EXPERIMENTAL
 
 
+// Textures shown where a side has none, but the walls need one.  By side, 0 = none.
+side_standin_t *  HWR_side_standin = NULL;   // [numsides], PU_LEVEL
+
+static int  standin_texture( const side_t * sd )
+{
+    return ( sd->midtexture == 0 ) ? R_TextureNumForName("STONE2") : sd->midtexture;
+}
+
+
 // --------------------------------------------------------------------------
 // Some levels have missing sidedefs, which produces HOM, so let's try to
 // compensate for that
@@ -830,6 +841,8 @@ void HWR_CorrectSWTricks(void)
     sector_t **sectorList;
     sector_t *outSector;
     
+    if( HWR_side_standin )  Z_Free( HWR_side_standin );  // clears it
+
     if ( EN_heretic_hexen || (cv_grcorrecttricks.value == 0) )
         return;
     
@@ -964,6 +977,10 @@ void HWR_CorrectSWTricks(void)
 #endif
 
     // now for the missing textures
+    // In a table of this renderer.  The sides are the simulation's: a floor that rises by the shortest lower texture reads
+    // them, so a net game's players would drift apart if one of them used this renderer (bugs.md L139).
+    Z_Malloc( numsides * sizeof(side_standin_t), PU_LEVEL, (void **) &HWR_side_standin );  // sets HWR_side_standin
+    memset( HWR_side_standin, 0, numsides * sizeof(side_standin_t) );
     for(i=0; i<numlines; i++)
     {
         ld = &lines[i];
@@ -1001,24 +1018,14 @@ void HWR_CorrectSWTricks(void)
                     // now check if r-sidedef is correct
                     // texture num are either 0=no-texture, or valid
                     if(sdr->bottomtexture == 0)
-                    {
-                        if(sdr->midtexture == 0)
-                            sdr->bottomtexture = R_TextureNumForName("STONE2");
-                        else
-                            sdr->bottomtexture = sdr->midtexture;
-                    }
+                        HWR_side_standin[sdr - sides].bottom = standin_texture( sdr );
                 }
                 else if(secl->floorheight < secr->floorheight)
                 {
                     // now check if l-sidedef is correct
                     // texture num are either 0=no-texture, or valid
                     if(sdl->bottomtexture == 0)
-                    {
-                        if(sdl->midtexture == 0)
-                            sdl->bottomtexture = R_TextureNumForName("STONE2");
-                        else
-                            sdl->bottomtexture = sdl->midtexture;
-                    }
+                        HWR_side_standin[sdl - sides].bottom = standin_texture( sdl );
                 }
             }
 
@@ -1034,24 +1041,13 @@ void HWR_CorrectSWTricks(void)
                     // now check if r-sidedef is correct
                     // texture num are either 0=no-texture, or valid
                     if(sdr->toptexture == 0)
-                    {
-                        if(sdr->midtexture == 0)
-                            sdr->toptexture = R_TextureNumForName("STONE2");
-                        else
-                            sdr->toptexture = sdr->midtexture;
-                    }
+                        HWR_side_standin[sdr - sides].top = standin_texture( sdr );
                 }
                 else if(secl->ceilingheight > secr->ceilingheight)
                 {
                     // now check if l-sidedef is correct
                     if(sdl->toptexture == 0)
-                    {
-                        if(sdl->midtexture == 0)
-                            sdl->toptexture = R_TextureNumForName("STONE2");
-                        else
-                            sdl->toptexture = sdl->midtexture;
-
-                    }
+                        HWR_side_standin[sdl - sides].top = standin_texture( sdl );
                 }
             }
         } // if(NULL != secl)

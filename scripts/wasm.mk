@@ -5,13 +5,14 @@
 #   make -f scripts/wasm.mk -j4   (after sourcing emsdk_env.sh)
 #
 # Why not the upstream Makefile (as the native build does): for SDL it always
-# defines HWRENDER and links the OpenGL renderer objects and -lGL -lGLU, asks the
-# host's sdl2-config for flags, and has no way to leave those out. The wasm build
-# is software renderer only (D5), so this lists the sources itself. The list is
+# links the OpenGL 1 driver and -lGL -lGLU, asks the host's sdl2-config for flags,
+# and has no way to leave those out. So this lists the sources itself. The list is
 # the native build's object list (the compile lines of build-native.sh) without
-# hardware/*, sdl/ogl_sdl.c and sdl/hwsym_sdl.c (OpenGL), and without
-# sdl/dosstr.c (Emscripten's libc has strupr and strlwr).
-# It adds sdl/i_nohwr.c, stubs for the OpenGL symbols that sdl/i_video.c refers to.
+# sdl/dosstr.c (Emscripten's libc has strupr and strlwr), and with the hardware
+# renderer (hardware/hw_*.c) on a WebGL 2 driver, hardware/r_webgl/r_webgl.c and
+# sdl/webgl_sdl.c, in place of hardware/r_opengl/r_opengl.c, sdl/ogl_sdl.c and
+# sdl/hwsym_sdl.c (brief 09). NOGPU=1 builds without it, as before brief 09:
+# the software renderer only, with sdl/i_nohwr.c, stubs for what sdl/i_video.c refers to.
 #
 # Not built in: HAVE_ZLIB (compressed BSP nodes in some maps; the zlib port is not
 # in the seeded cache), HAVE_LIBZIP (pk3 files), HAVE_DLOPEN, IPX (i_tcp.c).
@@ -41,15 +42,29 @@ SRC_MAIN := screen v_video r_draw r_plane r_segs r_sky r_things r_splats \
   am_map md5 m_menu m_misc m_argv m_bbox m_fixed m_swap m_cheat m_random \
   console command p_saveg tables info infoext dstrings dehacked w_wad w_zip \
   d_netcmd d_clisrv d_net d_netfil i_tcp d_items d_main test_dump
-SRC_SDL  := i_system i_video i_sound i_net filesrch endtxt i_main i_nohwr i_web
+SRC_SDL  := i_system i_video i_sound i_net filesrch endtxt i_main i_web
 SRC_UMI  := doom_umi_api doom_umi_parser doom_umi_lexer doom_umi_keywords
 # OPL music (brief M1): Chocolate Doom's OPL player and Nuked OPL3, in src/opl/.
 SRC_OPL  := opl opl_sdl opl_queue opl3 midifile memio mus2mid i_oplmusic opl_test
 
+# The GPU renderer. WebGL 2 for the whole build, SDL's renderer too: src/sdl/webgl_sdl.c says why.
+ifeq ($(NOGPU),1)
+SRC_SDL  += i_nohwr
+SRC_HW   :=
+HW_DEFS  :=
+HW_LD    :=
+else
+SRC_SDL  += webgl_sdl
+SRC_HW   := hw_bsp hw_cache hw_draw hw_light hw_main hw_md2 hw_trick r_webgl/r_webgl
+HW_DEFS  := -DHWRENDER
+HW_LD    := -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2
+endif
+
 SOURCES := $(addprefix src/,$(addsuffix .c,$(SRC_MAIN))) \
            $(addprefix src/sdl/,$(addsuffix .c,$(SRC_SDL))) \
            $(addprefix src/umapinfo/,$(addsuffix .c,$(SRC_UMI))) \
-           $(addprefix src/opl/,$(addsuffix .c,$(SRC_OPL)))
+           $(addprefix src/opl/,$(addsuffix .c,$(SRC_OPL))) \
+           $(addprefix src/hardware/,$(addsuffix .c,$(SRC_HW)))
 OBJS    := $(patsubst src/%.c,$(BUILD)/objs/%.o,$(SOURCES))
 
 # vnet (ext/vnet, a submodule; brief 04): all of its src/*.c with its own flags (C11, POSIX 2008; the ones
@@ -72,7 +87,7 @@ SDLFLAGS := -sUSE_SDL=2 -sUSE_SDL_MIXER=2
 # s_sound.c defines a global detect_music_type, which the static SDL2_mixer
 # (music.c) defines too; a shared library hides its own on native builds. Renaming
 # ours on the command line avoids both a clash and a source change.
-DEFS     := -DLINUX -DSDL2 -DSMIF_SDL -DHAVE_MIXER -DOPL_MUSIC -Ddetect_music_type=dl_detect_music_type
+DEFS     := -DLINUX -DSDL2 -DSMIF_SDL -DHAVE_MIXER -DOPL_MUSIC -Ddetect_music_type=dl_detect_music_type $(HW_DEFS)
 ifeq ($(NOASYNC),1)
 DEFS     += -DDL_NO_ASYNCIFY
 ASYNCFLAGS :=
@@ -86,17 +101,21 @@ CFLAGS   := -std=gnu17 -Wall $(OPTLEV) -ffp-contract=off -fno-strict-aliasing $(
 LDFLAGS  := $(OPTLEV) $(SDLFLAGS) -sSTACK_SIZE=2097152 -sINITIAL_MEMORY=134217728 \
   -sALLOW_MEMORY_GROWTH=1 -sEXIT_RUNTIME=1 -sFORCE_FILESYSTEM=1 \
   -sMODULARIZE=1 -sEXPORT_NAME=createDoomLegacy -sINVOKE_RUN=0 \
-  -sEXPORTED_RUNTIME_METHODS=FS,ENV,callMain,IDBFS -lidbfs.js $(VNET_LD) $(ASYNCFLAGS) $(EXTRA_LDFLAGS)
+  -sEXPORTED_RUNTIME_METHODS=FS,ENV,callMain,IDBFS -lidbfs.js $(VNET_LD) $(HW_LD) $(ASYNCFLAGS) $(EXTRA_LDFLAGS)
 
 .DEFAULT_GOAL := all
 
-# Changing NOASYNC, EXTRA_LDFLAGS or whether vnet is there must rebuild what depends on them: a stamp that
-# changes with them.
+# Changing NOASYNC, NOGPU, EXTRA_LDFLAGS or whether vnet is there must rebuild what depends on them: a stamp that
+# changes with them, and another for NOGPU, which every object depends on.
 FLAGS_STAMP := $(BUILD)/flags.stamp
 STAMP_TEXT := NOASYNC=$(NOASYNC) EXTRA_LDFLAGS=$(EXTRA_LDFLAGS) VNET=$(VNET)
 $(FLAGS_STAMP): FORCE
 	@mkdir -p $(dir $@)
 	@printf '%s\n' '$(STAMP_TEXT)' | cmp -s - $@ || printf '%s\n' '$(STAMP_TEXT)' > $@
+GPU_STAMP := $(BUILD)/gpu.stamp
+$(GPU_STAMP): FORCE
+	@mkdir -p $(dir $@)
+	@printf '%s\n' 'NOGPU=$(NOGPU)' | cmp -s - $@ || printf '%s\n' 'NOGPU=$(NOGPU)' > $@
 FORCE:
 $(BUILD)/objs/sdl/i_web.o $(BUILD)/objs/i_vnet.o: $(FLAGS_STAMP)
 
@@ -114,11 +133,11 @@ $(BUILD)/bin/%: web/%
 	@mkdir -p $(dir $@)
 	cp $< $@
 
-$(TARGET): $(OBJS) scripts/wasm.mk $(FLAGS_STAMP)
+$(TARGET): $(OBJS) scripts/wasm.mk $(FLAGS_STAMP) $(GPU_STAMP)
 	@mkdir -p $(dir $@)
 	$(CC) $(OBJS) $(LDFLAGS) -o $@
 
-$(BUILD)/objs/%.o: src/%.c scripts/wasm.mk
+$(BUILD)/objs/%.o: src/%.c scripts/wasm.mk $(GPU_STAMP)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 
@@ -127,7 +146,7 @@ $(BUILD)/objs/vnet-%.o: $(VNETDIR)/src/%.c scripts/wasm.mk
 	@mkdir -p $(dir $@)
 	$(CC) -O2 -Wall -Wextra -std=c11 -D_POSIX_C_SOURCE=200809L -I$(VNETDIR)/include -I$(VNETDIR)/src -MMD -MP -c $< -o $@
 
-$(BUILD)/objs/i_vnet.o: src/i_vnet.c scripts/wasm.mk
+$(BUILD)/objs/i_vnet.o: src/i_vnet.c scripts/wasm.mk $(GPU_STAMP)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(VNET_DEFS) -c $< -o $@
 

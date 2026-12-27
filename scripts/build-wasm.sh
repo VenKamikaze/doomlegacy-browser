@@ -13,8 +13,8 @@
 #   EM_CACHE=/tmp/cache scripts/build-wasm.sh   # a private Emscripten cache (seed it with
 #                                               # scripts/setup-emsdk.sh --with-ports)
 #
-# Needs Emscripten 6.0.13 (scripts/setup-emsdk.sh --with-ports). Software renderer
-# only (D5). The rules are in scripts/wasm.mk. Without -ffast-math.
+# Needs Emscripten 6.0.13 (scripts/setup-emsdk.sh --with-ports). The software renderer and
+# the GPU one (WebGL 2, doco/browser/09-gpu-renderer.md; NOGPU=1 leaves it out). The rules are in scripts/wasm.mk. Without -ffast-math.
 set -euo pipefail
 
 case "${1:-}" in

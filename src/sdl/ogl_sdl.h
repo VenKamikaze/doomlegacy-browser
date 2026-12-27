@@ -36,6 +36,11 @@ extern byte  ogl_active;
 
 boolean OglSdl_SetMode(int w, int h, byte req_fullscreen);
 
+#ifdef __EMSCRIPTEN__
+// webgl_sdl.c: false when the browser has no WebGL 2
+boolean OglSdl_Available(void);
+#endif
+
 void OglSdl_FinishUpdate(void);
 
 void OglSdl_Shutdown(void);

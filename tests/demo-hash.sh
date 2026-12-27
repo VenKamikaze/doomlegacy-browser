@@ -10,6 +10,8 @@
 #   tests/demo-hash.sh --jobs 3             # demos run at once (default 3)
 #   tests/demo-hash.sh --music              # the native build plays with music on (the OPL player, SDL's dummy
 #                                           # audio device) and without -nosound: music must not touch the simulation (brief M1)
+#   tests/demo-hash.sh --opengl             # the wasm build plays with the GPU renderer (09-gpu-renderer.md), the native one
+#                                           # still in software: the renderer must not touch the simulation
 #   tests/demo-hash.sh --native-bin FILE --wasm-dir DIR
 #
 # Needs scripts/build-native.sh, scripts/build-wasm.sh, scripts/fetch-test-data.sh.
@@ -29,11 +31,13 @@ only="."
 jobs=3
 fast=0
 audio_args="-nosound -nomusic"
+wasm_args=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --only) only="${2:?}"; shift 2 ;;
         --jobs) jobs="${2:?}"; shift 2 ;;
         --fast-math) fast=1; shift ;;
+        --opengl) wasm_args="-opengl"; shift ;;
         --music) audio_args=""; shift ;;
         --native-bin) native="${2:?}"; shift 2 ;;
         --wasm-dir) wasmdir="${2:?}"; shift 2 ;;
@@ -80,7 +84,7 @@ run_wasm() {
     mkdir -p "$dir"
     node "$root/tests/tools/run-wasm.js" --wasm "$wasmdir" --timeout "$wto" --iwad "$iwad" --demo "$demo" \
         --get o.bin="$dir/o.bin" --get o.bin.state="$dir/o.bin.state" \
-        -- -timedemo "$(basename "$demo")" -testdump o.bin "$@" > "$dir/out.txt" 2>&1
+        -- $wasm_args -timedemo "$(basename "$demo")" -testdump o.bin "$@" > "$dir/out.txt" 2>&1
     echo $? > "$dir/exit"
 }
 

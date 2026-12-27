@@ -125,6 +125,10 @@ void HWR_DrawPic(int x, int y, lumpnum_t lumpnum);
 
 void HWR_Register_Gr1Commands (void);
 void HWR_CorrectSWTricks(void);
+typedef struct {
+    int  top, bottom;
+} side_standin_t;
+extern side_standin_t *  HWR_side_standin;  // textures for sides that have none, by side (hw_trick.c)
 void transform_world_to_gr(float wx, float wy, float wz, /*OUT*/ float *gx, float *gy, float *gz );
 int HWR_TranstableToAlpha(int transtablenum, FSurfaceInfo_t *pSurf);
 

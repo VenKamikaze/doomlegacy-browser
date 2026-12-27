@@ -307,14 +307,11 @@ const char * configfile_drawmode_designator[] = {
   "32",  // DRM_32
   "bp",  // DRM_explicit_bpp,
   "n",   // DRM_native
-#ifdef HWRENDER
+  // Also without HWRENDER: -opengl, or a config file, asks for them before anyone knows that they cannot be had (bugs.md L138).
   "gl",  // DRM_opengl
   "mg",  // DRM_minigl
-#ifdef SMIF_WIN_NATIVE
   "wg",  // DRM_glide
   "wd",  // DRM_d3d
-#endif
-#endif
 };
 
 // name is usually limited to 8 char

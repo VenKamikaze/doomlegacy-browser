@@ -315,7 +315,7 @@ boolean OglSdl_SetMode(int w, int h, byte req_fullscreen)
     SDL_SetHint( SDL_HINT_RENDER_SCALE_QUALITY, "nearest" );  // nearest, linear, best
 
     sdl_window = SDL_CreateWindow( "Doom Legacy", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                                   req_width, req_height, window_reqflags );
+                                   w, h, window_reqflags );
     if( sdl_window == NULL)
         return false;  // Modes were prechecked, SDL should not fail.
 
@@ -335,8 +335,8 @@ boolean OglSdl_SetMode(int w, int h, byte req_fullscreen)
     // Not used in OpenGL drawmode
     vid.bitpp = SDL_BITSPERPIXEL( sdl_displaymode.format );
     vid.bytepp = (vid.bitpp + 7) >> 3;
-    vid.width = sdl_displaymode.w;
-    vid.height = sdl_displaymode.h;
+    // The window's size.  (sdl_displaymode is the size of the whole screen, wrong for a window: bugs.md L137.)
+    SDL_GL_GetDrawableSize( sdl_window, & vid.width, & vid.height );
     vid.ybytes = vid.width * vid.bytepp;
    
     if( verbose )

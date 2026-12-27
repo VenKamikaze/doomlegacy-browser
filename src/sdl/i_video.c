@@ -507,6 +507,10 @@ boolean  VID_Query_Modelist( byte request_drawmode, byte request_fullscreen, byt
     int num_modes = SDL_GetNumDisplayModes( display_index );
     int i;
 
+#ifdef __EMSCRIPTEN__
+    if( request_drawmode == DRM_opengl && ! OglSdl_Available() )  return false;
+#endif
+
     if( request_bitpp == 8 || request_drawmode == DRM_opengl )
     {
         // 8 bit palette mode
@@ -1080,8 +1084,8 @@ int VID_SetMode(modenum_t modenum)
     }
 
 #ifdef SDL2
-    // sdl_window is shared and required for both sw and hw.
-    if( (sdl_window == NULL) || (sdl_texture == NULL) )  goto fail;
+    // sdl_window is shared and required for both sw and hw.  The texture is only for sw (bugs.md L137).
+    if( (sdl_window == NULL) || (rendermode == render_soft && sdl_texture == NULL) )  goto fail;
 #else
     // vidSurface is shared and required for both sw and hw.
     if( vidSurface == NULL )  goto fail;
@@ -1171,6 +1175,11 @@ void I_StartupGraphics( void )
    
     graphics_state = VGS_startup;
     native_drawmode = DRM_native;
+
+#ifdef __EMSCRIPTEN__
+    // not offered in the menu when it cannot work
+    if( ! OglSdl_Available() )  drawmode_sel_avail[DRM_opengl] = 0;
+#endif
 
 #ifdef SDL2
     int vi;

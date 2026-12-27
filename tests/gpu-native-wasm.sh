@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# The GPU renderer in the browser (WebGL 2, src/hardware/r_webgl) draws what the native OpenGL renderer (r_opengl) draws.
+#
+#   tests/gpu-native-wasm.sh [case...]
+#   WASM_DIR=/some/other/bin tests/gpu-native-wasm.sh        # another WebAssembly build
+#
+# Each case runs the same command line in the native game (Mesa's software OpenGL, in a virtual X server) and in the wasm
+# game (headless Chromium), takes the game's own screenshot at the same tics, and compares: at most LIMIT % of the pixels may
+# have a colour channel off by more than 32 of 255. Two renderings of the same scene give 0.0 to 0.2 %; the rasterizers
+# differ by a pixel at edges. A screenshot now and then catches the neighbouring frame, so the view stands still at the tics
+# compared, and the water is in the middle of a step of its animation (8 tics each: tic % 8 = 5). The cases with "ff" use a map with every kind of Legacy 3D floor (tests/tools/make-3dfloor-map.py): it is walked
+# through, and looked at from several places. About a minute; two cases run at a time.
+#
+# Needs both builds, scripts/fetch-test-data.sh, xvfb-run and Mesa's llvmpipe (libgl1-mesa-dri on Debian, mesa on Arch).
+set -u
+cd "$(dirname "$0")/.."
+ROOT=$PWD
+NATIVE=$ROOT/build/native/bin
+WASM=${WASM_DIR:-$ROOT/build/wasm/bin}
+DATA=$ROOT/testdata
+LIMIT=1.0
+WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
+python3 tests/tools/make-3dfloor-map.py "$WORK/ff.wad" || exit 2
+
+# name | IWAD | tics of the screenshots | arguments
+CASES=$(cat <<'END'
+title|freedoom1.wad|60|
+e1m1|freedoom1.wad|40 100|-warp 1 1 -skill 3
+fov120|freedoom1.wad|50|-warp 1 1 -skill 3 -testcmd 6 'gr_fov 120'
+nearest|freedoom1.wad|50|-warp 1 1 -skill 3 -testcmd 5 'gr_filtermode Nearest'
+trilinear-fog|freedoom1.wad|50|-warp 1 1 -skill 3 -testcmd 5 'gr_filtermode Trilinear' -testcmd 6 'gr_fogdensity 900' -testcmd 7 'gr_fogcolor 804020'
+splitscreen|freedoom1.wad|60|-warp 1 1 -skill 3 -testcmd 5 'splitscreen 1'
+intermission|freedoom1.wad|200|-warp 1 1 -skill 3 -testcmd 20 'exitlevel'
+small-view|freedoom2.wad|60|-warp 30 -skill 3 -testcmd 6 'viewsize 7'
+ff-under-solid|freedoom2.wad|30|-file ff.wad -warp 1 -skill 3
+ff-to-water|freedoom2.wad|165|-file ff.wad -warp 1 -skill 3 -testwalk 40 115
+ff-in-water|freedoom2.wad|197|-file ff.wad -warp 1 -skill 3 -testwalk 40 150
+ff-fluid|freedoom2.wad|253|-file ff.wad -warp 1 -skill 3 -testwalk 40 205
+ff-in-fog|freedoom2.wad|293|-file ff.wad -warp 1 -skill 3 -testwalk 40 242
+ff-light|freedoom2.wad|309|-file ff.wad -warp 1 -skill 3 -testwalk 40 256
+END
+)
+
+one()     # name, IWAD, tics, arguments
+{
+    local d=$WORK/$1 iwad=$2 t i=0 last=0 bad=0 cmds=() gets=() put=()
+    local -a args; eval "args=($4)"
+    mkdir -p "$d/n/.doomlegacy"
+    ln -s "$NATIVE/legacy.wad" "$WORK/ff.wad" "$d/n/"
+    [[ "$4" == *ff.wad* ]] && put=(--put "$WORK/ff.wad")
+    for t in $3; do
+        cmds+=(-testcmd "$t" screenshot); gets+=(--get "$(printf 'DOOM%04d.tga=%s/w%d.tga' $i "$d" $i)"); i=$((i+1)); last=$t
+    done
+    local common=(-opengl -window -width 640 -height 480 "${args[@]}" "${cmds[@]}" -testquit $((last+3)))
+    ( cd "$d/n" && LIBGL_ALWAYS_SOFTWARE=1 timeout 90 xvfb-run -a -s "-screen 0 1280x1024x24" "$NATIVE/doomlegacy" -home "$d/n" \
+        -iwad "$DATA/$iwad" -nosound -nomusic -noendtext "${common[@]}" ) > "$d/n.log" 2>&1 < /dev/null &
+    timeout 100 node tests/tools/run-wasm.js --timeout 90 --wasm "$WASM" --iwad "$DATA/$iwad" "${put[@]}" "${gets[@]}" -- "${common[@]}" > "$d/w.log" 2>&1
+    wait
+    grep -q '^WebGL:' "$d/w.log" || { echo "FAIL: $1: the wasm game did not use WebGL"; bad=1; }
+    for ((t=0; t<i; t++)); do
+        local r
+        if r=$(python3 tests/tools/picture-diff.py "$d/n/$(printf 'DOOM%04d.tga' $t)" "$d/w$t.tga" $LIMIT 30 2>&1); then echo "ok:   $1, picture $t: $r"
+        else echo "FAIL: $1, picture $t: $r"; bad=1; fi
+    done
+    [ -n "${KEEP:-}" ] && { mkdir -p "$KEEP/$1"; cp "$d"/w*.tga "$d"/n/*.tga "$d"/*.log "$KEEP/$1/" 2>/dev/null; }
+    return $bad
+}
+
+fail=0 n=0 running=0
+while IFS='|' read -r name iwad tics args; do
+    [ $# -gt 0 ] && [[ " $* " != *" $name "* ]] && continue
+    n=$((n+1))
+    one "$name" "$iwad" "$tics" "$args" > "$WORK/$name.res" 2>&1 < /dev/null &
+    running=$((running+1))
+    if [ $running -ge 2 ]; then wait -n; running=$((running-1)); fi
+done <<< "$CASES"
+wait
+cat "$WORK"/*.res
+grep -q '^FAIL' "$WORK"/*.res && fail=1
+[ $n -gt 0 ] || { echo "no such case"; exit 2; }
+if [ $fail = 0 ]; then echo "PASS: $n cases, the browser's picture is the native one"; else echo "FAIL"; fi
+exit $fail

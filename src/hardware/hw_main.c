@@ -319,6 +319,9 @@
 #include "r_splats.h"
 #include "t_func.h"
 #include "st_stuff.h"
+#ifdef __EMSCRIPTEN__
+#include "r_webgl/r_webgl.h"   // gr_stats
+#endif
 
 
 // #define DEBUG_FIT_RATIO  1
@@ -1715,6 +1718,7 @@ static void HWR_StoreWallRange(float startfrac, float endfrac)
         // check TOP TEXTURE
         // texture num are either 0=no-texture, or valid
         int toptexnum = texturetranslation[gr_sidedef->toptexture];
+        if( gr_sidedef->toptexture == 0 && HWR_side_standin )  toptexnum = texturetranslation[ HWR_side_standin[gr_sidedef - sides].top ];
         if (worldbacktop < worldtop && toptexnum)
         {
             // Top pegging
@@ -1760,6 +1764,7 @@ static void HWR_StoreWallRange(float startfrac, float endfrac)
         // check BOTTOM TEXTURE
         // texture num are either 0=no-texture, or valid
         int bottomtexnum = texturetranslation[gr_sidedef->bottomtexture];
+        if( gr_sidedef->bottomtexture == 0 && HWR_side_standin )  bottomtexnum = texturetranslation[ HWR_side_standin[gr_sidedef - sides].bottom ];
         if (worldbackbottom > worldbottom && bottomtexnum)    //only if VISIBLE!!!
         {
             // Bottom pegging
@@ -4611,6 +4616,10 @@ static void Command_GrStats_f(void)
     CONS_Printf("Patch info headers : %7d kb\n", Z_TagUsage(PU_HWRPATCHINFO) >> 10);
     CONS_Printf("3D Texture cache   : %7d kb\n", Z_TagUsage(PU_HWRCACHE) >> 10);
     CONS_Printf("Plane polygon      : %7d kb\n", Z_TagUsage(PU_HWRPLANE) >> 10);
+#ifdef __EMSCRIPTEN__
+    CONS_Printf("WebGL, last frame  : %u polygons, %u vertices, %u draw calls, %u uploads, %u new textures\n",
+                wgl_frame_stats.polygons, wgl_frame_stats.vertices, wgl_frame_stats.draws, wgl_frame_stats.flushes, wgl_frame_stats.textures);
+#endif
 }
 
 // **************************************************************************

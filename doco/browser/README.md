@@ -34,6 +34,7 @@ The goal is Doom Legacy playable in a browser (Emscripten/WASM), **with its musi
 | M2 | [OPL driver setting](M2-opl-driver.md): the older DMX driver (Doom 1.666 and before, for the sound of Doom 1.1 on a Sound Blaster) as a menu choice | done (1 Dec 2026) |
 | M3 | [Doom 1.1's OPL driver](M3-opl-1-1.md): `opl_driver 1.1`, matched to a recording of Doom 1.1's title music on a Sound Blaster | done (1 Dec 2026; the user: "sounds pretty close") |
 | 08 | [Direct connections](08-direct-connections.md): vnet 0.6.0, two browsers of a room exchange datagrams over WebRTC when both players allow it | done, for testing (27 Dec 2026); play-test pending; vnet 0.6.0 not tagged yet |
+| 09 | [GPU renderer](09-gpu-renderer.md): the OpenGL renderer on WebGL 2, chosen in the menu; 3D floors as in native OpenGL | done (27 Dec 2026); play-test on real graphics cards pending |
 
 ## Settled decisions
 
@@ -43,7 +44,7 @@ Don't reopen these inside a brief. If one proves wrong, stop and ask the user.
 - **D2. Joining a game in progress is in scope.** It is Doom Legacy's savegame-based join (`d_clisrv.c:2348`, `2570-2600`); the survey chose this port for it.
 - **D3. The transport is vnet** (`v0.5.0`; 0.6.0 since brief 08), a submodule at `ext/vnet`, with `VNET_BACKEND_RELAY_AUTO`. A new `i_vnet.c` fills Doom Legacy's network driver table (`d_net.c:107-113`); plain UDP (`i_tcp.c`) stays for native builds.
 - **D4. The room creator is the server.** Doom Legacy's listen server runs inside the host's game.
-- **D5. The software renderer comes first.** Build without `HWRENDER` for wasm.
+- **D5. The software renderer comes first.** Build without `HWRENDER` for wasm. (Lifted by 09: the wasm build has the OpenGL renderer too, on WebGL 2; software stays the default, and `NOGPU=1` builds without the other.)
 - **D6. The blocking loops stay**, with ASYNCIFY yields (`survey.md` lists them).
 - **D7. The page fetches the data**, caches it in IndexedDB, and puts it on the game's WAD search path.
 - **D8. Music is in the first release** (the user, 19 Nov 2026: "Bobby Prince's music is an iconic part of doom"). Sound effects and music both, in the browser and natively. The music is played by **OPL3 emulation driven by the IWAD's own `GENMIDI` instrument bank** (Q5, option c): the DOS Sound Blaster/AdLib sound, with no extra data to download.
