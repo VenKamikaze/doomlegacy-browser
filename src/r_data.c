@@ -106,6 +106,8 @@
 #include "r_local.h"
 #include "r_sky.h"
 #include "r_data.h"
+#include "r_light32.h"
+#include "r_hiressw.h"
 #include "w_wad.h"
   // numwadfiles
 #include "z_zone.h"
@@ -2529,6 +2531,7 @@ void R_Clear_Colormaps()
 
   // extra_colormaps are always present [MAXCOLORMAPS]
   num_extra_colormaps = 0;
+  R_Light32_Clear();
   for(i = 0; i < MAXCOLORMAPS; i++)
   {
     extra_colormap_lumpnum[i] = NO_LUMP;
@@ -3216,7 +3219,7 @@ void R_Init_color8_translate ( RGBA_t * palette )
             }
         }
     }
-
+    R_Light32_Palette( palette );
 }
 #endif
 
@@ -3949,11 +3952,18 @@ void R_Init_rdata(void)
     }
 }
 
+boolean R_Colormap_Is_Made( int num )
+{
+    return ! VALID_LUMP( extra_colormap_lumpnum[num] );
+}
+
 // Upon change in rendermode.
 void R_rdata_setup_rendermode( void )
 {
     int i;
    
+    R_HiresSW_Free();
+    R_Light32_Clear();
     // Colormaps are depedent upon rendermode.
     for( i=0; i<num_extra_colormaps; i++ )
     {

@@ -25,9 +25,13 @@ static int   given;
 static char  pack[64];
 boolean  M_IsNextParm( void )  { return ! given; }
 char *   M_GetNextParm( void )  { given = 1;  return pack; }
+void  R_HiresSW_Free( void )  { }
 #ifdef HWRENDER
 void  HWR_Hires_OnChange( void )  { }
 #endif
+texture_t **  textures = NULL;      // of the sky, which is not tested here
+int           sky_texture = 0;
+int           sky_height = 128;
 
 static uint32_t  seed;
 static uint32_t  rnd( void )  { seed ^= seed << 13;  seed ^= seed >> 17;  seed ^= seed << 5;  return seed; }

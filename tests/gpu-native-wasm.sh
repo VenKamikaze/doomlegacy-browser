@@ -14,7 +14,8 @@
 # through, and looked at from several places. The cases with "model" have 3D models in place of the sprites
 # (tests/tools/make-model-wad.py), in the GPU renderer and in the software one (-software); the game is paused for the picture, as
 # a model is between two frames in every tic; and the picture must not be the one with sprites. The cases with "hires" have
-# a high-resolution texture pack (tests/tools/make-hires-pack.py), and must not be the picture without. The cases with "pk3" load a
+# a high-resolution texture pack (tests/tools/make-hires-pack.py), and must not be the picture without; -software shows it too. The cases with "light" have
+# coloured light and a flash of the palette, in full colour and in 256 (tests/soft-colour.sh). The cases with "pk3" load a
 # .pk3 (tests/tools/make-pk3.py; tests/pk3.sh compares it with a PWAD). Two minutes; two cases at a time.
 #
 # Needs both builds, scripts/fetch-test-data.sh, xvfb-run and Mesa's llvmpipe (libgl1-mesa-dri on Debian, mesa on Arch).
@@ -33,6 +34,7 @@ python3 tests/tools/make-model-wad.py "$WORK/gallery.wad" gallery || exit 2
 python3 tests/tools/make-hires-pack.py "$DATA/freedoom2.wad" "$WORK/hires.pk3" zdoom > /dev/null || exit 2
 python3 tests/tools/make-hires-pack.py "$DATA/freedoom2.wad" "$WORK/hires.wad" wad > /dev/null || exit 2
 python3 tests/tools/make-hires-pack.py "$DATA/freedoom1.wad" "$WORK/hires1.pk3" doomsday > /dev/null || exit 2
+python3 -I tests/tools/make-light-map.py "$WORK/light.wad" suit || exit 2
 python3 -I tests/tools/make-pk3.py "$DATA/freedoom2.wad" "$WORK/pk3" && cp "$WORK"/pk3/{mod,model,nodes}.pk3 "$WORK/" || exit 2
 
 # name | IWAD | tics of the screenshots | arguments
@@ -63,6 +65,11 @@ hires-room|freedoom2.wad|100|-file hires.wad -warp 15 -skill 3 -testpause 18
 hires-pack|freedoom2.wad|100|-hires hires.pk3 -warp 11 -skill 3 -testpause 18
 hires-sky|freedoom1.wad|100|-hires hires1.pk3 -warp 2 1 -skill 3 -testpause 18
 hires-ff|freedoom2.wad|100|-file ff.wad -hires hires.pk3 -warp 1 -skill 3 -testpause 18
+hires-room-sw|freedoom2.wad|100|-software -file hires.wad -warp 15 -skill 3 -testpause 18
+hires-sky-sw|freedoom1.wad|100|-software -hires hires1.pk3 -warp 2 1 -skill 3 -testpause 18
+hires-ff-sw|freedoom2.wad|100|-software -file ff.wad -hires hires.pk3 -warp 1 -skill 3 -testpause 18
+light-sw|freedoom2.wad|70|-software -file light.wad -warp 1 -skill 3 -testwalk 10 55 -testpause 62
+light-256-sw|freedoom2.wad|70|-software -file light.wad -warp 1 -skill 3 -testwalk 10 55 -testpause 62 -testcmd 5 'softcolor 256'
 pk3|freedoom2.wad|26|-file mod.pk3 -warp 1 -skill 3 -testpause 18
 pk3-sw|freedoom2.wad|26|-software -file mod.pk3 -warp 1 -skill 3 -testpause 18
 pk3-model|freedoom2.wad|26|-file model.pk3 -warp 1 -skill 3 -testpause 18
@@ -77,7 +84,7 @@ one()     # name, IWAD, tics, arguments
     local r; local -a args; eval "args=($4)"
     mkdir -p "$d/n/.doomlegacy"
     ln -s "$NATIVE/legacy.wad" "$WORK"/*.wad "$d/n/"
-    for f in ff.wad crowd.wad gallery.wad hires.wad hires.pk3 hires1.pk3 mod.pk3 model.pk3 nodes.pk3; do [[ "$4" == *$f* ]] && put+=(--put "$WORK/$f") && ln -sf "$WORK/$f" "$d/n/"; done
+    for f in ff.wad light.wad crowd.wad gallery.wad hires.wad hires.pk3 hires1.pk3 mod.pk3 model.pk3 nodes.pk3; do [[ "$4" == *$f* ]] && put+=(--put "$WORK/$f") && ln -sf "$WORK/$f" "$d/n/"; done
     [[ "$4" == *-software* ]] && renderer=
     for t in $3; do
         cmds+=(-testcmd "$t" screenshot); gets+=(--get "$(printf 'DOOM%04d.tga=%s/w%d.tga' $i "$d" $i)"); i=$((i+1)); last=$t

@@ -94,6 +94,8 @@
 #include "g_input.h"
 #include "r_local.h"
 #include "r_hires.h"
+#include "r_hiressw.h"
+#include "r_light32.h"
 #include "r_model.h"
 #include "r_splats.h"   //faB(21jan):testing
 #include "r_sky.h"
@@ -1588,6 +1590,7 @@ extern void R_DrawFloorSplats (void);   //r_plane.c
 void R_RenderPlayerView( byte pind, player_t* player )
 {
     // rendermode == render_soft
+    if( pind == 0 )  R_HiresSW_NewFrame();
     R_SetupFrame(pind, player);
 
     // Clear buffers.
@@ -1715,6 +1718,7 @@ consvar_t * engine_ded_cvar_list[] =
    &cv_spritelim,
    &cv_models,
    &cv_hires,
+   &cv_softcolor,
 
     // Default viewheight is changeable,
     // initialized to standard rdraw_viewheight

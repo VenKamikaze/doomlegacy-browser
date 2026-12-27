@@ -4,13 +4,13 @@ Status: done, 27 Dec 2026. Tested with DHTP itself (commit `b0bee74`) on Freedoo
 
 ## For the player
 
-A texture pack replaces the pictures of walls, floors, ceilings and skies. It shows **in the OpenGL renderer only** (Options > Video Options > Drawing Options > OpenGL): the software renderer has 256 colours.
+A texture pack replaces the pictures of walls, floors, ceilings and skies. It shows in the OpenGL renderer and, since [13](13-software-colour.md), in the software renderer with "Software Colors" at Full.
 
 **Get DHTP** as one file: <https://github.com/KuriKai/DHTP>, Code > Download ZIP (about 280 MB). The file works as it is; so do the `.pk3` packs built from it for Doomsday and for GZDoom, and a git clone.
 
 - **In the browser:** "High-resolution textures" on the start page, **Choose a pack...**. The browser keeps it for the next visit; **Remove** deletes it.
 - **Natively:** `-hires FILE_OR_DIRECTORY` (several are possible, the last wins), or name it `hires.pk3`, `hires.zip` or `hires/` and put it in the working directory, the home directory or a directory of WADs.
-- **How sharp:** "High-res textures" in the OpenGL 3D Card Options (`hires` in the console): Off, 2x, 4x (the default) or 8x the width and height of the game's own picture, at most 2048. More takes more graphics memory: a 128 x 128 wall 1.4 MB at 4x, 5.6 MB at 8x.
+- **How sharp:** "High-res Textures" in the Video Options and in the OpenGL 3D Card Options (`hires` in the console): Off, 2x, 4x (the default) or 8x the width and height of the game's own picture, at most 2048. More takes more memory: a 128 x 128 wall 1.4 MB at 4x, 5.6 MB at 8x.
 
 In a room, each player has their own pack or none. **A pack is never sent to others**, unlike PWADs: it is no part of the game, and some of DHTP's authors did not allow to pass their textures on. For the same reason do not put DHTP on your site, and never commit a picture of it here.
 
@@ -32,7 +32,7 @@ In a room, each player has their own pack or none. **A pack is never sent to oth
 ## How
 
 - `src/r_hires.c` finds the packs, sorts the names by game and kind, and gives a picture for a name. It reads only the list of an archive at the start. `src/r_modelfile.c` (10) unpacks and scales; see-through pixels get the colour next to them there, or a grate would have a cyan edge.
-- `src/hardware/hw_hires.c` makes textures of them for the driver: with mipmaps and 8x anisotropic filtering (both drivers), whatever the texture filter is, except "Nearest". They are freed with the level.
+- `src/hardware/hw_hires.c` makes textures of them for the driver: with mipmaps and 8x anisotropic filtering (both drivers), whatever the texture filter is, except "Nearest". They are freed with the level. `src/r_hiressw.c` does it for the software renderer (13).
 - **The page** (`web/hires.js`): the file is never read as a whole. It stays a Blob in an IndexedDB of its own (`doomlegacy-hires`), and `/work/hires.zip` is a file without bytes: a read of a part that is not here fails with `EAGAIN` and starts to fetch it; the game draws its own texture and asks again in the next frame. Of DHTP's 272 MB, 30 seconds of a demo read 15 MB.
 - `HI_START` lumps have a namespace of their own (`LNS_hires` in `w_wad.c`): each has the name of the texture that it is for, and was taken for it otherwise (L142).
 - The renderer only: the level never sees any of it.

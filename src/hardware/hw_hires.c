@@ -18,7 +18,6 @@
 #include "hw_hires.h"
 #include "../r_data.h"
 #include "../r_hires.h"
-#include "../r_modelfile.h"
 #include "../r_sky.h"
 #include "../r_state.h"
 #include "../screen.h"
@@ -159,15 +158,6 @@ static boolean  make( hw_hires_t * hh, const char * name, hires_kind_e kind, lum
     return hh->state == HS_made;
 }
 
-// The last loaded of the lumps of a texture
-static lumpnum_t  newest_patch( const texture_t * t )
-{
-    lumpnum_t  l = 0;
-    int  i;
-    for( i=0; i<t->patchcount; i++ )  if( t->patches[i].lumpnum > l )  l = t->patches[i].lumpnum;
-    return l;
-}
-
 boolean  HWR_Hires_Texture( int texnum, uint32_t drawflags, const Mipmap_t * own )
 {
     const texture_t * t = textures[ texnum ];
@@ -186,7 +176,7 @@ boolean  HWR_Hires_Texture( int texnum, uint32_t drawflags, const Mipmap_t * own
     if( ! read )  return false;
     memcpy( name, t->name, 8 );
     name[8] = 0;
-    return make( & walls[ texnum ], name, HK_wall, newest_patch( t ), t->width, t->height, has_holes( own ) );
+    return make( & walls[ texnum ], name, HK_wall, R_Hires_Newest_Patch( t ), t->width, t->height, has_holes( own ) );
 }
 
 boolean  HWR_Hires_Flat( lumpnum_t lump, const Mipmap_t * own )
@@ -212,16 +202,12 @@ boolean  HWR_Hires_Flat( lumpnum_t lump, const Mipmap_t * own )
     return make( hh, name, HK_flat, lump, own->width, own->height, false );
 }
 
-// The sky is higher than the texture it is made of: the game adds to it above and below (r_sky.c), or legacy.wad has a higher one
-// with the same picture in it.  So the pack's picture goes over that part of the sky that there is, made as large.
 boolean  HWR_Hires_Sky( void )
 {
-    const texture_t * t = textures[ sky_texture ];
     const byte * own = (const byte *) sky_mipmap.GR_data;
     boolean  read;
-    char     name[9];
-    byte   * rgba, * pic = NULL;
-    int      w, h, pw, ph, x, y, c, top, rows, edge, k;
+    byte   * rgba;
+    int      w, h;
     double   start;
     hires_result_e  r;
 
@@ -230,52 +216,9 @@ boolean  HWR_Hires_Sky( void )
     if( ! read || ! own || sky_mipmap.GR_format != GR_RGBA )  return false;
 
     start = now();
-    memcpy( name, t->name, 8 );
-    name[8] = 0;
-    r = R_Hires_Get( name, HK_wall, newest_patch( t ), t->width, 128, MAX_SIDE, & pic, & pw, & ph );
+    r = R_Hires_Get_Sky( own, sky_mipmap.width, sky_mipmap.height, MAX_SIDE, hires_gamma, & rgba, & w, & h );
     if( r == HR_none )  sky.state = HS_none;
-    if( r == HR_ok )
-    {
-        // Where the 128 lines are: r_sky.c puts the horizon at line 100 of 128, and at 200 of 240.
-        float  line = (float) sky_mipmap.height / sky_height;      // the texture is stretched to a power of 2
-        mf_image_t  low;
-
-        w = pw;
-        k = w / sky_mipmap.width;
-        if( k < 1 )  k = 1;
-        h = sky_mipmap.height * k;
-        while( h > MAX_SIDE )  h >>= 1;
-        low.width = sky_mipmap.width;
-        low.height = sky_mipmap.height;
-        low.has_alpha = 0;
-        low.rgba = malloc( (size_t) low.width * low.height * 4 );
-        if( low.rgba )  memcpy( low.rgba, own, (size_t) low.width * low.height * 4 );
-        rgba = low.rgba ? MF_Scale_Image( & low, w, h ) : NULL;
-        free( low.rgba );
-        if( rgba )
-        {
-            line *= (float) h / sky_mipmap.height;
-            top = ( sky_height == 240 ) ? 100 * line : 0;
-            rows = ( sky_height == 240 ? 128 : sky_height ) * line;
-            if( top + rows > h )  rows = h - top;
-            edge = 8 * line;        // it fades into what is above and below
-            hires_gamma( pic, pw * ph );
-            for( y=0; y<rows; y++ )
-            {
-                const byte * s = pic + (size_t)( y * ph / rows ) * pw * 4;
-                byte * o = rgba + (size_t)( top + y ) * w * 4;
-                int    a = 256;
-                if( top > 0 && y < edge )  a = y * 256 / edge;
-                if( top + rows < h && rows-1 - y < edge )  a = ( rows-1 - y ) * 256 / edge;
-                for( x=0; x<w; x++, s+=4, o+=4 )
-                    for( c=0; c<3; c++ )  o[c] += ( ( s[c] - o[c] ) * a ) >> 8;
-            }
-            for( x=0; x<w*h; x++ )  rgba[x*4+3] = 255;
-            to_driver( & sky, rgba, w, h, 0 );
-        }
-        else  sky.state = HS_none;
-        free( pic );
-    }
+    if( r == HR_ok )  to_driver( & sky, rgba, w, h, 0 );
     spent += now() - start;
     return sky.state == HS_made;
 }

@@ -32,13 +32,130 @@
   // include: color8.to32
 
 
+// lit : the colors of the palette on the screen, in the light of dc_colormap (r_light32.c)
+
 // 32bpp composite (ENABLE_DRAW24) is 0:8:8:8
 // color_8.to32 color is aligned with pix32
+
+// ==========================================================================
+// PICTURES OF A TEXTURE PACK, in place of dc_source and ds_source (r_hiressw.c)
+// ==========================================================================
+
+static void  R_DrawHiresColumn_32( void )
+{
+    const light32_lut_t *  lut = R_Light32_Column_Lut( dc_colormap );
+    const uint32_t *  src = dc_hires;
+    int       count = dc_yh - dc_yl + 1;
+    byte *    dest;
+    uint32_t  mask = dc_hires_mask, frac, step;
+    fixed_t   top;
+
+    if( count <= 0 || ! lut || (unsigned) dc_x >= vid.width || dc_yl < 0 || dc_yh >= vid.height )  return;
+
+    dest = ylookup[dc_yl] + columnofs[dc_x];
+#ifdef MONSTER_VARY
+    top = dc_texturemid + (dc_yl - dc_y0) * dc_iscale;
+#else
+    top = dc_texturemid + (dc_yl - centery) * dc_iscale;
+#endif
+    frac = ( (int64_t) top * dc_hires_scale ) >> FRACBITS;
+    step = ( (uint64_t)(uint32_t) dc_iscale * dc_hires_scale ) >> FRACBITS;
+
+    if( dc_hires_holes )
+    {
+        for( ; count; count--, dest += vid.ybytes, frac += step )
+        {
+            uint32_t  p = src[ (frac >> FRACBITS) & mask ];
+            if( p >= 0x80000000u )  *(uint32_t *)dest = R_Light32_Colour( lut, p );
+        }
+    }
+    else if( lut->mix )
+    {
+        for( ; count; count--, dest += vid.ybytes, frac += step )
+            *(uint32_t *)dest = R_Light32_Colour( lut, src[ (frac >> FRACBITS) & mask ] );
+    }
+    else
+    {
+        for( ; count; count--, dest += vid.ybytes, frac += step )
+        {
+            uint32_t  p = src[ (frac >> FRACBITS) & mask ];
+            *(uint32_t *)dest = lut->u.t[0][ (p >> 16) & 255 ] + lut->u.t[1][ (p >> 8) & 255 ] + lut->u.t[2][ p & 255 ];
+        }
+    }
+}
+
+// alpha: of the new color, 0..256
+static inline void  blend_32( uint32_t * dest, uint32_t c, unsigned int alpha )
+{
+    uint32_t  d = *dest, r = 256 - alpha;
+    *dest = ( ( (d & 0xFF00FF) * r + (c & 0xFF00FF) * alpha ) >> 8 & 0xFF00FF )
+          | ( ( (d >> 8 & 0xFF00FF) * r + (c >> 8 & 0xFF00FF) * alpha ) & 0xFF00FF00 );
+}
+
+static void  R_DrawHiresTranslucentColumn_32( void )
+{
+    const light32_lut_t *  lut = R_Light32_Column_Lut( dc_colormap );
+    const uint32_t *  src = dc_hires;
+    int       count = dc_yh - dc_yl + 1;
+    byte *    dest;
+    uint32_t  mask = dc_hires_mask, frac, step;
+    fixed_t   top;
+    unsigned int  alpha;
+
+    if( count <= 0 || ! lut || (unsigned) dc_x >= vid.width || dc_yl < 0 || dc_yh >= vid.height )  return;
+
+    // as R_DrawTranslucentColumn_32
+    switch( dc_translucent_index )
+    {
+     case 0:             alpha = dr_alpha + (dr_alpha >> 7);  break;
+     case TRANSLU_more:  alpha = 64;   break;
+     case TRANSLU_hi:    alpha = 32;   break;
+     case TRANSLU_75:    alpha = 192;  break;
+     default:            alpha = 128;  break;
+    }
+    dest = ylookup[dc_yl] + columnofs[dc_x];
+#ifdef MONSTER_VARY
+    top = dc_texturemid + (dc_yl - dc_y0) * dc_iscale;
+#else
+    top = dc_texturemid + (dc_yl - centery) * dc_iscale;
+#endif
+    frac = ( (int64_t) top * dc_hires_scale ) >> FRACBITS;
+    step = ( (uint64_t)(uint32_t) dc_iscale * dc_hires_scale ) >> FRACBITS;
+    for( ; count; count--, dest += vid.ybytes, frac += step )
+    {
+        uint32_t  p = src[ (frac >> FRACBITS) & mask ], c;
+        if( dc_hires_holes && p < 0x80000000u )  continue;
+        c = R_Light32_Colour( lut, p );
+        if( dc_translucent_index == TRANSLU_fire )  *(uint32_t *)dest |= (c >> 1) & 0x70707070;
+        blend_32( (uint32_t *)dest, c, alpha );
+    }
+}
+
+// alpha: 256 = opaque
+static void  R_DrawHiresSpan_32( unsigned int alpha )
+{
+    const light32_lut_t *  lut = R_Light32_Span_Lut( ds_colormap );
+    uint32_t *  dest;
+    uint32_t  x = ds_hires_xfrac, y = ds_hires_yfrac;
+    int       count = ds_x2 - ds_x1 + 1;
+
+    if( count <= 0 || ! lut || ds_x1 < 0 || ds_x2 >= vid.width || (unsigned) ds_y >= vid.height )  return;
+    dest = (uint32_t *)( ylookup[ds_y] + columnofs[ds_x1] );
+    for( ; count; count--, dest++, x += ds_hires_xstep, y += ds_hires_ystep )
+    {
+        uint32_t  p = ds_hires[ ( ( (y >> FRACBITS) & ds_hires_ymask ) << ds_hires_xbits ) | ( (x >> FRACBITS) & ds_hires_xmask ) ];
+        uint32_t  c = R_Light32_Colour( lut, p );
+        if( alpha >= 256 )  *dest = c;
+        else  blend_32( dest, c, alpha );
+    }
+}
+
 
 //  standard upto 128high posts column drawer
 //
 void R_DrawColumn_32 (void)
 {
+    const uint32_t * lit = R_Light32_Column( dc_colormap );
     int heightmask = dc_texheight - 1;  // signed: -1 when no wrap (dc_texheight = 0)
     int     count;
     byte *  dest;  // within screen buffer
@@ -46,6 +163,8 @@ void R_DrawColumn_32 (void)
     fixed_t fracstep;
     pixelunion32_t c32;
 
+
+    if( dc_hires )  { R_DrawHiresColumn_32();  return; }
 
     count = dc_yh - dc_yl + 1;
 
@@ -89,7 +208,7 @@ void R_DrawColumn_32 (void)
         {
             // Re-map color indices from wall texture column
             //  using a lighting/special effects LUT.
-            c32.ui32 = color8.to32[ dc_colormap[ dc_source[(frac>>FRACBITS)] ] ];
+            c32.ui32 = lit[ dc_source[(frac>>FRACBITS)] ];
             *(pixel32_t*)dest = c32.pix32;
             dest += vid.ybytes;
             frac += fracstep;
@@ -105,7 +224,7 @@ void R_DrawColumn_32 (void)
         {
             // Re-map color indices from wall texture column
             //  using a lighting/special effects LUT.
-            c32.ui32 = color8.to32[ dc_colormap[ dc_source[(frac>>FRACBITS)&heightmask] ] ];
+            c32.ui32 = lit[ dc_source[(frac>>FRACBITS)&heightmask] ];
             *(pixel32_t*)dest = c32.pix32;
             dest += vid.ybytes;
             frac += fracstep;
@@ -119,11 +238,14 @@ void R_DrawColumn_32 (void)
 //
 void R_DrawSkyColumn_32 (void)
 {
+    const uint32_t * lit = R_Light32_Column( dc_colormap );
     int     count;
     byte *  dest;  // within screen buffer
     fixed_t frac;
     fixed_t fracstep;
     pixelunion32_t c32;
+
+    if( dc_hires )  { R_DrawHiresColumn_32();  return; }
 
     count = dc_yh - dc_yl + 1;
 
@@ -148,7 +270,7 @@ void R_DrawSkyColumn_32 (void)
 
     do
     {
-        c32.ui32 = color8.to32[ dc_colormap[ dc_source[(frac>>FRACBITS)&255] ] ];
+        c32.ui32 = lit[ dc_source[(frac>>FRACBITS)&255] ];
         *(pixel32_t*)dest = c32.pix32;
         dest += vid.ybytes;
         frac += fracstep;
@@ -443,12 +565,15 @@ void R_DrawAlphaColumn_32(void)
 
 void R_DrawTranslucentColumn_32 (void)
 {
+    const uint32_t * lit = R_Light32_Column( dc_colormap );
     fixed_t texheight = dc_texheight << FRACBITS;  // any texture size
     int     count;
     byte*   dest;  // within screen buffer
     fixed_t frac;
     fixed_t fracstep;
     pixelunion32_t c32;
+
+    if( dc_hires )  { R_DrawHiresTranslucentColumn_32();  return; }
 
     // [WDJ] Source check has been added to all the callers of colfunc().
 
@@ -496,7 +621,7 @@ void R_DrawTranslucentColumn_32 (void)
             unsigned int alpha_r = 255 - alpha_d;
             do
             {
-                c32.ui32 = color8.to32[dc_colormap[dc_source[frac>>FRACBITS]]];
+                c32.ui32 = lit[ dc_source[frac>>FRACBITS] ];
 //               c32.ui32 = color8.to32[dc_source[frac>>FRACBITS]];
                 // alpha translucent
                 register pixel32_t * p32 = (pixel32_t*)dest;
@@ -514,7 +639,7 @@ void R_DrawTranslucentColumn_32 (void)
         do
         {
             // 25/75 translucent
-            c32.ui32 = color8.to32[dc_colormap[dc_source[frac>>FRACBITS]]];
+            c32.ui32 = lit[ dc_source[frac>>FRACBITS] ];
 //	    c32.ui32 = color8.to32[dc_source[frac>>FRACBITS]];
             register uint16_t dc0, dc1, dc2; // for overlapped execution
             register pixel32_t * p32 = (pixel32_t*)dest;
@@ -534,7 +659,7 @@ void R_DrawTranslucentColumn_32 (void)
         do
         {
             // 15/85 translucent
-            c32.ui32 = color8.to32[dc_colormap[dc_source[frac>>FRACBITS]]];
+            c32.ui32 = lit[ dc_source[frac>>FRACBITS] ];
 //	    c32.ui32 = color8.to32[dc_source[frac>>FRACBITS]];
             register uint16_t dc0, dc1, dc2; // for overlapped execution
             register pixel32_t * p32 = (pixel32_t*)dest;
@@ -555,7 +680,7 @@ void R_DrawTranslucentColumn_32 (void)
         do
         {
             // 50/50 translucent
-            c32.ui32 = color8.to32[dc_colormap[dc_source[frac>>FRACBITS]]];
+            c32.ui32 = lit[ dc_source[frac>>FRACBITS] ];
 //	    c32.ui32 = color8.to32[dc_source[frac>>FRACBITS]];
             register uint16_t dc0, dc1, dc2; // for overlapped execution
             register pixel32_t * p32 = (pixel32_t*)dest;
@@ -583,7 +708,7 @@ void R_DrawTranslucentColumn_32 (void)
 //	    sb = dc_translucentmap[ (sb << 8) + 110 ]; // grays 80..111;
             sb = dc_translucentmap[ (sb << 8) ]; // black
 #endif
-            c32.ui32 = color8.to32[dc_colormap[ sb ]];
+            c32.ui32 = lit[ sb ];
 //	    c32.ui32 = color8.to32[ sb ];
 #if TFIRE_OPTION==1
             // dark background is enhanced before avg, to give light add effect
@@ -625,7 +750,7 @@ void R_DrawTranslucentColumn_32 (void)
         {
             // 50/50 translucent with modifications
             register int sb = dc_source[frac>>FRACBITS];
-            c32.ui32 = color8.to32[dc_colormap[ sb ]];
+            c32.ui32 = lit[ sb ];
 //	    c32.ui32 = color8.to32[ sb ];
 #if FX1_OPTION==1
             // check translucent map for opaque, sprite vrs white bkg
@@ -664,7 +789,7 @@ void R_DrawTranslucentColumn_32 (void)
         do
         {
             // 75/25 translucent
-            c32.ui32 = color8.to32[dc_colormap[dc_source[frac>>FRACBITS]]];
+            c32.ui32 = lit[ dc_source[frac>>FRACBITS] ];
             register uint16_t dc0, dc1, dc2; // for overlapped execution
             register pixel32_t * p32 = (pixel32_t*)dest;
             dc0 = c32.pix32.b;
@@ -695,6 +820,7 @@ void R_DrawTranslatedTranslucentColumn_32(void)
 // Skin
 void R_DrawTranslatedColumn_32 (void)
 {
+    const uint32_t * lit = R_Light32_Column( dc_colormap );
     fixed_t texheight = dc_texheight << FRACBITS;  // any texture size
     int     count;
     byte*   dest;  // within screen buffer
@@ -737,7 +863,7 @@ void R_DrawTranslatedColumn_32 (void)
     // Here we do an additional skin re-mapping.
     do
     {
-        c32.ui32 = color8.to32[ dc_colormap[ dc_skintran[ dc_source[frac>>FRACBITS]]] ];
+        c32.ui32 = lit[ dc_skintran[ dc_source[frac>>FRACBITS]] ];
         *(pixel32_t*)dest = c32.pix32;  // opaque
         dest += vid.ybytes;
         frac += fracstep;
@@ -754,6 +880,7 @@ void R_DrawTranslatedColumn_32 (void)
 
 void R_DrawSpan_32 (void)
 {
+    const uint32_t * lit = R_Light32_Span( ds_colormap );
     fixed_t xfrac, yfrac;
     pixel32_t *  p32;
     int     count;
@@ -770,6 +897,8 @@ void R_DrawSpan_32 (void)
     }
 #endif
 
+    if( ds_hires )  { R_DrawHiresSpan_32( 256 );  return; }
+
     xfrac = ds_xfrac;
     yfrac = ds_yfrac;
 
@@ -785,7 +914,7 @@ void R_DrawSpan_32 (void)
         register int spot = ((yfrac >> flatfracbits) & flat_ymask) | (xfrac >> FRACBITS);
         // Lookup pixel from flat texture tile,
         //  re-index using light/colormap.
-        c32.ui32 = color8.to32[ ds_colormap[ds_source[spot]] ];
+        c32.ui32 = lit[ ds_source[spot] ];
         *(p32++) = c32.pix32;  // opaque
         // Next step in u,v.
         xfrac += ds_xstep;
@@ -796,6 +925,7 @@ void R_DrawSpan_32 (void)
 
 void R_DrawTranslucentSpan_32(void)
 {
+    const uint32_t * lit = R_Light32_Span( ds_colormap );
     fixed_t xfrac, yfrac;
     fixed_t xstep, ystep;
     pixel32_t *  p32;
@@ -811,6 +941,8 @@ void R_DrawTranslucentSpan_32(void)
         return;
     }
 #endif
+
+    if( ds_hires )  { R_DrawHiresSpan_32( dr_alpha );  return; }
 
     xfrac = ds_xfrac & flat_imask;
     yfrac = ds_yfrac;
@@ -830,7 +962,7 @@ void R_DrawTranslucentSpan_32(void)
         register int spot = ((yfrac >> flatfracbits) & flat_ymask) | (xfrac >> FRACBITS);
         // Lookup pixel from flat texture tile,
         //  re-index using light/colormap.
-        c32.ui32 = color8.to32[ ds_colormap[ds_source[spot]] ];
+        c32.ui32 = lit[ ds_source[spot] ];
         // alpha translucent
         p32->b = (((unsigned int)p32->b * alpha_r) + (c32.pix32.b * alpha_d)) >> 8;
         p32->g = (((unsigned int)p32->g * alpha_r) + (c32.pix32.g * alpha_d)) >> 8;
@@ -849,13 +981,14 @@ void R_DrawTranslucentSpan_32(void)
 // Used for Legacy linetype 302, ceiling and floor of 3D fog in tagged
 void R_DrawFogSpan_32(void)
 {
+    const uint32_t * lit = R_Light32_Span( ds_colormap );
     unsigned int count;
     unsigned int alpha_d = dr_alpha;
     unsigned int alpha_r = (255 - alpha_d) * 0.84;  // cloudy fog
     pixelunion32_t fogcolor;
     pixel32_t *  p32;
 
-    fogcolor.ui32 = color8.to32[ ds_colormap[ ds_source[fog_index] ]];
+    fogcolor.ui32 = lit[ ds_source[fog_index] ];
 
     count = ds_x2 - ds_x1 + 1;
     p32 = (pixel32_t*)( ylookup[ds_y] + columnofs[ds_x1] );
@@ -879,6 +1012,7 @@ void R_DrawFogSpan_32(void)
 // Used for Legacy linetype 283, fog sheet
 void R_DrawFogColumn_32(void)
 {
+    const uint32_t * lit = R_Light32_Column( dc_colormap );
 static pixelunion32_t fogcolor = {.ui32=0x00101010};
     pixelunion32_t fc, fc2, fc3;
     unsigned int alpha_d = dr_alpha;
@@ -888,13 +1022,13 @@ static pixelunion32_t fogcolor = {.ui32=0x00101010};
 
     // fog_index 0.. column height
     // always average three pixels of source texture
-    fc.ui32 = color8.to32[ dc_colormap[ dc_source[fog_index] ]];
+    fc.ui32 = lit[ dc_source[fog_index] ];
     fi = fog_index + 3;
     if( fi >= fog_col_length )  fi = 0;
-    fc2.ui32 = color8.to32[ dc_colormap[ dc_source[fi] ]];
+    fc2.ui32 = lit[ dc_source[fi] ];
     fi += 3;
     if( fi >= fog_col_length )  fi = 0;
-    fc3.ui32 = color8.to32[ dc_colormap[ dc_source[fi] ]];
+    fc3.ui32 = lit[ dc_source[fi] ];
     fc.pix32.r = ((unsigned int)fc.pix32.r + fc2.pix32.r + fc3.pix32.r) /3 ;
     fc.pix32.g = ((unsigned int)fc.pix32.g + fc2.pix32.g + fc3.pix32.g) /3;
     fc.pix32.b = ((unsigned int)fc.pix32.b + fc2.pix32.b + fc3.pix32.b) /3;

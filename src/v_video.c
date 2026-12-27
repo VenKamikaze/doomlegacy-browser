@@ -796,6 +796,16 @@ byte V_Gamma( byte c )
     return gammatable[c];
 }
 
+// The palettes as they are in the lump: without gamma.
+static byte *  raw_palettes = NULL;
+static int     num_raw_colors = 0;
+
+const byte * V_Raw_Palettes( /*OUT*/ int * num_colors )
+{
+    *num_colors = num_raw_colors;
+    return raw_palettes;
+}
+
 // Update working palette when palette loaded, or gamma changes.
 // Keep a copy of the palette so that we can get the RGB
 // value for a color index at any time.
@@ -823,6 +833,11 @@ static void LoadPalette(const char *lumpname)
 
   if (pLocalPalette)
     Z_Free(pLocalPalette);
+
+  free( raw_palettes );
+  raw_palettes = malloc( palsize * 3 );
+  num_raw_colors = raw_palettes ? palsize : 0;
+  if( raw_palettes )  memcpy( raw_palettes, pal, palsize * 3 );
 
   pLocalPalette = Z_Malloc(sizeof(RGBA_t) * palsize, PU_STATIC, NULL);
 #ifdef DEBUG_FORCE_COLOR_WIN

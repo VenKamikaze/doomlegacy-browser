@@ -269,6 +269,8 @@ int R_ColormapNumForName(const char *name);
 // The ctrlstr is the midtexture name.
 // The fadestr is the bottomtexture name.
 int R_Create_Colormap_str(char *colorstr, char *ctrlstr, char *fadestr);
+// Whether extra_colormaps[num] was made by the game, not a lump.
+boolean R_Colormap_Is_Made( int num );
 
 // [WDJ] Analyze an extra colormap to derive some GL parameters
 void  R_Colormap_Analyze( int mapnum );

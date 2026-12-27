@@ -99,6 +99,8 @@
 #include "doomincl.h"
 #include "r_local.h"
 #include "r_sky.h"
+#include "r_light32.h"
+#include "r_hiressw.h"
 
 #include "r_splats.h"           //faB: testing
 
@@ -862,6 +864,7 @@ static void R_DrawWallSplats (void)
 
             dm_top_patch = centeryfrac - FixedMul(dm_texturemid, dm_yscale);
             dc_iscale = 0xffffffffu / (unsigned)dm_yscale;
+            R_Light32_By_Scale( dm_yscale );
 
             // find column of patch, from perspective
             angf = ANGLE_TO_FINE(rw_centerangle + x_to_viewangle[dc_x]);
@@ -1163,6 +1166,57 @@ void R_Render_PictureColumn ( byte * column_data )
 
 
 
+// The colfunc_2s function for a high resolution picture.  The holes are in the picture.
+static byte  hires_2s_once;  // the texture is not repeated: it is drawn by posts otherwise
+
+static
+void R_Render_HiresColumn ( byte * column_data )
+{
+    fixed_t  save_top = dm_windowtop, save_bottom = dm_windowbottom;
+
+    if( hires_2s_once && dm_windowtop != FIXED_MAX && dm_windowbottom != FIXED_MAX )
+    {
+        // where R_DrawMaskedColumn has no post
+        fixed_t  top = centeryfrac - FixedMul( dm_texturemid, dm_yscale );
+        fixed_t  bottom = top + dm_yscale * column2s_length;
+        if( dm_windowtop < top )  dm_windowtop = top;
+        if( dm_windowbottom > bottom )  dm_windowbottom = bottom;
+    }
+    dc_texturemid = dm_texturemid;
+    R_Render_PictureColumn( column_data );
+    dm_windowtop = save_top;
+    dm_windowbottom = save_bottom;
+}
+
+// Where a masked texture may have a high resolution picture
+static
+hires_sw_t *  hires_2s( int texnum, texture_render_t * texren )
+{
+    hires_2s_once = texren->texture_model != TM_picture;
+    if( colfunc == basecolfunc || ( colfunc == transcolfunc && dc_translucent_index != TRANSLU_fx1 ) )
+        return R_HiresSW_Texture( texnum );
+    return NULL;  // the color of a fog is of the game's own
+}
+
+// The columns of a drawseg for the masked textures are in maskedtexturecol; their fractions are in as many after them.
+static inline
+int  frac_offset( const drawseg_t * ds )
+{
+    return ( ds->x2 < rdraw_viewwidth ? ds->x2 + 1 : rdraw_viewwidth ) - ds->x1;
+}
+
+// The column of the picture for dc_x
+static
+void  hires_2s_column( const hires_sw_t * hires, const drawseg_t * ds )
+{
+    int  fo = frac_offset( ds );
+    int  x2 = ( dc_x + 1 < ds->x1 + fo ) ? dc_x + 1 : ( dc_x > ds->x1 ) ? dc_x - 1 : dc_x;
+#define FINE_COL( x )  ( ((int32_t) maskedtexturecol[x] * FRACUNIT) + (uint16_t) maskedtexturecol[(x) + fo] )
+    R_HiresSW_Column( hires, FINE_COL( dc_x ), FINE_COL( x2 ) - FINE_COL( dc_x ), true );
+#undef FINE_COL
+}
+
+
 // indexed by texture_model_e
 colfunc_2s_t  colfunc_2s_masked_table[] =
 {
@@ -1234,6 +1288,7 @@ void R_RenderMaskedSegRange( drawseg_t* ds, int x1, int x2 )
     ff_light_t    * ff_light;  // ffloor lightlist item
     lighttable_t  * ro_colormap = NULL;  // override colormap
     texture_render_t * texren;
+    hires_sw_t    * hires;
 
     // TM_picture does not use column_t.
     // Each colfunc_2s for each format will have to convert type.
@@ -1335,6 +1390,8 @@ void R_RenderMaskedSegRange( drawseg_t* ds, int x1, int x2 )
     }
 
     colfunc_2s = colfunc_2s_masked_table[ texren->texture_model ];
+    hires = hires_2s( texnum, texren );
+    if( hires )  colfunc_2s = R_Render_HiresColumn;
 
     texheightz = textureheight[texnum];
     dc_texheight = texheightz >> FRACBITS;
@@ -1482,8 +1539,10 @@ void R_RenderMaskedSegRange( drawseg_t* ds, int x1, int x2 )
             dm_top_patch = dm_windowtop = (centeryfrac - FixedMul(dm_texturemid, dm_yscale));
             realbot = dm_windowbottom = FixedMul(texheightz, dm_yscale) + dm_top_patch;
             dc_iscale = 0xffffffffu / (unsigned)dm_yscale;
+            R_Light32_By_Scale( dm_yscale );
 
             col_data = R_GetPatchColumn(texren, colnum);
+            if( hires )  hires_2s_column( hires, ds );
 
             // top floor colormap, or fixedcolormap
             dc_colormap = dc_lightlist[0].rcolormap;
@@ -1588,14 +1647,17 @@ void R_RenderMaskedSegRange( drawseg_t* ds, int x1, int x2 )
           // top of texture, screen coord.
           dm_top_patch = centeryfrac - FixedMul(dm_texturemid, dm_yscale);
           dc_iscale = 0xffffffffu / (unsigned)dm_yscale;
+          R_Light32_By_Scale( dm_yscale );
 
           // draw texture, as clipped
           col_data = R_GetPatchColumn(texren, colnum);
+          if( hires )  hires_2s_column( hires, ds );
           colfunc_2s( col_data );
 
         } // if (maskedtexturecol[dc_x] != SHRT_MAX)
         dm_yscale += rw_scalestep;
     } // for( dx_x = x1..x2 )
+    dc_hires = NULL;
     colfunc = basecolfunc;
 }
 
@@ -1626,6 +1688,7 @@ void R_RenderThickSideRange( drawseg_t* ds, int x1, int x2, ffloor_t* ffloor)
     lighttable_t  * ro_colormap = NULL;  // override colormap
     extracolormap_t  * ro_extracolormap = NULL;  // override extracolormap
     texture_render_t * texren;
+    hires_sw_t    * hires;
 
     // TM_picture does not use column_t.
     // Each colfunc_2s for each format will have to convert type.
@@ -1842,6 +1905,8 @@ void R_RenderThickSideRange( drawseg_t* ds, int x1, int x2, ffloor_t* ffloor)
     }
 
     colfunc_2s = colfunc_2s_masked_table[ texren->texture_model ];
+    hires = hires_2s( texnum, texren );
+    if( hires )  colfunc_2s = R_Render_HiresColumn;
 
     texheightz = textureheight[texnum];
     dc_texheight = texheightz >> FRACBITS;
@@ -1892,9 +1957,11 @@ void R_RenderThickSideRange( drawseg_t* ds, int x1, int x2, ffloor_t* ffloor)
           }
 
           dc_iscale = 0xffffffffu / (unsigned)dm_yscale;
+          R_Light32_By_Scale( dm_yscale );
 
           // draw the texture
           col_data = R_GetPatchColumn(texren, maskedtexturecol[dc_x]);
+          if( hires )  hires_2s_column( hires, ds );
 
           // Top level colormap, or fixedcolormap.
           dc_colormap = dc_lightlist[0].rcolormap;
@@ -2030,14 +2097,17 @@ void R_RenderThickSideRange( drawseg_t* ds, int x1, int x2, ffloor_t* ffloor)
         }
 
         dc_iscale = 0xffffffffu / (unsigned)dm_yscale;
+        R_Light32_By_Scale( dm_yscale );
 
         // draw the texture
         col_data = R_GetPatchColumn(texren, maskedtexturecol[dc_x]);
+        if( hires )  hires_2s_column( hires, ds );
         colfunc_2s( col_data );
 
         dm_yscale += rw_scalestep;
       }
     }
+    dc_hires = NULL;
     colfunc = basecolfunc;
 }
 
@@ -2200,6 +2270,7 @@ void R_RenderFog( ffloor_t* fff, sector_t * intosec, lightlev_t foglight,
             }
 
             dc_iscale = 0xffffffffu / (unsigned)dm_yscale;
+            R_Light32_By_Scale( dm_yscale );
             // draw texture, as clipped
             col_data = R_GetPatchColumn(texren, 0);
             colfunc_2s( col_data );
@@ -2259,6 +2330,12 @@ void R_RenderSegLoop (void)
     int        i;
     lighttable_t  * ro_colormap = NULL;  // override colormap
     extracolormap_t  * ro_extracolormap = NULL;  // override colormap
+
+    // [high resolution pictures]
+    hires_sw_t * mid_hires = midtexture ? R_HiresSW_Texture( midtexture ) : NULL;
+    hires_sw_t * top_hires = toptexture ? R_HiresSW_Texture( toptexture ) : NULL;
+    hires_sw_t * bottom_hires = bottomtexture ? R_HiresSW_Texture( bottomtexture ) : NULL;
+    fixed_t    fine_column = 0, fine_step = 0;
 
     // line orientation light, out of the loop
     if (curline->v1->y == curline->v2->y)
@@ -2446,13 +2523,23 @@ void R_RenderSegLoop (void)
         // calculate texture offset
         angf = ANGLE_TO_FINE(rw_centerangle + x_to_viewangle[rw_x]);
         texturecolumn = rw_offset - FixedMul(finetangent[angf], rw_distance);
+        fine_column = texturecolumn;
         texturecolumn >>= FRACBITS;
+        if( mid_hires || top_hires || bottom_hires )
+        {
+            // how far the next column is
+            int  x2 = ( rw_x + 1 < rdraw_viewwidth ) ? rw_x + 1 : rw_x - 1;
+            int  a2 = ANGLE_TO_FINE(rw_centerangle + x_to_viewangle[x2]);
+            if( a2 < FINEANGLES/2 )  // angf has the same problem at the edge of the view (bugs.md L8)
+                fine_step = (uint32_t)rw_offset - FixedMul(finetangent[a2], rw_distance) - fine_column;
+        }
 
         // texturecolumn and lighting are independent of wall tiers
         if (segtextured)
         {
             dc_x = rw_x;
             dc_iscale = 0xffffffffu / (unsigned)rw_scale;
+            R_Light32_By_Scale( rw_scale );
 
             if( ! fixedcolormap )
             {
@@ -2527,7 +2614,9 @@ void R_RenderSegLoop (void)
 #endif
 
             // Does not know if TM_picture or TM_patch	     
+            if( mid_hires )  R_HiresSW_Column( mid_hires, fine_column, fine_step, false );
             R_Draw_WallColumn(mid_texren, texturecolumn);
+            dc_hires = NULL;
 
 #ifdef TIMING
             RDMSR(0x10,&mycount);
@@ -2573,7 +2662,9 @@ void R_RenderSegLoop (void)
                         dc_texturemid = rw_toptexturemid;
                         dc_texheight = textureheight[toptexture] >> FRACBITS;
                         // Does not know if TM_picture or TM_patch	     
+                        if( top_hires )  R_HiresSW_Column( top_hires, fine_column, fine_step, false );
                         R_Draw_WallColumn(top_texren, texturecolumn);
+                        dc_hires = NULL;
                     } // if mid >= 0
                     ceilingclip[rw_x] = mid + 1;  // next drawable row
                 }
@@ -2620,7 +2711,9 @@ void R_RenderSegLoop (void)
                         dc_texheight = textureheight[bottomtexture] >> FRACBITS;
 
                         // Does not know if TM_picture or TM_patch	     
+                        if( bottom_hires )  R_HiresSW_Column( bottom_hires, fine_column, fine_step, false );
                         R_Draw_WallColumn(bottom_texren, texturecolumn);
+                        dc_hires = NULL;
                     } // if mid >= 0
                     floorclip[rw_x] = mid - 1;  // next drawable row
                 }
@@ -2644,6 +2737,7 @@ void R_RenderSegLoop (void)
           // save texturecol
           //  for backdrawing of masked mid texture
           maskedtexturecol[rw_x] = texturecolumn;
+          maskedtexturecol[rw_x + frac_offset( ds_p )] = fine_column & 0xFFFF;
         }
 
         if(dc_numlights)
@@ -3064,7 +3158,7 @@ void R_StoreWallRange( int   start, int   stop)
           maskedtexture = true;
 
           // segment 3d floor sides
-          maskedtexturecol = get_pool16_array( rw_stopx - rw_x ) - rw_x;
+          maskedtexturecol = get_pool16_array( (rw_stopx - rw_x) * 2 ) - rw_x;  // and the fractions
 
           lowcut = frontsector->floorheight > backsector->floorheight ? frontsector->floorheight : backsector->floorheight;
           highcut = frontsector->ceilingheight < backsector->ceilingheight ? frontsector->ceilingheight : backsector->ceilingheight;
@@ -3261,7 +3355,7 @@ void R_StoreWallRange( int   start, int   stop)
             }
             else
             {
-                maskedtexturecol = get_pool16_array( rw_stopx - rw_x ) - rw_x;
+                maskedtexturecol = get_pool16_array( (rw_stopx - rw_x) * 2 ) - rw_x;  // and the fractions
                 ds_p->maskedtexturecol = maskedtexturecol;
             }
 

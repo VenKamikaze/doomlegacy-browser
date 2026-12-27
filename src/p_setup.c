@@ -170,6 +170,7 @@
   // I_Sleep
 
 #include "r_data.h"
+#include "r_hiressw.h"
 #include "r_things.h"
 #include "r_sky.h"
 
@@ -2319,6 +2320,7 @@ boolean P_SetupLevel (int      to_episode,
 //    R_Flush_Texture_Cache();
 
     R_Clear_FW_effect();  // clear and init of fog store
+    R_HiresSW_Free();
     R_Clear_Colormaps();  // colormap ZMalloc cleared by Z_FreeTags(PU_LEVEL, PU_PURGELEVEL-1)
 
 #ifdef FRAGGLESCRIPT

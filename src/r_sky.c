@@ -59,6 +59,7 @@
 
 #include "m_random.h"
 #include "v_video.h"
+#include "r_hiressw.h"
 
 #ifdef HWRENDER
 #include "hardware/hw_main.h"
@@ -946,6 +947,7 @@ void R_Setup_SkyDraw (void)
         }
     }
     Z_ChangeTag( sky_pict, PU_STATIC );
+    R_HiresSW_NewSky();
 
     // Sky has dedicated texture.
 

@@ -16,6 +16,8 @@
 #include "doomstat.h"
 #include "r_local.h"
 #include "r_state.h"
+#include "r_light32.h"
+#include "r_hiressw.h"
 #include "r_things.h"
 #include "r_model.h"
 #include "screen.h"
@@ -29,6 +31,7 @@ typedef struct {
     int           x0, y0, w, h;     // on the screen
     byte *        pix;              // [w * h] by column; NULL until it is drawn
     byte *        cover;            // [w * h] 1: there is a pixel
+    uint32_t *    rgb;              // [w * h] in full colour, in the memory of pix; or NULL
 } model_pic_t;
 
 static model_pic_t *  pictures;
@@ -169,6 +172,14 @@ static void  draw_triangle( model_pic_t * pic, const corner_t * a, const corner_
             *dep = iz;
             *pix = reg_colormaps[ row * 256 + tri_skin->pal[tex] ];
             *cover = 1;
+            if( pic->rgb )
+            {
+                // the skin's own colour: a row is 1/32 of the light
+                const byte *  p = & tri_skin->rgba[ tex*4 ];
+                int  k = ( sh > 0 ) ? 256 - (int)( sh * (SHADES * 256/32) ) : 256;
+                if( k < 256 - SHADES * 256/32 )  k = 256 - SHADES * 256/32;
+                pic->rgb[ pix - pic->pix ] = 0xFF000000u | ( p[0]*k >> 8 ) << 16 | ( p[1]*k >> 8 ) << 8 | ( p[2]*k >> 8 );
+            }
         }
     }
 }
@@ -255,7 +266,7 @@ static void  make_picture( model_pic_t * pic )
     pic->h = (int) bot - pic->y0 + 1;
 
     size = (size_t) pic->w * pic->h;
-    pic->pix = malloc( size * 2 );
+    pic->pix = malloc( ( ( size * 2 + 3 ) & ~(size_t) 3 ) + ( R_Light32_Full() ? size * 4 : 0 ) );
     if( size > max_depth )
     {
         free( depth );
@@ -269,6 +280,7 @@ static void  make_picture( model_pic_t * pic )
         pic->h = 0;
         return;
     }
+    pic->rgb = R_Light32_Full() ? (uint32_t *)( pic->pix + ( ( size * 2 + 3 ) & ~(size_t) 3 ) ) : NULL;
     pic->cover = pic->pix + size;
     memset( pic->cover, 0, size );
     memset( depth, 0, size * sizeof(float) );
@@ -308,6 +320,9 @@ void  R_ModelSW_Draw( int picture, int x1, int x2 )
     {
         const byte *  cover = pic->cover + (size_t)( dc_x - pic->x0 ) * pic->h;
         const byte *  pix = pic->pix + (size_t)( dc_x - pic->x0 ) * pic->h;
+        // In full colour, but not where the drawer changes the colours of the palette
+        const uint32_t *  rgb = ( pic->rgb && ! ( colfunc == transcolfunc && dc_translucent_index == TRANSLU_fx1 ) )
+                                ? pic->rgb + (size_t)( dc_x - pic->x0 ) * pic->h : NULL;
         int  y = dm_ceilingclip[dc_x] - pic->y0, last = dm_floorclip[dc_x] - pic->y0;
         if( y < 0 )  y = 0;
         if( last > pic->h - 1 )  last = pic->h - 1;
@@ -321,6 +336,13 @@ void  R_ModelSW_Draw( int picture, int x1, int x2 )
             dc_yl = pic->y0 + start;
             dc_yh = pic->y0 + y - 1;
             dc_source = (byte *) pix + start;
+            if( rgb )
+            {
+                dc_hires = rgb + start;
+                dc_hires_mask = 0xFFFF;
+                dc_hires_scale = FRACUNIT;
+                dc_hires_holes = false;
+            }
 #ifdef MONSTER_VARY
             dc_y0 = dc_yl;
             dc_texturemid = 0;
@@ -331,4 +353,5 @@ void  R_ModelSW_Draw( int picture, int x1, int x2 )
             colfunc();
         }
     }
+    dc_hires = NULL;
 }

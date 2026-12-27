@@ -663,6 +663,14 @@ SOURCE=..\r_modelsw.c
 # End Source File
 # Begin Source File
 
+SOURCE=..\r_light32.c
+# End Source File
+# Begin Source File
+
+SOURCE=..\r_hiressw.c
+# End Source File
+# Begin Source File
+
 SOURCE=..\r_splats.c
 # End Source File
 # Begin Source File

@@ -69,6 +69,8 @@
 #include "doomincl.h"
 #include "doomstat.h"
 #include "r_local.h"
+#include "r_light32.h"
+#include "r_hiressw.h"
 #include "st_stuff.h"
   //added:24-01-98:need ST_HEIGHT
 #include "i_video.h"

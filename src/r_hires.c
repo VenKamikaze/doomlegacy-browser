@@ -20,7 +20,10 @@
 #include "d_main.h"
 #include "m_argv.h"
 #include "r_hires.h"
+#include "r_hiressw.h"
 #include "r_modelfile.h"
+#include "r_sky.h"
+#include "r_data.h"
 #include "w_wad.h"
 
 #ifndef O_BINARY
@@ -28,12 +31,19 @@
 #endif
 
 CV_PossibleValue_t  hires_cons_t[] = { {0, "Off"}, {2, "2x"}, {4, "4x"}, {8, "8x"}, {0, NULL} };
+static void  hires_OnChange( void );
+consvar_t  cv_hires = { "hires", "4x", CV_SAVE | CV_CALL | CV_NOINIT, hires_cons_t, hires_OnChange };
+
 #ifdef HWRENDER
 extern void  HWR_Hires_OnChange( void );
-consvar_t  cv_hires = { "hires", "4x", CV_SAVE | CV_CALL | CV_NOINIT, hires_cons_t, HWR_Hires_OnChange };
-#else
-consvar_t  cv_hires = { "hires", "4x", CV_SAVE, hires_cons_t };
 #endif
+static void  hires_OnChange( void )
+{
+    R_HiresSW_Free();
+#ifdef HWRENDER
+    HWR_Hires_OnChange();
+#endif
+}
 
 #define MAX_ENTRIES   65536
 #define MAX_PICTURE   (64*1024*1024)
@@ -559,4 +569,71 @@ hires_result_e  R_Hires_Get( const char * name, hires_kind_e kind, lumpnum_t lum
         best->bad = 1;
     }
     return HR_none;
+}
+
+
+// The last loaded of the lumps of a texture
+lumpnum_t  R_Hires_Newest_Patch( const texture_t * t )
+{
+    lumpnum_t  l = 0;
+    int  i;
+    for( i=0; i<t->patchcount; i++ )  if( t->patches[i].lumpnum > l )  l = t->patches[i].lumpnum;
+    return l;
+}
+
+// The sky is higher than the texture it is made of: the game adds to it above and below (r_sky.c), or legacy.wad has a higher one
+// with the same picture in it.  So the pack's picture goes over that part of the sky that there is, made as large.
+hires_result_e  R_Hires_Get_Sky( const byte * own, int own_w, int own_h, int max_side, void (*gamma)( byte * rgba, int n ),
+                                 /*OUT*/ byte ** rgba, int * w, int * h )
+{
+    const texture_t * t = textures[ sky_texture ];
+    char     name[9];
+    byte   * pic = NULL;
+    int      pw, ph, x, y, c, top, rows, edge, k;
+    float    line = (float) own_h / sky_height;     // own may be stretched to a power of 2
+    mf_image_t  low;
+    hires_result_e  r;
+
+    memcpy( name, t->name, 8 );
+    name[8] = 0;
+    r = R_Hires_Get( name, HK_wall, R_Hires_Newest_Patch( t ), t->width, 128, max_side, & pic, & pw, & ph );
+    if( r != HR_ok )  return r;
+
+    // Where the 128 lines are: r_sky.c puts the horizon at line 100 of 128, and at 200 of 240.
+    *w = pw;
+    k = pw / own_w;
+    if( k < 1 )  k = 1;
+    *h = 1;
+    while( *h < own_h )  *h <<= 1;
+    *h *= k;
+    while( *h > max_side )  *h >>= 1;
+    low.width = own_w;
+    low.height = own_h;
+    low.has_alpha = 0;
+    low.rgba = malloc( (size_t) own_w * own_h * 4 );
+    if( low.rgba )  memcpy( low.rgba, own, (size_t) own_w * own_h * 4 );
+    *rgba = low.rgba ? MF_Scale_Image( & low, *w, *h ) : NULL;
+    free( low.rgba );
+    if( *rgba )
+    {
+        line *= (float) *h / own_h;
+        top = ( sky_height == 240 ) ? 100 * line : 0;
+        rows = ( sky_height == 240 ? 128 : sky_height ) * line;
+        if( top + rows > *h )  rows = *h - top;
+        edge = 8 * line;        // it fades into what is above and below
+        if( gamma )  gamma( pic, pw * ph );
+        for( y=0; y<rows; y++ )
+        {
+            const byte * s = pic + (size_t)( y * ph / rows ) * pw * 4;
+            byte * o = *rgba + (size_t)( top + y ) * *w * 4;
+            int    a = 256;
+            if( top > 0 && y < edge )  a = y * 256 / edge;
+            if( top + rows < *h && rows-1 - y < edge )  a = ( rows-1 - y ) * 256 / edge;
+            for( x=0; x<*w; x++, s+=4, o+=4 )
+                for( c=0; c<3; c++ )  o[c] += ( ( s[c] - o[c] ) * a ) >> 8;
+        }
+        for( x=0; x < *w * *h; x++ )  (*rgba)[x*4+3] = 255;
+    }
+    free( pic );
+    return *rgba ? HR_ok : HR_none;
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // A high-resolution texture pack in the page (brief 11): a .pk3 or .zip that the player picks, kept in this browser, for the
-// OpenGL renderer. It is never sent to the other players of a room: what a pack looks like is no part of the game, and
+// game's renderers. It is never sent to the other players of a room: what a pack looks like is no part of the game, and
 // a pack's licence may not allow it (DHTP's does not).
 //
 //   DlHires.init(options)    options: onBusy(bool), test hooks { idb: 'off' }

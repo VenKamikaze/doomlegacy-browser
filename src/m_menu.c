@@ -176,6 +176,7 @@
 
 #include "r_local.h"
 #include "r_hires.h"
+#include "r_light32.h"
 #include "r_model.h"
 #include "hu_stuff.h"
 #include "g_game.h"
@@ -2390,6 +2391,8 @@ menuitem_t VideoOptionsMenu[]=
     {IT_STRING | IT_CVAR,0,    "View fit"         , &cv_viewfit       , 0},
 #endif
     {IT_STRING | IT_CVAR,0,    "Scale Status Bar" , &cv_scalestatusbar, 0},
+    {IT_STRING | IT_CVAR,0,    "Software Colors"  , &cv_softcolor     , 0},
+    {IT_STRING | IT_CVAR,0,    "High-res Textures", &cv_hires         , 0},
     {IT_STRING | IT_CVAR,0,    "Dark Back"        , &cv_darkback      , 0},
     {IT_STRING | IT_CVAR,0,    "Console font"     , &cv_con_fontsize  , 0},
     {IT_STRING | IT_CVAR,0,    "Message font"     , &cv_msg_fontsize  , 0},

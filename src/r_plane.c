@@ -85,6 +85,8 @@
 #include "r_state.h"
 #include "r_splats.h"   //faB(21jan):testing
 #include "r_sky.h"
+#include "r_light32.h"
+#include "r_hiressw.h"
 #include "v_video.h"
 #include "w_wad.h"
 #include "z_zone.h"
@@ -164,6 +166,7 @@ int                     spanstart[MAXVIDHEIGHT];
 // texture mapping
 //
 lighttable_t**          planezlight;
+static hires_sw_t *     plane_hires = NULL;  // the flat has a high resolution picture
 fixed_t                 planeheight;
 
 //added:10-02-98: yslopetab is what yslope used to be,
@@ -286,6 +289,14 @@ void R_MapPlane ( int y, int x1, int x2 )
             lighttable_t* cm = view_colormap? view_colormap : vsp_currentplane->extra_colormap->colormap;
             ds_colormap = & cm[ lightindex ];
         }
+    }
+
+    R_Light32_By_Distance( distance, ( planezlight - zlight[0] ) / MAXLIGHTZ );
+    if( plane_hires )
+    {
+        // Two rows are further apart than two columns: by the distance over the height.
+        int  rows = abs( y - centery );
+        R_HiresSW_Span( plane_hires, (float) FIXED_TO_FLOAT( projection_y ) / ( rows ? rows : 1 ) );
     }
 
     ds_y = y;
@@ -768,6 +779,8 @@ void R_Draw_Planes (void)
             else
                 dc_colormap = reg_colormaps;  // [0]
 
+            hires_sw_t * sky_hires = R_HiresSW_Sky();
+
             // Sky has dedicated texture.
             dc_texturemid = sky_texturemid;
             dc_texheight = sky_height;  // passed to R_DrawColumn when 128 high sky
@@ -815,7 +828,10 @@ void R_Draw_Planes (void)
                     }
                     // sky_pict has colofs array
                     dc_source = & sky_pict[ ((uint32_t*)sky_pict)[ angle ] ];
+                    if( sky_hires )
+                        R_HiresSW_Column( sky_hires, (uint32_t)(viewangle + x_to_viewangle[dc_x]) >> (ANGLETOSKYSHIFT-FRACBITS), 0, false );
                     skycolfunc ();
+                    dc_hires = NULL;
                 }
             }
 #else
@@ -962,6 +978,9 @@ void R_DrawSinglePlane(visplane_t* pl)
   flat_imask = flat_imask_tab[sizeindex];
   flat_ymask = flat_ymask_tab[sizeindex];
 
+  if( spanfunc != fogspanfunc )  // the color of a fog is of the game's own
+     plane_hires = R_HiresSW_Flat( levelflats[pl->picnum].lumpnum, 1 << (FRACBITS - flatfracbits) );
+
   xoffs = pl->xoffs;
   yoffs = pl->yoffs;
   planeheight = abs(pl->height - pl->viewz);
@@ -999,6 +1018,8 @@ void R_DrawSinglePlane(visplane_t* pl)
   }
 
 
+  plane_hires = NULL;
+  ds_hires = NULL;
   Z_ChangeTag (ds_source, PU_CACHE);
 }
 

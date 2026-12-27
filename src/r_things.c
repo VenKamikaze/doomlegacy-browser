@@ -130,6 +130,7 @@
 #include "g_game.h"
 #include "r_local.h"
 #include "r_model.h"
+#include "r_light32.h"
 #include "sounds.h"             //skin sounds
 #include "st_stuff.h"
 #include "w_wad.h"
@@ -1438,6 +1439,8 @@ static void R_DrawVisSprite ( vissprite_t *  vis,
     }
     if(!dc_colormap)
       dc_colormap = & reg_colormaps[0];
+    if( vis->mobj )  R_Light32_By_Scale( vis->scale );
+    else  light32_faded = -1;  // a weapon
 
     if( vis->model )
     {
@@ -2205,6 +2208,7 @@ void R_DrawPSprite (pspdef_t* psp)
     // store information in a vissprite
     vis = &avis;
     vis->mobj_flags = 0;
+    vis->mobj = NULL;
     vis->texturemid = (cv_splitscreen.EV) ?
         (120<<(FRACBITS)) + FRACUNIT/2 - (psp->sy - sprlump->topoffset)
         : (BASEYCENTER<<FRACBITS) + FRACUNIT/2 - (psp->sy - sprlump->topoffset);

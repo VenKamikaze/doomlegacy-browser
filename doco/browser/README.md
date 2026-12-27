@@ -38,6 +38,7 @@ The goal is Doom Legacy playable in a browser (Emscripten/WASM), **with its musi
 | 10 | [3D models](10-models.md): MD2 and MD3 in place of sprites, in the software and the OpenGL renderer; `scripts/models2wad.py` packs a model pack into a PWAD | done (27 Dec 2026); play-test with real model packs pending |
 | 11 | [High-resolution textures](11-hires-textures.md): texture packs such as DHTP in the OpenGL renderer, chosen on the page or with `-hires` | done (27 Dec 2026); play-test on real graphics cards pending |
 | 12 | [.pk3 files](12-pk3.md) as mods: made into a PWAD, on the page and with `-file` | done (27 Dec 2026); play-test with real mods pending |
+| 13 | [Full colour and texture packs](13-software-colour.md) in the software renderer | done (27 Dec 2026) |
 
 ## Settled decisions
 
@@ -57,6 +58,7 @@ Don't reopen these inside a brief. If one proves wrong, stop and ask the user.
 - **D12. Git**, as below.
 - **D13. Bots may change, and so may demo compatibility** (the user, 27 Nov 2026: "Bots aren't part of original doom but are a feature of the port. I'm okay with changing that behaviour if it improves things"; "I'm also okay with breaking demo compatibility, we just would need to state so in doco"). F3 used it: the bots aim with the `tantoangle` table instead of libm's `atan`, and a demo recorded with bots before F3 does not play back as recorded (`bugs.md` L47, `building.md`). Any such break must be stated in the docs.
   - **Tired Run off** (the user, 29 Nov 2026: "That's a terrible thing to turn on by default for a source port"): `tiredrun` defaults to "Off" (upstream "easy"; `bugs.md` L111). The menu and the console still turn it on.
+  - **Full colour in the software renderer** (27 Dec 2026): `softcolor` defaults to "Full", which draws the light in finer steps than upstream's 256 colours ([13](13-software-colour.md)). "256" in the Video Options is upstream's picture, to the pixel.
 - **D14. The page downloads the shareware `DOOM1.WAD` by default** (the user, 27 Nov 2026: "Fetch the shareware wad by default"), served unmodified from the page's own origin. Freedoom stays available by configuration; a person's own copy (registered included) can be picked from disk; nothing registered is offered for download.
 
 ## Git

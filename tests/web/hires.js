@@ -88,7 +88,7 @@ async function pageMode(env) {
   };
   const [so, sw, nx, nxp] = [await lv(ROOM), await lv(ROOM, at('pack.pk3')), await lv(['-opengl', '-warp', '15', '-skill', '1', '-testcmd', '60', 'map map07']), await lv(['-opengl', '-warp', '15', '-skill', '1', '-testcmd', '60', 'map map07'], at('pack.pk3'))];
   const x = await t.open(env, query([])); const ds = await differ(x.page, so, sw), dn = await differ(x.page, nx, nxp); await x.context.close();
-  t.check(ds < 2, `page: the software renderer is as it was (${ds.toFixed(1)}, at most 2)`);
+  t.check(ds > 15, `page: the software renderer shows the pack too (${ds.toFixed(1)}, at least 15)`);
   t.check(dn > 15, `page: the next level has the pack too (${dn.toFixed(1)}, at least 15)`);
 }
 

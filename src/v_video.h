@@ -127,6 +127,9 @@ extern RGBA_t  *pLocalPalette;
 // A red, green or blue with the gamma that V_GetColor has in it
 byte V_Gamma( byte c );
 
+// The palettes of the PLAYPAL lump, 3 bytes a color, without gamma.  NULL if there is none yet.
+const byte * V_Raw_Palettes( /*OUT*/ int * num_colors );
+
 // Use the built-in font (font1), for Launch (before fonts are loaded)
 extern byte  use_font1;
 extern byte  ci_black, ci_white, ci_green, ci_grey;

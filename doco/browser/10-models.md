@@ -29,7 +29,7 @@ The native game also reads a pack that is not packed: in its working directory, 
 - **Not there: the weapon in the player's hand** (and all else on the status bar and in the menus). It stays a picture.
 - A player with another skin than the marine keeps the skin's sprites.
 - In the software renderer a model stands in the scene as a sprite does: it is right in itself, but it does not go through a wall or another model in part. In OpenGL it does.
-- In the software renderer the skins take the nearest colours of the game's palette.
+- In the software renderer the skins have their own colours with "Software Colors" at Full ([13](13-software-colour.md)), and the nearest ones of the game's palette with 256.
 - Limits of one model: 1024 frames, 65,536 vertices, 64 surfaces, a file of 32 MB.
 
 ## How
