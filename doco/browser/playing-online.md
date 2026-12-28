@@ -58,7 +58,7 @@ Each is shown on the page under the picture in plain words, with the game's own 
 | There is no room with that code | The host has left, or the code is wrong. |
 | The room is full | The relay's limit for a room (8 by default) is reached. |
 | The relay cannot be reached | Check your connection; the relay may be down. About 5 s. |
-| The connection to the relay was lost, so the game ended | The relay went away or ended your session. |
+| The connection to the relay was lost, so the game ended | The relay went away or ended your session, or your device changed its network (a phone that goes from mobile data to WiFi). Join again with the same code. |
 | The host ended the game | The host left (Leave game, quit). |
 | The host left, or can no longer be reached | The host's tab closed or its computer stopped answering: after about 15 s. |
 | The host removed you from the game | You were kicked. |

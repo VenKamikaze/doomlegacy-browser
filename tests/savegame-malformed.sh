@@ -16,6 +16,13 @@
 #   oversized-n       the path length 2,000,000, the file whole
 #   bad-node          a path of one node whose x is 99999
 #   bad-player        a bot record for player 31 (no such bot)
+# and in the section with the order of the things (bugs.md L144; the message "bad order of the things"):
+#   order-count       one thing more than the savegame has
+#   order-thing       a class-list with a thing that does not exist
+#   order-sector      a thing in a sector that does not exist
+#   order-block       a list of a map block that does not exist
+#   order-length      a list longer than there are things
+#   order-cut         the file cut in the middle of the section
 # Each must be refused (an exit status that is not 0 and not a signal's, a message that says
 # "bad bot state" or "corrupted"), with no AddressSanitizer report. Also:
 #   control           the savegame as it is: loads
@@ -88,6 +95,31 @@ for kind in ('net', 'game'):
     n = struct.unpack_from('<i', b, nf)[0]
     one = struct.pack('<iii', 1, 99999, 0)
     open(f'{d}/bad-node.sav', 'wb').write(b[:nf] + one + b[nf + 4 + 8 * n:])
+    # the order section: the marker, the gametic (12), the number of things, the class-lists, then the blocks' lists
+    o = b.rfind(b'\xfd\xf4' + struct.pack('<I', 12))
+    assert o > 0, "no order section"
+    END = 0xFFFFFFFF
+    u32 = lambda at: struct.unpack_from('<I', b, at)[0]
+    def put(name, at, value):
+        open(f'{d}/{name}.sav', 'wb').write(b[:at] + struct.pack('<I', value) + b[at + 4:])
+    put('order-count', o + 6, u32(o + 6) + 1)
+    at = o + 10
+    first = at
+    for lists in range(2):                # TH_friends, TH_enemies
+        while u32(at) != END: at += 4
+        at += 4
+    assert u32(first) != END or u32(first + 4) != END, "no thing in the class-lists"
+    put('order-thing', first, 0x7FFFFFF0)
+    put('order-sector', at, 0x7FFFFFF0)
+    for things in range(u32(o + 6)):         # the sectors of each thing
+        while u32(at) != END: at += 4
+        at += 4
+    # at the start of the blocks' lists: one more list
+    def add(name, *values):
+        open(f'{d}/{name}.sav', 'wb').write(b[:at] + struct.pack('<%dI' % len(values), *values) + b[at:])
+    add('order-block', 0x7FFFFFF0, 1, 0)
+    add('order-length', 0, 0x7FFFFFF0, 0)
+    open(f'{d}/order-cut.sav', 'wb').write(b[:first + 6])
     bp = bytearray(b); bp[rec] = 31
     open(f'{d}/bad-player.sav', 'wb').write(bytes(bp))
 PY
@@ -121,6 +153,7 @@ if [ "$(cat "$work/load-control-net/exit")" = 0 ] && grep -q "TEST: loaded" "$wo
    && ! grep -q AddressSanitizer "$work/load-control-net/out.txt"; then ok "control: the savegame as written loads"
 else bad "control: does not load"; tail -n 3 "$work/load-control-net/out.txt"; fi
 for v in truncated-long truncated-mid oversized-n bad-node bad-player; do refused "$v" "$work/mk/$v.sav"; done
+for v in order-count order-thing order-sector order-block order-length order-cut; do refused "$v" "$work/mk/$v.sav" "bad order of the things"; done
 refused no-state-net "$work/mk/no-state-net.sav" "build before the bot changes"
 load no-state-game "$work/mk/no-state-game.sav"
 if [ "$(cat "$work/load-no-state-game/exit")" = 0 ] && grep -q "TEST: loaded" "$work/load-no-state-game/out.txt"; then

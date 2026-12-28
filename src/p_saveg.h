@@ -93,11 +93,15 @@ void P_Savegame_Effect_Sizes( void (*report)( const char * name, int bytes, int 
 
 // The savegame holds a bot's whole state (the section SYNC_botstate); test_dump.c hashes it.
 #define SG_BOT_STATE
+// Defined where the savegame holds the order of the game's own lists of things (bugs.md L144), for src/test_dump.c.
+#define SG_ORDER_STATE
 
 // True when the savegame being read has the portable layout of the sector
 // effects (see p_saveg.c).
 extern boolean sg_portable;
 extern int sg_version;
+// The server's gametic at which the savegame just loaded was made (netgame savegames).
+extern uint32_t sg_net_gametic;
 
 extern byte*		savebuffer;
 extern byte*            save_p; 

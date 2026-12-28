@@ -785,7 +785,7 @@ SCENARIOS['room-refuse'] = { desc: 'AC2: the IWAD is never sent (a hostile joine
   serveFiles(w, ['iwad-renamed.wad', 'map-a.wad', 'map-b.wad']);
 
   // 1. a joiner that asks for the IWAD (the throwaway build DL_TEST_ASK_FOR_IWAD) is refused by a browser host with PWADs
-  if (!fs.existsSync(HOSTILE)) { execFileSync(path.join(root, 'tests', 'web', 'build-test-variant.sh'), ['hostile'], { stdio: 'inherit' }); }
+  if (!process.env.PWAD_HOSTILE) { execFileSync(path.join(root, 'tests', 'web', 'build-test-variant.sh'), ['hostile'], { stdio: 'inherit' }); }
   const A = await openPage(w, 'A', { query: 'host' });
   await openList(A); await settle(A);
   await addFiles(A, ['map-a.wad', 'map-b.wad']);
@@ -883,7 +883,7 @@ SCENARIOS['room-refuse'] = { desc: 'AC2: the IWAD is never sent (a hostile joine
 
   // 7c. a host that sends an IWAD kept under a PWAD's name anyway (the throwaway build DL_TEST_SEND_ANY): the joiner's own check refuses it
   const SENDANY = process.env.PWAD_SENDANY || path.join(root, 'build', 'native-sendany', 'bin', 'doomlegacy');
-  if (!fs.existsSync(SENDANY)) { execFileSync(path.join(root, 'tests', 'web', 'build-test-variant.sh'), ['sendany'], { stdio: 'inherit' }); }
+  if (!process.env.PWAD_SENDANY) { execFileSync(path.join(root, 'tests', 'web', 'build-test-variant.sh'), ['sendany'], { stdio: 'inherit' }); }
   const NY = startNative(w, 'NY', { game: SENDANY, args: ['-server', '1', '-warp', '1', '1', '-file', path.join(tmpRoot, 'renamed.wad')] });
   const c7c = await waitFor(async () => logCode(NY), 30000);
   const J9 = await openPage(w, 'J9', { query: 'join=' + c7c });
@@ -927,7 +927,7 @@ SCENARIOS['room-refuse'] = { desc: 'AC2: the IWAD is never sent (a hostile joine
 SCENARIOS['badfrag'] = { desc: 'fix round 1: a fragment past the end of the file, one longer than its packet, an early end flag: the joiner stops the download in words; a duplicated and an overlapping fragment are counted once', run: async () => {
   makePwads([]);
   const BAD = process.env.PWAD_BADFRAG || path.join(root, 'build', 'native-badfrag', 'bin', 'doomlegacy');
-  if (!fs.existsSync(BAD)) { execFileSync(path.join(root, 'tests', 'web', 'build-test-variant.sh'), ['badfrag'], { stdio: 'inherit' }); }
+  if (!process.env.PWAD_BADFRAG) { execFileSync(path.join(root, 'tests', 'web', 'build-test-variant.sh'), ['badfrag'], { stdio: 'inherit' }); }
   const w = await newWorld();
   for (const [kind, what] of [[1, 'a fragment past the end of the file'], [2, 'a size longer than the packet'], [3, 'an end flag too early']]) {
     const H = startNative(w, 'H' + kind, { game: BAD, args: ['-server', '1', '-warp', '1', '1', '-testbadfrag', String(kind), '-file', pw('map-a.wad'), pw('map-b.wad')] });

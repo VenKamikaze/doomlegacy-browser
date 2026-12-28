@@ -874,7 +874,7 @@ SCENARIOS['failures'] = { desc: 'every failure of section D: its game line and i
       const B = await openPage(w, 'B', { query: 'join=' + code });
       await clickStart(B);
       const e = await expectEnd(B, 'different version (browser joins a version 99 host)', /Incompatible client/, /Different game version/, 15);
-      check(/Incompatible client: legacy \d+ net 28, this is legacy \d+ net 99/.test(N.text()), 'different version: the host\'s own log names both versions (net 28, net 99)', (/Incompatible client[^\n]*/.exec(N.text()) || [''])[0]);
+      check(/Incompatible client: legacy \d+ net 29, this is legacy \d+ net 99/.test(N.text()), 'different version: the host\'s own log names both versions (net 29, net 99)', (/Incompatible client[^\n]*/.exec(N.text()) || [''])[0]);
       // and the other way: the browser hosts, the version 99 build joins and is refused with the same words
       const A = await openPage(w, 'A', { query: 'host' });
       await clickStart(A);
@@ -882,7 +882,7 @@ SCENARIOS['failures'] = { desc: 'every failure of section D: its game line and i
       const N2 = startNative(w, 'N99b', { game: OTHER, args: ['-connect', pa.code] });
       await waitFor(async () => /refuses connection/.test(N2.text()), 30000);
       check(/Server \d+ refuses connection: Incompatible client/.test(N2.text()), 'different version: a version 99 joiner of a browser host is refused with "Incompatible client"', N2.text().split('\n').slice(-4).join(' | '));
-      check(/Incompatible client: legacy \d+ net 99, this is legacy \d+ net 28/.test(A.text()), 'and the browser host\'s log says so');
+      check(/Incompatible client: legacy \d+ net 99, this is legacy \d+ net 29/.test(A.text()), 'and the browser host\'s log says so');
       check(((await A.panel()) || {}).shown && (await A.panel()).room.names.length === 1, 'and the game in the room is not disturbed');
     }
     await w.close();
@@ -1224,6 +1224,66 @@ SCENARIOS['public-room-off'] = { desc: 'who is not on the relay\'s page: a box u
   [A] = await host(w, 'A');
   check(!!(await saysOf(A, /has not confirmed it/)), 'a relay without the page: the panel says it is not confirmed', JSON.stringify(await publicBoxes(A)));
   check(await A.alive() && !FAULTS.test(A.text()), 'and the game goes on');
+  await w.close();
+} };
+
+// The report behind bugs.md L144: a co-op game with a desktop host, a player in a page who plays for a while, whose connection
+// is lost (the page stands still for longer than the 15 s timeout, as a phone's does when its network changes), and who joins
+// again: from the same page, and then from a new one. Everybody runs, shoots and dies (-testplay), so that the savegame of the
+// join is one of a game that has been played, and each of the two games after it must be the host's.
+SCENARIOS['rejoin-after-play'] = { desc: 'a player whose connection was lost after a minute of real play joins again, from the same page and from a new one: identical dumps, no repair', run: async (r) => {
+  const w = await newWorld();
+  const N = startNative(w, 'N', { args: ['-server', '1', '-warp', '1', '1', '-testplay', String(100 + r)] });
+  const code = await waitFor(async () => logCode(N), 60000);
+  if (!check(!!code, 'the desktop host has a room', N.text().slice(-300))) { return; }
+  // the run of tics that began at the host's tic `from` or later: the game after the join (the title screen's tics start at 1)
+  const gameFrom = async (m, from) => {
+    const d = await m.dump(), run = d && runsOfTics(d).pop();
+    return run && d.readUInt32LE(run[0] * REC) >= from ? d.subarray(run[0] * REC, run[1] * REC) : Buffer.alloc(0);
+  };
+  const lastTic = async (m) => { const d = await m.dump(); return d.readUInt32LE((records(d) - 1) * REC); };
+  const joined = (m, n) => waitFor(async () => (m.text().match(/vnet: joined room/g) || []).length >= n, 60000);
+  const B = await openPage(w, 'B', { args: ['-testplay', String(200 + r)] });
+  await clickStart(B);
+  await atTitle(B);
+  await B.cmd('connect ' + code);
+  check(await joined(B, 1), 'B joined');
+  await sleep(60000);
+  const before = await B.dumpTics();
+  check(await B.alive() && before > 40 * TICRATE, `B played for a minute (${before} records)`);
+  await B.page.evaluate(() => { const t = performance.now(); while (performance.now() - t < 20000) { /* no network, no frames */ } });
+  const n = await waitFor(async () => { const x = await B.net(); return x && x.kind === 3 ? x : null; }, 20000);
+  check(!!n, `B stood still for 20 s and lost the connection: "${n && n.say}"`, JSON.stringify(await B.net()));
+  const fromB = await lastTic(N);
+  await B.cmd('connect ' + code);
+  check(await joined(B, 2), 'B joined again, in the same page');
+  const again = async (m, from, label) => {
+    const t0 = now();
+    const began = await waitFor(async () => records(await gameFrom(m, from)) > 0, 60000);
+    console.log(`  ${m.name} plays ${((now() - t0) / 1000).toFixed(1)} s after it joined the room`);
+    if (!began) {
+      const d = await m.dump();
+      console.log(`  (${m.name}: runs ${JSON.stringify(runsOfTics(d))}, last tic ${await lastTic(m)}, wanted from ${from}; the host's last tic ${await lastTic(N)})`);
+      for (const x of [N, m]) { console.log(`  --- ${x.name}: ` + x.text().split('\n').slice(-16).join(' | ').slice(-1600)); }
+    }
+    await waitFor(async () => records(await gameFrom(m, from)) > 25 * TICRATE, 60000);
+    const dM = await gameFrom(m, from), dN = await N.dump();
+    const c = compareDumps(dN, dM, label.replace(/ /g, '-'));
+    console.log(`  compare the host and ${m.name}'s game after the join (${records(dM)} records from tic ${firstTic(dM)}): ${c.text}`);
+    check(began && records(dM) > 25 * TICRATE && c.ok, `${label}: after the join every tic is the host's`, c.text);
+  };
+  await again(B, fromB, 'the same page');
+  await B.kill();
+  const C = await openPage(w, 'C', { args: ['-testplay', String(300 + r)] });
+  await clickStart(C);
+  await atTitle(C);
+  const fromC = await lastTic(N);
+  await C.cmd('connect ' + code);
+  check(await joined(C, 1), 'C joined, from a new page');
+  await again(C, fromC, 'a new page');
+  const bad = /consistency (fault|failure)|is out of step|Out of step|Repair:|Client repair|Consistency failure|savegame failed|pageerror/i;
+  check(![N, B, C].some((m) => bad.test(m.text())), 'no fault and no repair in any log', [N, B, C].map((m) => m.name + ': ' + (bad.exec(m.text()) || [''])[0]).join('; '));
+  check(await N.alive(), 'the host is still running');
   await w.close();
 } };
 

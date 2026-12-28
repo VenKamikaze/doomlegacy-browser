@@ -189,7 +189,7 @@
 // The addition of wait messages should be transparent to previous network
 // versions.
 #ifndef NETWORK_VERSION_OVERRIDE   // a throwaway test build only (tests/web/build-test-variant.sh)
-const int  NETWORK_VERSION = 28; // separate version number for network protocol (obsolete; 27: PT_STATE has a sequence number, and XD_NETWAIT; 28: the join's savegame carries the brain state and the attackers, bugs.md L136)
+const int  NETWORK_VERSION = 29; // separate version number for network protocol (obsolete; 27: PT_STATE has a sequence number, and XD_NETWAIT; 28: the join's savegame carries the brain state and the attackers, bugs.md L136; 29: and the order of the lists of things, L144)
 #else
 const int  NETWORK_VERSION = NETWORK_VERSION_OVERRIDE;
 #endif
@@ -299,6 +299,9 @@ static byte     nnode_to_player[2][MAXNETNODES];  // 255= unused
 static byte     playerpernode[MAXNETNODES]; // used specialy for splitscreen
 static byte     join_waiting[MAXNETNODES];  // num of players waiting to join
 static byte     consistency_faults[MAXNETNODES];
+static tic_t    node_heard[MAXNETNODES];        // I_GetTime of the last packet of its game (bugs.md L146)
+static byte     node_repairs[MAXNETNODES];      // savegame repairs of late (bugs.md L145)
+static tic_t    node_repair_time[MAXNETNODES];  // I_GetTime of the last one, or when the count last went down
 static tic_t    nettics[MAXNETNODES];     // what tic the client have received
 static tic_t    nextsend_tic[MAXNETNODES]; // what server sent to client
 
@@ -2064,6 +2067,16 @@ static char * SV_Drop_Text( void )
                (int)(join_wait_tics / TICRATE) );
 }
 
+// network kick message codes
+typedef enum {
+  KICK_MSG_GO_AWAY     = 1,
+  KICK_MSG_CON_FAIL    = 2,
+  KICK_MSG_PLAYER_QUIT = 3,
+  KICK_MSG_TIMEOUT     = 4,
+} kick_msg_e;
+
+static void SV_Kick_Node( byte nnode, byte msg );
+
 // Server
 // A joiner that did not say it is ready within the wait's limit: tell it why and let go of it.
 static void  SV_Drop_Slow_Joiner( byte nnode )
@@ -2115,9 +2128,11 @@ keep_waiting:
         }
         else if((ns >= NOS_repair) && (ns < NOS_repair_timeout))
         {
+            // Its player leaves the game, as one whose connection is lost does.
             GenPrintf(EMSG_warn, "Network timeout: node=%i  nnode_state=%i\n", nn, ns );
+            Abort_SendFiles( nn );  // the savegame
             nnode_state[nn] = NOS_repair_timeout;
-            network_wait_end = I_GetTime() + 2;
+            SV_Kick_Node( nn, KICK_MSG_TIMEOUT );
         }
         else if( ns == NOS_repair_timeout || ns == NOS_join_timeout || ns == NOS_fatal )
         {
@@ -2362,11 +2377,13 @@ static void SV_Send_player_desc( player_desc_t * pdesc, byte desc_flags, byte pn
     entry_count = 0;
     paksize = 0;
     bufp = (byte*) &pdesc->pd;
+    pdesc->entry_count = 0;
+    paksize = bufp - ((byte *)& netbuffer->u);  // the header, also when no player is in it
 
     if( pn < MAXPLAYERS )
     {
         // one player
-        pn_end = pn;
+        pn_end = pn + 1;  // (it was pn: an empty packet, bugs.md L145)
     }
     else
     {
@@ -2697,6 +2714,8 @@ failed_exit:
 // ----- Consistency fail, repair position.
 
 static repair_type_e  active_repair_type = 0;
+static byte  cl_repair_pending = 0;  // the server offers a savegame, see TryRunTics
+static byte  cl_repair_rejected = 0; // and then has none
 
 static void  fill_repair_header( byte repair_type )
 {
@@ -2789,6 +2808,7 @@ static void SV_Send_repair( byte repair_type, byte to_node )
 static void CL_Send_Req_repair( repair_type_e repair_type )
 {
     fill_repair_header( repair_type );
+    netbuffer->u.repair.u.player_id = 255;  // all players
     playerdesc_seq = 0;  // ready to receive
     byte errcode = HSendPacket(cl_servernode, SP_reliable|SP_queue, 0, sizeof(repair_pak_t));
     if( errcode >= NE_fail )
@@ -2798,6 +2818,113 @@ static void CL_Send_Req_repair( repair_type_e repair_type )
     }
 }
 
+
+#ifdef JOININGAME
+// By Client.
+// Get the whole game again from the server, and go on from there (bugs.md L145).
+// Called between tics, not from a packet handler.
+static void CL_Repair_by_SaveGame( void )
+{
+    cl_repair_pending = 0;
+    if( server || cl_mode != CLM_connected )
+        return;
+
+    if(( cv_download_savegame.EV == 0 ) || ( cv_netrepair.EV < 2 ))
+    {
+        CL_Send_Req_repair( RQ_REQ_PLAYER ); // to server
+        return;
+    }
+
+    boolean told;
+    // Client: prepare for savegame download.
+    GenPrintf( EMSG_hud, "Out of step with the host, getting the game again\n" );
+    cl_mode = CLM_download_savegame;
+    cl_repair_rejected = 0;
+    CL_Prepare_download_savegame(tmpsave);
+    CL_Send_Req_repair( RQ_REQ_SAVEGAME ); // to server
+    // Loop here while savegame is downloaded.
+    while( netfile_download )
+    {
+        unsigned int  got_before = net_packets_got;
+        Net_Packet_Handler();
+        if( network_state < NETS_active )  // Need client to server connection
+            goto reset_to_title_exit;  // connection closed by cancel or timeout
+#if 1
+        if( !server && !netgame )
+            goto reset_to_title_exit;  // connection closed by cancel or timeout
+#endif
+
+        if( CL_Download_Refused() )
+            goto reset_to_title_exit;   // a refused fragment of the repair savegame: the download cannot finish
+
+        Net_AckTicker();
+
+        // Operations performed only once every tic.
+        if( cl_prev_tic != I_GetTime() )
+        {
+            cl_prev_tic = I_GetTime();
+
+            // User response handler
+            I_OsPolling();
+            switch( I_GetKey() )
+            {
+              case KEY_ESCAPE:  // (not 'q': the player is in the middle of a game)
+                 goto reset_to_title_exit;
+            }
+
+            // Server upkeep
+            if( Filetx_file_cnt )  // File download in progress.
+                Filetx_Ticker();
+        }
+        else if( net_packets_got == got_before )
+            I_Web_Idle();   // browser: nothing came: let the page run until the next tic instead of spinning (bugs.md L60)
+        TestDump_ConnectPass();
+    }
+
+    if( cl_repair_rejected )
+    {
+        cl_mode = CLM_connected;
+        CL_Send_Req_repair( RQ_REQ_PLAYER ); // to server
+        return;
+    }
+
+    // Have received the savegame from the server.
+    CL_Load_Received_Savegame();  // CLM_download_done, or CLM_fatal
+    if( cl_mode != CLM_download_done )
+    {
+        GenPrintf( EMSG_error, "Client repair: savegame failed\n" );
+        goto reset_to_title_exit;  // the level is gone
+    }
+    // Download done: go on from the tic the savegame was made at.  The tics that this client
+    // still had are of the state it has left.
+    maketic = gametic = cl_need_tic = sg_net_gametic;
+#ifdef CLIENTPREDICTION2
+    localgametic = gametic;
+#endif
+    CL_Reset_tic_ring();
+    CL_Rebase_Pending_Pause();
+    consistency[ BTIC_INDEX( gametic ) ] = Consistency();
+    gamestate = GS_LEVEL;
+    memset( gamekeydown, 0, sizeof(gamekeydown) );  // the loop above took the key releases
+    if( testdump_active )
+        GenPrintf( EMSG_warn, "TEST: repaired, going on from gametic %u\n", (unsigned) gametic );
+    cl_mode = CLM_connected;
+    CL_Send_Req_repair( RQ_CLOSE_ACK ); // to server
+    cl_error_status = 1;
+    active_repair_type = RQ_NULL;
+    return;
+
+reset_to_title_exit:
+    told = ! netgame;  // the connection was closed, and whoever closed it said why
+    if( cl_mode != CLM_fatal )
+        D_Quit_NetGame(); // to server
+    CL_Reset();
+    D_StartTitle();
+    active_repair_type = RQ_NULL;
+    if( ! told )
+        I_Web_NetStatus( NETSTAT_ENDED, "The game was out of step with the host's, and getting it again failed" );
+}
+#endif
 
 // [WDJ] Attempt to fix consistency errors.
 // PT_REPAIR
@@ -2810,7 +2937,18 @@ static void repair_handler_client( byte nnode )
     if( server )
         return;  // Ignore attempts to corrupt server.
 
-    if( rq_type < RQ_REQ_TO_SERVER )
+    if( cl_mode == CLM_download_savegame && rq_type == RQ_SAVEGAME_REJ )
+    {
+        // The level has ended meanwhile (CL_Repair_by_SaveGame is waiting for the file).
+        cl_repair_rejected = 1;
+        CL_Cancel_download_savegame();
+        return;
+    }
+    if( cl_mode != CLM_connected )
+        return;  // CL_Repair_by_SaveGame, or a join, is at it
+
+    // (The savegame brings its own gametic and random state.)
+    if( rq_type < RQ_REQ_TO_SERVER && rq_type != RQ_SUG_SAVEGAME )
     {
         // Server repairs client.
         uint32_t net_gametic = read_N32( & netbuffer->u.repair.gametic );
@@ -2826,76 +2964,10 @@ static void repair_handler_client( byte nnode )
     switch( rq_type )
     {
      case RQ_SUG_SAVEGAME:
-#ifdef JOININGAME
         // CLIENT: Server suggests downloading a savegame from the server.
-        if(( cv_download_savegame.EV == 0 ) || ( cv_netrepair.EV < 2 ))
-        {
-            CL_Send_Req_repair( RQ_REQ_PLAYER ); // to server
-            break;
-        }
-
-        // Client: prepare for savegame download.
-        cl_mode = CLM_download_savegame;
-        CL_Prepare_download_savegame(tmpsave);
-        CL_Send_Req_repair( RQ_REQ_SAVEGAME ); // to server
-        // Loop here while savegame is downloaded.
-        while( netfile_download )
-        {
-            unsigned int  got_before = net_packets_got;
-            Net_Packet_Handler();
-            if( network_state < NETS_active )  // Need client to server connection
-                goto reset_to_title_exit;  // connection closed by cancel or timeout
-#if 1
-            if( !server && !netgame )
-                goto reset_to_title_exit;  // connection closed by cancel or timeout
-#endif
-
-            if( CL_Download_Refused() )
-                goto reset_to_title_exit;   // a refused fragment of the repair savegame: the download cannot finish
-
-            Net_AckTicker();
-
-            // Operations performed only once every tic.
-            if( cl_prev_tic != I_GetTime() )
-            {
-                cl_prev_tic = I_GetTime();
-
-                // User response handler
-                I_OsPolling();
-                switch( I_GetKey() )
-                {
-                  case 'q':
-                  case KEY_ESCAPE:
-                     goto reset_to_title_exit;
-                }
-
-                // Server upkeep
-                if( Filetx_file_cnt )  // File download in progress.
-                    Filetx_Ticker();
-            }
-            else if( net_packets_got == got_before )
-                I_Web_Idle();   // browser: nothing came: let the page run until the next tic instead of spinning (bugs.md L60)
-            TestDump_ConnectPass();
-        }
-
-        // Have received the savegame from the server.
-        CL_Load_Received_Savegame();  // CLM_download_done, or CLM_fatal
-        if( cl_mode != CLM_download_done )
-        {
-            GenPrintf( EMSG_error, "Client player_repair: savegame failed\n" );
-            if( cv_netrepair.EV < 3 )  goto reset_to_title_exit;
-            // aggressive
-            if( cl_error_status > 2 )  goto reset_to_title_exit;
-            cl_error_status = 3;  // retry once
-            // Try again
-            CL_Send_Req_repair( RQ_REQ_SAVEGAME ); // to server
-            break;
-        }
-        // Download done
-        goto close_repair;
-#else
-        CL_Send_Req_repair( RQ_REQ_PLAYER ); // to server
-#endif
+        // Not here: this packet may have been read in the middle of drawing a frame (NetUpdate),
+        // and the load frees the level.  See TryRunTics.
+        cl_repair_pending = 1;
         break;
 
      case RQ_SAVEGAME_REJ:
@@ -2924,14 +2996,6 @@ close_repair:
     cl_error_status = 1;
     active_repair_type = RQ_NULL;
     return;
-
-reset_to_title_exit:
-    if( cl_mode != CLM_fatal )
-        D_Quit_NetGame(); // to server
-    CL_Reset();
-    D_StartTitle();
-    active_repair_type = RQ_NULL;
-    return;
 }
 
 // PT_REPAIR
@@ -2954,6 +3018,7 @@ static void repair_handler_server( byte nnode )
         else if(gamestate == GS_LEVEL)
         {
             nnode_state[nnode] = NOS_repair_savegame;
+            nettics[nnode] = nextsend_tic[nnode] = gametic;  // it needs the tics from the savegame's on
             SV_Send_SaveGame( nnode ); // send game data
             // netwait timer is running
             GenPrintf(EMSG_info, "Repair: Send savegame\n");
@@ -3926,6 +3991,7 @@ void CL_Reset (void)
     // (server_refuse_handler, bugs.md L82).
     localplayer[0] = localplayer[1] = 255;
     cl_error_status = 0;
+    cl_repair_pending = 0;
 
     // Enable self server
     multiplayer = false;
@@ -3990,14 +4056,6 @@ no_player:
     CONS_Printf("There is no player named\"%s\"\n",name);
     return 255;
 }
-
-// network kick message codes
-typedef enum {
-  KICK_MSG_GO_AWAY     = 1,
-  KICK_MSG_CON_FAIL    = 2,
-  KICK_MSG_PLAYER_QUIT = 3,
-  KICK_MSG_TIMEOUT     = 4,
-} kick_msg_e;
 
 void Command_Kick(void)
 {
@@ -4265,6 +4323,10 @@ void SV_AddNode(byte nnode, byte set_nnode_state)
     nettics[nnode]       = gametic;
     nextsend_tic[nnode]  = gametic;
     dropped_slow[nnode]  = 0;
+    node_heard[nnode] = I_GetTime();
+    // Not the faults of the player who had this node before.
+    consistency_faults[nnode] = 0;
+    node_repairs[nnode] = 0;
 
     // [WDJ] nnode_state is client state maintained by server.
     // This includes the client on the server.  It will not start up correctly
@@ -4885,17 +4947,52 @@ void SV_Send_Refuse(int to_node, char *reason)
     Net_CloseConnection(to_node, 0);
 }
 
+#define NODE_REPLACED_TICS   (2*TICRATE)
+
+static void client_quit_handler( byte nnode, byte client_pn );
+
 // By Server.
 // PT_ASKINFO from Client.
 // Handle a client request for server info.
 static void server_askinfo_handler( byte nnode )
 {
-    if(serverrunning)
+    byte pn;
+
+    if( ! serverrunning )
+        return;
+
+    // This node may be in the game already (bugs.md L146).
+    if( nnode > 0 && nnode < MAXNETNODES )
     {
-        // Make the send_time the round trip ping time.
-        SV_Send_ServerInfo(nnode, LE_SWAP32(netbuffer->u.askinfo.send_time));
-        Net_CloseConnection(nnode, 0);  // a temp connection
+        if( nnode_state[nnode] >= NOS_recognized )
+        {
+            if( (int32_t)(I_GetTime() - node_heard[nnode]) > NODE_REPLACED_TICS )
+            {
+                // Its game is silent and somebody asks from its address: another game has the address
+                // now (a page that was loaded again, whose address the relay has given out again).  That
+                // one's packets keep the connection from timing out, so the old player goes now.
+                GenPrintf( EMSG_info, "Node %i: a new game at the address of a player who is gone\n", nnode );
+                netbuffer->packettype = PT_NODE_TIMEOUT;  // the reason that is told
+                client_quit_handler( nnode, nnode_to_player[0][nnode] );
+                Net_CloseConnection( nnode, 1 );  // nobody will ack
+            }
+            // Else a player who looks at the server list, a late packet of its join, or a new game that is
+            // early: no answer.  (With one the new game would send its join, once, to a node that is in the
+            // game already.  Without one it asks again, every 2 seconds.)
+            return;
+        }
+        // The player who had this node is still to be removed (CL_RemovePlayer closes the node):
+        // no join on it before that.  It asks again.
+        for( pn=0; pn<MAXPLAYERS; pn++ )
+        {
+            if( playeringame[pn] && player_to_nnode[pn] == nnode )
+                return;
+        }
     }
+
+    // Make the send_time the round trip ping time.
+    SV_Send_ServerInfo(nnode, LE_SWAP32(netbuffer->u.askinfo.send_time));
+    Net_CloseConnection(nnode, 0);  // a temp connection
 }
 
 // By Server.
@@ -5258,6 +5355,44 @@ static void TicCmdCopy( ticcmd_t * dst, ticcmd_t * src )
 #endif
 }
 
+// By Server.
+// Kick the players of a node.
+static void SV_Kick_Node( byte nnode, byte msg )
+{
+    byte pind, pn;
+    for( pind=0; pind<2; pind++ )
+    {
+        pn = nnode_to_player[pind][nnode];
+        if( pn < MAXPLAYERS )  SV_Send_NetXCmd_p2( XD_KICK, pn, msg );
+    }
+}
+
+// Repair a client with a savegame: the only repair that puts back all of the game.  In a
+// lockstep game one random number too many moves every monster, so a client whose players are
+// put right is out of step again with the next tic.
+// The room waits, as it does for a player who joins (bugs.md L145).
+#define NODE_REPAIRS_MAX       4            // of late; the next one is a kick
+#define NODE_REPAIR_FORGET   (20*TICRATE)   // a good spell this long takes one off the count
+
+static boolean SV_Repair_by_SaveGame( byte nnode )
+{
+    if( (cv_SV_netrepair.EV < 2) || ! cv_SV_download_savegame.EV || gamestate != GS_LEVEL )
+        return false;
+    if( node_repairs[nnode] >= NODE_REPAIRS_MAX )
+        return false;
+    node_repairs[nnode]++;
+    node_repair_time[nnode] = I_GetTime();
+    consistency_faults[nnode] = 0;
+    // From here to the end of the repair what it sends is of the state it is leaving:
+    // client_cmd_handler does not look at it.  (Each such packet used to count as another
+    // fault, and on a slow link the client was kicked before the repair had reached it.)
+    nnode_state[nnode] = NOS_repair;
+    SV_network_wait_timer( join_wait_tics );
+    SV_Send_repair( RQ_SUG_SAVEGAME, nnode );
+    GenPrintf( EMSG_warn, "Repair: node %i is out of step, repair %i\n", nnode, node_repairs[nnode] );
+    return true;
+}
+
 // Detected a consistency fault.
 //  nnode : the client node
 //  fault_tic : tick with consistency fault
@@ -5279,7 +5414,11 @@ static void SV_consistency_fault( byte nnode, tic_t fault_tic, int btic )
             fault_tic, nnode, sv_con, cl_con );
     }
 
-    if( confault >= consistency_limit_fatal[cv_SV_netrepair.EV] )
+    if( SV_Repair_by_SaveGame( nnode ) )
+        return;
+
+    if( confault >= consistency_limit_fatal[cv_SV_netrepair.EV]
+        || node_repairs[nnode] >= NODE_REPAIRS_MAX )
     {
         // Failed the consistency check too many times
         if(! verbose )
@@ -5405,6 +5544,10 @@ static void client_cmd_handler( byte netcmd, byte nnode )
     int  btic;
     byte pind;
 
+    // Being repaired: still the old state's packets.
+    if( nnode_state[nnode] >= NOS_repair && nnode_state[nnode] <= NOS_repair_timeout )
+        return;
+
     // To save bytes, only the low byte of tic numbers are sent
     // Figure out what the rest of the bytes are
     start_tic  = ExpandTics (netbuffer->u.clientpak.client_tic);
@@ -5450,6 +5593,11 @@ static void client_cmd_handler( byte netcmd, byte nnode )
         else if( consistency_faults[nnode] > 0 )
         {
             consistency_faults[nnode] -- ;
+        }
+        if( node_repairs[nnode] && (int32_t)(I_GetTime() - node_repair_time[nnode]) > NODE_REPAIR_FORGET )
+        {
+            node_repairs[nnode] -- ;
+            node_repair_time[nnode] = I_GetTime();
         }
     }
 
@@ -5927,6 +6075,8 @@ static void Net_Packet_Handler(void)
             // [WDJ] pn no longer has DRONE bit.
             client_pn = nnode_to_player[0][nnode];  // the player
             // Every message type must handle the invalid client_pn individually.
+            if( packettype != PT_ASKINFO )
+                node_heard[nnode] = I_GetTime();
 
             // Messages handled by server, for known client nodes.
             switch(packettype)
@@ -6270,6 +6420,8 @@ void SV_Maketic(void)
        
         // Detect missing ticcmd, using only player[0] at the node.
         player = nnode_to_player[0][nnode];
+        // 255: the player has quit or timed out, and the command that removes it has not been run yet (bugs.md L147).
+        if( player >= MAXPLAYERS )  continue;
 #ifdef TICCMD_148
         if((netcmds[btic][player].ticflags & TC_received) == 0)
 #else
@@ -6297,6 +6449,7 @@ void SV_Maketic(void)
                 netcmds[btic][player].angleturn &= ~TICCMD_RECEIVED;
 #endif
                 player = nnode_to_player[1][nnode];
+                if( player >= MAXPLAYERS )  break;
             }
         }
     }
@@ -6336,6 +6489,10 @@ void TryRunTics (tic_t realtics)
         COM_BufExecute( CFG_none );
 
     NetUpdate();
+#ifdef JOININGAME
+    if( cl_repair_pending )
+        CL_Repair_by_SaveGame();
+#endif
 
     if(demoplayback)
     {
@@ -6491,6 +6648,11 @@ static void SV_Send_Tic_Update( int count )
         // for good, and the server would stop making tics.
         if( (nnode_state[nn] >= NOS_join_savegame) && (nnode_state[nn] <= NOS_join_timeout)
             && join_waiting[nn] && (nettics[nn] < hold) )
+        {
+           hold = nettics[nn];
+        }
+        // The same for a node that is getting a savegame as its repair.
+        if( nnode_state[nn] == NOS_repair_savegame && (nettics[nn] < hold) )
         {
            hold = nettics[nn];
         }

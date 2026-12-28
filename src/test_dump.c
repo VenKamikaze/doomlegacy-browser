@@ -34,6 +34,12 @@
 //                         who is moving at the join, with no input device
 //   -testfire FROM TO     the local player (the first one) holds fire in the ticcmds of
 //                         game tics FROM to TO: the monsters hear it and target that player
+//   -testplay SEED        (F7) the local player (the first one) plays: runs about, turns, opens doors,
+//                         changes weapons, goes for the nearest monster and shoots at it, dies and comes
+//                         back. For soaks: a long game whose state is not that of a quiet start. The
+//                         input is not the same in every run (it follows the machine's own frames)
+//   -testdesync TIC [N]   (F7) at game tic TIC, and then N-1 times every 70 tics, this machine draws a random number
+//                         that the others do not: a client that is out of step, for the repair
 //   -testwake TIC         at game tic TIC wake every thing that is still in its spawn
 //                         state, targeting player 1 (as if each had seen that player).
 //                         Changes the game outside the tic stream: give it only to the
@@ -83,6 +89,7 @@
 #include "g_game.h"
 #include "m_argv.h"
 #include "m_random.h"
+#include "p_local.h"
 #include "p_mobj.h"
 #include "p_tick.h"
 #include "p_spec.h"
@@ -597,6 +604,10 @@ static void hash_effect( int ord, const thinker_t * th )
     line_end();
 }
 
+#ifdef SG_ORDER_STATE
+static void hash_order( void );
+#endif
+
 // All thinkers, in list order.  Mobjs go into the "mobjs" hash, the sector
 // effects into "specials".  Returns the mobjs hash.
 static uint32_t hash_thinkers( uint32_t * special_hash )
@@ -614,6 +625,9 @@ static uint32_t hash_thinkers( uint32_t * special_hash )
             hash_mobj( ord, (const mobj_t *) th );
         ord++;
     }
+#ifdef SG_ORDER_STATE
+    if( gamestate == GS_LEVEL )  hash_order();
+#endif
     mobjs_h = hv;
 
     begin( 5 );
@@ -643,6 +657,54 @@ static uint32_t hash_thinkers( uint32_t * special_hash )
     *special_hash = hv;
     return mobjs_h;
 }
+
+#ifdef SG_ORDER_STATE
+// The order of the lists that the simulation walks: who is found, hit or asked first draws the first
+// random number, so two machines whose things are all alike still part on it (bugs.md L144).
+// Continues the hash of the mobjs.
+static void hash_order( void )
+{
+    const thinker_t * th;
+    const mobj_t * mo;
+    const msecnode_t * ns;
+    uint32_t i;
+    for( i = 0; i < NUMTHCLASS; i++ )
+    {
+        line_begin( "class %d", (int) i );
+        for( th = thinkerclasscap[i].cnext; th != &thinkerclasscap[i]; th = th->cnext )  F( th, ord_of( th ) );
+        line_end();
+    }
+    for( i = 0; i < (uint32_t) bmapwidth * bmapheight; i++ )
+    {
+        if( ! blocklinks[i] )  continue;
+        line_begin( "block %d", (int) i );
+        for( mo = blocklinks[i]; mo; mo = mo->bnext )  F( mo, ord_of( mo ) );
+        line_end();
+    }
+    for( i = 0; i < numsectors; i++ )
+    {
+        line_begin( "inside %d", (int) i );
+        for( mo = sectors[i].thinglist; mo; mo = mo->snext )  F( mo, ord_of( mo ) );
+        line_end();
+        line_begin( "touching %d", (int) i );
+        for( ns = sectors[i].touching_thinglist; ns; ns = ns->m_snext )  F( mo, ord_of( ns->m_thing ) );
+        line_end();
+    }
+    for( th = thinkercap.next; th != &thinkercap; th = th->next )
+    {
+        if( th->function != TFI_MobjThinker )  continue;
+        line_begin( "touches %d", ord_of( (const mobj_t *) th ) );
+        for( ns = ((const mobj_t *) th)->touching_sectorlist; ns; ns = ns->m_tnext )  F( sec, (int)(ns->m_sector - sectors) );
+        line_end();
+    }
+    // The bodies of players, the oldest of which goes when there are more than BODYQUESIZE.
+    line_begin( "bodies %d", 0 );
+    F( slot, (bodyqueslot < BODYQUESIZE) ? bodyqueslot : BODYQUESIZE + bodyqueslot % BODYQUESIZE );
+    for( i = 0; i < BODYQUESIZE && (int) i < bodyqueslot; i++ )  F( mo, ord_of( bodyque[i] ) );
+    F( spawnspot, G_Get_SpawnIndex() );
+    line_end();
+}
+#endif
 
 static uint32_t hash_world( void )
 {
@@ -719,7 +781,10 @@ static int  num_testlumps = 0;
 #define MAX_TESTCMD  8
 static tic_t  testwalk_from = 0, testwalk_to = 0;
 static tic_t  testfire_from = 0, testfire_to = 0;
+static uint32_t  testplay = 0;  // 0: off, otherwise the state of the generator
 static tic_t  testwake_tic = 0;
+static tic_t  testdesync_tic = 0;
+static int  testdesync_count = 0;
 static struct { tic_t tic; const char * text; } testcmd[MAX_TESTCMD];
 static int  num_testcmd = 0;
 static tic_t  testpause = 0;
@@ -755,6 +820,14 @@ static void read_options( void )
     {
         testfire_from = (tic_t) atoi( myargv[i + 1] );
         testfire_to = (tic_t) atoi( myargv[i + 2] );
+    }
+    i = M_CheckParm( "-testplay" );
+    if( i && M_IsNextParm() )  testplay = 1u + 2u * (uint32_t) atoi( M_GetNextParm() );
+    i = M_CheckParm( "-testdesync" );
+    if( i && M_IsNextParm() )
+    {
+        testdesync_tic = (tic_t) atoi( M_GetNextParm() );
+        testdesync_count = M_IsNextParm() ? atoi( M_GetNextParm() ) : 1;
     }
     i = M_CheckParm( "-testwake" );
     if( i && M_IsNextParm() )  testwake_tic = (tic_t) atoi( M_GetNextParm() );
@@ -1107,6 +1180,13 @@ void TestDump_Tic( void )
             COM_BufAddText( "\n" );
         }
     }
+    if( testdesync_count && gametic >= testdesync_tic && gamestate == GS_LEVEL )
+    {
+        P_Random();
+        testdesync_tic = gametic + 70;
+        testdesync_count--;
+        GenPrintf( EMSG_warn, "TEST: out of step on purpose at gametic %u\n", (unsigned) gametic );
+    }
     if( testwake_tic && gametic == testwake_tic && gamestate == GS_LEVEL && players[0].mo )
     {
         // Every thing still in its spawn state that has a see state wakes, targeting
@@ -1436,10 +1516,58 @@ int TestDump_RunLag( void )
     return lag;
 }
 
+// -testplay: only reads the level, and has its own random numbers.
+static unsigned int testplay_rnd( unsigned int n )
+{
+    testplay ^= testplay << 13;  testplay ^= testplay >> 17;  testplay ^= testplay << 5;
+    return (testplay >> 8) % n;
+}
+
+static void testplay_ticcmd( ticcmd_t * cmd )
+{
+    static tic_t  next = 0, last = 0;
+    static angle_t  heading = 0;
+    static int  chase = 0, side = 0, weapon = 0;
+    const mobj_t * me = consoleplayer_ptr ? consoleplayer_ptr->mo : NULL;
+    const mobj_t * mo, * near_mo = NULL;
+    const thinker_t * th;
+    fixed_t  d, near_dist = FIXED_MAX;
+
+    if( gamestate != GS_LEVEL || ! me )  return;
+    if( gametic < last )  next = 0;  // another game
+    last = gametic;
+    for( th = thinkercap.next; th != &thinkercap; th = th->next )
+    {
+        if( th->function != TFI_MobjThinker )  continue;
+        mo = (const mobj_t *) th;
+        if( ! (mo->flags & MF_COUNTKILL) || mo->health <= 0 )  continue;
+        d = P_AproxDistance( (mo->x - me->x) >> 8, (mo->y - me->y) >> 8 );
+        if( d < near_dist )  { near_dist = d;  near_mo = mo; }
+    }
+    if( gametic >= next )
+    {
+        next = gametic + 10 + testplay_rnd( 60 );
+        chase = near_mo && testplay_rnd( 3 );
+        heading += (angle_t)( testplay_rnd( 256 ) - 128 ) << 24;
+        side = (int) testplay_rnd( 81 ) - 40;
+        weapon = testplay_rnd( 4 ) ? 0 : ( BT_CHANGE | ( testplay_rnd( 7 ) << BT_WEAPONSHIFT ) );
+    }
+    if( chase && near_mo )
+        heading = R_PointToAngle2( me->x, me->y, near_mo->x, near_mo->y );
+    localangle[0] = heading;
+    cmd->angleturn = heading >> 16;
+    cmd->forwardmove = 50;
+    cmd->sidemove = side;
+    if( near_mo && near_dist < (700 << 8) && (gametic & 31) < 24 )  cmd->buttons |= BT_ATTACK;
+    if( (gametic % 20) < 2 )  cmd->buttons |= BT_USE;  // doors, switches, and back to life
+    if( weapon )  { cmd->buttons |= weapon;  weapon = 0; }
+}
+
 // -testwalk: called at the end of G_BuildTiccmd for the local player.
 void TestDump_Walk( ticcmd_t * cmd, int which_player )
 {
     if( which_player != 0 )  return;
+    if( testplay )  testplay_ticcmd( cmd );
     if( testfire_to && gametic >= testfire_from && gametic < testfire_to )
         cmd->buttons |= BT_ATTACK;  // the noise wakes the monsters, which then target this player
     if( testwalk_to == 0 )  return;

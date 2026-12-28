@@ -1968,7 +1968,7 @@ void A_FreeTargMobj(mobj_t *mo)
 void A_AddPlayerCorpse(mobj_t *actor)
 {
     // Using the bodyque defined in g_game.c.
-    if(bodyqueslot >= BODYQUESIZE)
+    if(bodyqueslot >= BODYQUESIZE && bodyque[bodyqueslot%BODYQUESIZE])
     { // Too many player corpses - remove an old one
         P_RemoveMobj(bodyque[bodyqueslot%BODYQUESIZE]);
     }

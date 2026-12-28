@@ -153,6 +153,13 @@ void P_ThrustSpirit(player_t *player, angle_t angle, fixed_t move)
 
 static fixed_t  prev_viewheight = -1;  // detect changes in cv_viewheight
 
+// A savegame was loaded: the players' view heights are those of the savegame, also of one who has
+// just stepped down.  (Else the first call of P_CalcHeight in a new process "inits" them.)
+void P_ViewHeight_Loaded( void )
+{
+    prev_viewheight = ((unsigned int)cv_viewheight.EV) << FRACBITS;
+}
+
 //
 // P_CalcHeight
 // Calculate the walking / running height adjustment

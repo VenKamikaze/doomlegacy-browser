@@ -293,6 +293,8 @@ void G_NextLevel (void);
 void G_DoCompleted( void );
 void G_Start_Intermission( void );
 
+int32_t  G_Get_SpawnIndex( void );
+void  G_Set_SpawnIndex( int32_t v );
 void G_Ticker (void);
 boolean G_Responder (event_t*   ev);
 

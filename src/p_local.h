@@ -203,6 +203,7 @@ extern fixed_t jumpgravity;  // variable by fragglescipt
 
 void   P_ResetCamera (player_t* player);
 void   P_PlayerThink (player_t* player);
+void   P_ViewHeight_Loaded( void );
 void   P_SetPlayer_color( player_t * player, byte color );
 
 // client prediction
@@ -325,6 +326,7 @@ void    P_UseLines (player_t* player);
 boolean P_CheckSector(sector_t* sector, boolean crunch);
 boolean P_ChangeSector (sector_t* sector, boolean crunch);
 
+msecnode_t* P_AddSecnode(sector_t* s, mobj_t* thing, msecnode_t* nextnode);
 void    P_DelSeclist(msecnode_t *);
 void    P_Create_SecNodeList(mobj_t*,fixed_t,fixed_t);
 void    P_Init_Secnode( void );

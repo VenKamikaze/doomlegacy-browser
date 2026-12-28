@@ -456,6 +456,7 @@ typedef enum {
   SYNC_botstate,   // the rest of the bots' state, after the bots section
   SYNC_brainstate, // the boss brain's next target spot and easy alternation (bugs.md L136)
   SYNC_attacker,   // each player's attacker, who a dead player's view turns to (L136)
+  SYNC_order,      // the order of the lists of things, the players' bodies, the switches (L144)
   // sync
   SYNC_end = 252,
   SYNC_sync = 253
@@ -3601,6 +3602,367 @@ void  P_UnArchive_Attackers( void )
     }
 }
 
+// The order of the game's own lists of things (bugs.md L144).  The loader links the things
+// in the order they were saved; the lists of a game that has been played for a while are in
+// another order, and the simulation walks them: who helps a friend (the class-lists), who an
+// explosion or a shot meets first (the blockmap), who a ceiling crushes first (the sectors).
+// The first one found draws the first random number, so a joiner parted from the server
+// soon after it had joined.
+//
+// A thing is named by its number among the things, in the order of the thinkers, which is
+// the order that they are saved and loaded in.  Of the blocks and sectors only the lists
+// that are not as the loader makes them (the newest thing first) are written, last thing
+// first: linking each at the head again gives the list.
+typedef struct { mobj_t * mo;  uint32_t ord; }  sg_ord_t;
+
+uint32_t  sg_net_gametic = 0;
+static boolean  sg_net_save = 0;  // the savegame being written goes to a client
+
+static sg_ord_t *  sg_ords = NULL;   // by address when saving, by number when loading
+static uint32_t  sg_num_ords = 0;
+static uint32_t * sg_list = NULL;    // one list, sg_num_ords long
+static uint32_t  sg_list_len = 0;
+
+#define SG_NO_THING  0xFFFFFFFF
+#define SG_ORDER_END 0xFFFFFFFF
+
+static
+int  SG_cmp_ord( const void * a, const void * b )
+{
+    const mobj_t * ma = ((const sg_ord_t *) a)->mo;
+    const mobj_t * mb = ((const sg_ord_t *) b)->mo;
+    return (ma < mb) ? -1 : (ma > mb) ? 1 : 0;
+}
+
+static
+void  SG_order_free( void )
+{
+    free( sg_ords );
+    free( sg_list );
+    sg_ords = NULL;
+    sg_list = NULL;
+    sg_num_ords = 0;
+}
+
+static
+boolean  SG_order_init( void )
+{
+    thinker_t * th;
+    uint32_t n = 0;
+
+    for( th = thinkercap.next; th != &thinkercap; th = th->next )
+        if( th->function == TFI_MobjThinker )  n++;
+    sg_ords = malloc( (n + 1) * sizeof(sg_ord_t) );
+    sg_list = malloc( (n + 1) * sizeof(uint32_t) );
+    if( ! sg_ords || ! sg_list )
+    {
+        SG_order_free();
+        return false;
+    }
+    sg_num_ords = 0;
+    for( th = thinkercap.next; th != &thinkercap; th = th->next )
+    {
+        if( th->function != TFI_MobjThinker )  continue;
+        sg_ords[sg_num_ords].mo = (mobj_t *) th;
+        sg_ords[sg_num_ords].ord = sg_num_ords;
+        sg_num_ords++;
+    }
+    return true;
+}
+
+// Saving: the number of a thing, SG_NO_THING when it is not saved.
+static
+uint32_t  SG_ord_of( mobj_t * mo )
+{
+    sg_ord_t key = { mo, 0 }, * found;
+    found = mo ? bsearch( &key, sg_ords, sg_num_ords, sizeof(sg_ord_t), SG_cmp_ord ) : NULL;
+    return found ? found->ord : SG_NO_THING;
+}
+
+static
+void  SG_list_add( mobj_t * mo )
+{
+    uint32_t ord = SG_ord_of( mo );
+    if( ord != SG_NO_THING && sg_list_len < sg_num_ords )
+        sg_list[sg_list_len++] = ord;
+}
+
+// Write the list if it is not as the loader makes it.
+static
+void  SG_write_order( uint32_t index )
+{
+    uint32_t i;
+    for( i = 1; i < sg_list_len; i++ )
+        if( sg_list[i] > sg_list[i-1] )  break;
+    if( i >= sg_list_len )  return;
+    WRITEU32( save_p, index );
+    WRITEU32( save_p, sg_list_len );
+    for( i = sg_list_len; i > 0; i-- )
+    {
+        WRITEU32( save_p, sg_list[i-1] );
+        SG_Writebuf();
+    }
+}
+
+static
+void  P_Archive_Order( void )
+{
+    uint32_t i, num_blocks = bmapwidth * bmapheight;
+    thinker_t * th;
+    mobj_t * mo;
+    msecnode_t * ns;
+
+    WRITEU32( save_p, sg_net_save ? gametic : 0 );  // a client that is repaired goes on from here
+    if( ! SG_order_init() )
+    {
+        WRITEU32( save_p, SG_NO_THING );  // the loader keeps its own order
+        return;
+    }
+    qsort( sg_ords, sg_num_ords, sizeof(sg_ord_t), SG_cmp_ord );
+    WRITEU32( save_p, sg_num_ords );
+
+    for( i = 0; i < NUMTHCLASS; i++ )
+    {
+        for( th = thinkerclasscap[i].cnext; th != &thinkerclasscap[i]; th = th->cnext )
+        {
+            uint32_t ord = SG_ord_of( (mobj_t *) th );
+            if( ord == SG_NO_THING )  continue;
+            WRITEU32( save_p, ord );
+            SG_Writebuf();
+        }
+        WRITEU32( save_p, SG_ORDER_END );
+    }
+
+    // The sectors that each thing touches.  It is not always what its place and size say: a
+    // crushed corpse has a radius of 0 and stays in the lists it was in, and it is still there
+    // for a floor that moves.
+    for( th = thinkercap.next; th != &thinkercap; th = th->next )
+    {
+        if( th->function != TFI_MobjThinker )  continue;
+        for( ns = ((mobj_t *) th)->touching_sectorlist; ns; ns = ns->m_tnext )
+        {
+            WRITEU32( save_p, ns->m_sector - sectors );
+            SG_Writebuf();
+        }
+        WRITEU32( save_p, SG_ORDER_END );
+    }
+
+    for( i = 0; i < num_blocks; i++ )
+    {
+        sg_list_len = 0;
+        for( mo = blocklinks[i]; mo; mo = mo->bnext )  SG_list_add( mo );
+        SG_write_order( i );
+    }
+    WRITEU32( save_p, SG_ORDER_END );
+    for( i = 0; i < numsectors; i++ )
+    {
+        sg_list_len = 0;
+        for( mo = sectors[i].thinglist; mo; mo = mo->snext )  SG_list_add( mo );
+        SG_write_order( i );
+    }
+    WRITEU32( save_p, SG_ORDER_END );
+    for( i = 0; i < numsectors; i++ )
+    {
+        sg_list_len = 0;
+        for( ns = sectors[i].touching_thinglist; ns; ns = ns->m_snext )  SG_list_add( ns->m_thing );
+        SG_write_order( i );
+    }
+    WRITEU32( save_p, SG_ORDER_END );
+
+    // The bodies of players, and where the next player appears.
+    WRITEU32( save_p, (bodyqueslot < BODYQUESIZE) ? bodyqueslot : BODYQUESIZE + (bodyqueslot % BODYQUESIZE) );
+    for( i = 0; i < BODYQUESIZE; i++ )
+        WRITEU32( save_p, ((int)i < bodyqueslot) ? SG_ord_of( bodyque[i] ) : SG_NO_THING );
+    WRITE32( save_p, G_Get_SpawnIndex() );
+    SG_Writebuf();
+
+    // The switches that are about to spring back.
+    for( i = 0; i < MAXBUTTONS; i++ )
+    {
+        const button_t * bp = & buttonlist[i];
+        if( ! bp->btimer || ! bp->line )  continue;
+        WRITEU32( save_p, i );
+        WRITEU32( save_p, bp->line - lines );
+        WRITEBYTE( save_p, bp->where );
+        WRITE16( save_p, bp->btexture );
+        WRITE32( save_p, bp->btimer );
+        SG_Writebuf();
+    }
+    WRITEU32( save_p, SG_ORDER_END );
+    SG_order_free();
+}
+
+// Link the thing at the head of a list it is in.  A thing that is not in it stays as it is.
+static
+void  SG_block_first( uint32_t block, mobj_t * mo )
+{
+    int bx = (mo->x - bmaporgx) >> MAPBLOCKSHIFT;
+    int by = (mo->y - bmaporgy) >> MAPBLOCKSHIFT;
+    mobj_t * * headp = & blocklinks[block];
+    if( ! mo->bprev || bx < 0 || by < 0 || bx >= (int)bmapwidth || by >= (int)bmapheight
+        || block != by * bmapwidth + bx )  return;
+    *(mo->bprev) = mo->bnext;
+    if( mo->bnext )  mo->bnext->bprev = mo->bprev;
+    mo->bprev = headp;
+    mo->bnext = *headp;
+    if( *headp )  (*headp)->bprev = & mo->bnext;
+    *headp = mo;
+}
+
+static
+void  SG_inside_first( uint32_t secnum, mobj_t * mo )
+{
+    sector_t * sec = & sectors[secnum];
+    if( (mo->flags & MF_NOSECTOR) || mo->subsector->sector != sec || sec->thinglist == mo )  return;
+    mo->sprev->snext = mo->snext;  // it is not the head
+    if( mo->snext )  mo->snext->sprev = mo->sprev;
+    mo->sprev = NULL;
+    mo->snext = sec->thinglist;
+    mo->snext->sprev = mo;
+    sec->thinglist = mo;
+}
+
+static
+void  SG_touching_first( uint32_t secnum, mobj_t * mo )
+{
+    sector_t * sec = & sectors[secnum];
+    msecnode_t * ns;
+    for( ns = mo->touching_sectorlist; ns; ns = ns->m_tnext )
+        if( ns->m_sector == sec )  break;
+    if( ! ns || sec->touching_thinglist == ns )  return;
+    ns->m_sprev->m_snext = ns->m_snext;
+    if( ns->m_snext )  ns->m_snext->m_sprev = ns->m_sprev;
+    ns->m_sprev = NULL;
+    ns->m_snext = sec->touching_thinglist;
+    ns->m_snext->m_sprev = ns;
+    sec->touching_thinglist = ns;
+}
+
+// Read the lists of the blocks or of the sectors.
+static
+boolean  SG_read_orders( uint32_t num_index, void (*link_first)( uint32_t index, mobj_t * mo ) )
+{
+    uint32_t index, n, ord;
+    for(;;)
+    {
+        SG_Readbuf();
+        if( save_game_abort )  return false;
+        index = READU32( save_p );
+        if( index == SG_ORDER_END )  return true;
+        n = READU32( save_p );
+        if( index >= num_index || n > sg_num_ords )  return false;
+        while( n-- )
+        {
+            SG_Readbuf();
+            if( save_game_abort )  return false;
+            ord = READU32( save_p );
+            if( ord >= sg_num_ords )  return false;
+            link_first( index, sg_ords[ord].mo );
+        }
+    }
+}
+
+static
+void  P_UnArchive_Order( void )
+{
+    uint32_t i, ord, count;
+
+    SG_Readbuf();
+    sg_net_gametic = READU32( save_p );
+    count = READU32( save_p );
+    if( count == SG_NO_THING )  return;
+    if( ! SG_order_init() || count != sg_num_ords )  goto bad_data;
+
+    for( i = 0; i < NUMTHCLASS; i++ )
+    {
+        // Only what the server had in the list is in it.
+        while( thinkerclasscap[i].cnext != &thinkerclasscap[i] )
+            P_UpdateClassThink( thinkerclasscap[i].cnext, TH_misc );
+    }
+    for( i = 0; i < NUMTHCLASS; i++ )
+    {
+        count = 0;
+        for(;;)
+        {
+            SG_Readbuf();
+            if( save_game_abort )  goto bad_data;
+            ord = READU32( save_p );
+            if( ord == SG_ORDER_END )  break;
+            if( ord >= sg_num_ords || ++count > sg_num_ords )  goto bad_data;
+            P_UpdateClassThink( & sg_ords[ord].mo->thinker, i );  // last
+        }
+    }
+
+    // All of them are made again, in the order of the things, which makes "the newest first"
+    // the order in the sectors.
+    for( i = 0; i < sg_num_ords; i++ )
+    {
+        mobj_t * mo = sg_ords[i].mo;
+        msecnode_t * last = NULL, * ns;
+        P_DelSeclist( mo->touching_sectorlist );
+        mo->touching_sectorlist = NULL;
+        for( count = 0; ; count++ )
+        {
+            SG_Readbuf();
+            if( save_game_abort )  goto bad_data;
+            ord = READU32( save_p );
+            if( ord == SG_ORDER_END )  break;
+            if( ord >= numsectors || count >= numsectors )  goto bad_data;
+            ns = P_AddSecnode( & sectors[ord], mo, NULL );
+            // at the end of the thing's list
+            ns->m_tprev = last;
+            if( last )  last->m_tnext = ns;
+            else  mo->touching_sectorlist = ns;
+            last = ns;
+        }
+    }
+
+    if( ! SG_read_orders( bmapwidth * bmapheight, SG_block_first ) )  goto bad_data;
+    if( ! SG_read_orders( numsectors, SG_inside_first ) )  goto bad_data;
+    if( ! SG_read_orders( numsectors, SG_touching_first ) )  goto bad_data;
+
+    SG_Readbuf();
+    if( save_game_abort )  goto bad_data;
+    count = READU32( save_p );
+    if( count >= 2 * BODYQUESIZE )  goto bad_data;
+    bodyqueslot = count;
+    for( i = 0; i < BODYQUESIZE; i++ )
+    {
+        ord = READU32( save_p );
+        bodyque[i] = (ord < sg_num_ords) ? sg_ords[ord].mo : NULL;
+    }
+    G_Set_SpawnIndex( READ32( save_p ) );
+
+    memset( buttonlist, 0, sizeof(buttonlist) );
+    for(;;)
+    {
+        SG_Readbuf();
+        if( save_game_abort )  goto bad_data;
+        i = READU32( save_p );
+        if( i == SG_ORDER_END )  break;
+        ord = READU32( save_p );
+        if( i >= MAXBUTTONS || ord >= numlines )  goto bad_data;
+        button_t * bp = & buttonlist[i];
+        bp->line = & lines[ord];
+        bp->soundorg = & bp->line->frontsector->soundorg;
+        bp->where = READBYTE( save_p );
+        bp->btexture = READ16( save_p );
+        bp->btimer = READ32( save_p );
+        if( bp->btexture < 0 || bp->btexture >= numtextures || bp->btimer <= 0 )
+        {
+            memset( bp, 0, sizeof(button_t) );
+            goto bad_data;
+        }
+    }
+    SG_order_free();
+    return;
+
+bad_data:
+    SG_order_free();
+    I_SoftError( "LoadGame: bad order of the things.\n" );
+    save_game_abort = 1;
+}
+
 static
 boolean  SG_soundtarget_detect( void )
 {
@@ -4755,6 +5117,7 @@ void P_Savegame_Write_header( const char * description, byte write_netgame )
     int len;
     int l_min, l_sec;
 
+    sg_net_save = write_netgame;
     save_p = savebuffer;
 
     // To write savegame version DL_VERSION, which may be different than VERSION.
@@ -4959,6 +5322,8 @@ void P_Savegame_Save_game( void )
     P_Archive_Brainstate();
     SG_SaveSync( SYNC_attacker );
     P_Archive_Attackers();
+    SG_SaveSync( SYNC_order );
+    P_Archive_Order();
 #ifdef FRAGGLESCRIPT
     // Only save fragglescript if the level uses it.
     if( SG_fragglescript_detect() )
@@ -5009,6 +5374,7 @@ boolean P_Savegame_Load_game(void)
     if (!P_UnArchiveMisc())  goto failed;
     if( ! SG_ReadSync( SYNC_players, 0 ) )  goto sync_err;
     P_UnArchivePlayers();
+    P_ViewHeight_Loaded();
     if( ! SG_ReadSync( SYNC_world, 0 ) )  goto sync_err;
     P_UnArchiveWorld();
     if( SG_ReadSync( SYNC_extra_mapthing, 1 ) )  // optional
@@ -5038,6 +5404,10 @@ boolean P_Savegame_Load_game(void)
     if( SG_ReadSync( SYNC_attacker, 1 ) )
     {
         P_UnArchive_Attackers();
+    }
+    if( SG_ReadSync( SYNC_order, 1 ) )
+    {
+        P_UnArchive_Order();
     }
     // Optional fragglescript section
     if( SG_ReadSync( SYNC_fragglescript, 1 ) )

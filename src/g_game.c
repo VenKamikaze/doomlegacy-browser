@@ -1875,6 +1875,10 @@ mapthing_t extra_coop_spawn;  // roving coop spawn
 // it does not repeat every spawn.
 static int32_t spind = 1;
 
+// It decides where the next player appears, so a joiner needs the server's (bugs.md L144).
+int32_t  G_Get_SpawnIndex( void )  { return spind; }
+void  G_Set_SpawnIndex( int32_t v )  { spind = v; }
+
 
 static
 boolean  scatter_spawn( mobjtype_t spawn_type, int playernum, mapthing_t * spot )
@@ -2267,7 +2271,7 @@ boolean  G_Player_SpawnSpot( int playernum, mapthing_t* spot )
         goto silent_spawn;
 
     // Flush an old corpse from queue, if needed.
-    if (bodyqueslot >= BODYQUESIZE)
+    if (bodyqueslot >= BODYQUESIZE && bodyque[bodyqueslot%BODYQUESIZE])  // none: the savegame did not have it
         P_RemoveMobj (bodyque[bodyqueslot%BODYQUESIZE]);
     // Put player mobj in the body queue.
     bodyque[bodyqueslot%BODYQUESIZE] = player->mo;

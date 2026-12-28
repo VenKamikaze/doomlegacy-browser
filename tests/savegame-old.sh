@@ -174,7 +174,9 @@ EOF
     [ $? = 0 ] && ok "old layout read: the $w state is the one the old build saved" \
                || bad "old layout read: the $w state differs from the one the old build saved"
 done
-python3 -I "$root/tests/tools/state-diff.py" "$work/o-save/o.bin.state" "$work/n-old/L.bin.state" 400 > "$work/old-layout-diff.txt"
+# (the order of the lists of things, which only the new build prints: the lines are compared by number)
+grep -vE '^(class|block|inside|touching|touches|bodies) ' "$work/n-old/L.bin.state" > "$work/n-old/L.no-order.state"
+python3 -I "$root/tests/tools/state-diff.py" "$work/o-save/o.bin.state" "$work/n-old/L.no-order.state" 400 > "$work/old-layout-diff.txt"
 other="$(grep -E ': (sector|line|side) [0-9]+:' "$work/old-layout-diff.txt" | grep -vE ': sector [0-9]+: soundtarget: -?[0-9]+ -> -?[0-9]+$')"
 if [ -z "$other" ] && grep -q ': sector [0-9]*: soundtarget' "$work/old-layout-diff.txt"; then
     ok "old layout read: the sectors, lines and sides are the ones the old build saved, but for the soundtarget ($(grep -c 'soundtarget' "$work/old-layout-diff.txt") sectors that the old layout does not hold)"
