@@ -2844,7 +2844,9 @@ void AdjustSegs(void)
         }
         if( poly_sector && (poly_sector != ss_sector) )
         {
-            subsectors[ssnum].sector = poly_sector;
+            // Only for the drawing.  subsectors[ssnum].sector is what the game goes by (floor heights,
+            // which sector a thing is in), and must be the same on machines with another renderer (bugs.md L150).
+            poly_subsectors[ssnum].sector = poly_sector;
 #ifdef DEBUG_HWBSP
             fixed_segsec_cnt++;
 #endif

@@ -2817,7 +2817,7 @@ static void HWR_Subsector(int num)
         // subsector
         sub = &subsectors[num];
         // sector
-        gr_frontsector = sub->sector;
+        gr_frontsector = poly_subsectors[num].sector ? poly_subsectors[num].sector : sub->sector;
         // how many linedefs
         segcount = sub->numlines;
         // first line seg
@@ -2831,6 +2831,7 @@ static void HWR_Subsector(int num)
         segcount = 0;
         lineseg = NULL;
     }
+    sector_t * drawsector = gr_frontsector;  // not always sub->sector (bugs.md L150)
 
 #ifdef DEBUG_TRIG   
     if( ( num == trigger_draw_subsector )
@@ -2906,15 +2907,15 @@ static void HWR_Subsector(int num)
         if (gr_frontsector->moved)
 #endif
         {
-            gr_frontsector->numlights = sub->sector->numlights = 0;
+            gr_frontsector->numlights = drawsector->numlights = 0;
             R_Prep3DFloors(gr_frontsector);
-            sub->sector->lightlist = gr_frontsector->lightlist;
-            sub->sector->numlights = gr_frontsector->numlights;
+            drawsector->lightlist = gr_frontsector->lightlist;
+            drawsector->numlights = gr_frontsector->numlights;
 #ifdef SECTOR_FLAGS
             gr_frontsector->flags &= ~(SCF_floor_moved);
-            sub->sector->flags &= ~(SCF_floor_moved);
+            drawsector->flags &= ~(SCF_floor_moved);
 #else
-            sub->sector->moved = gr_frontsector->moved = false;
+            drawsector->moved = gr_frontsector->moved = false;
 #endif
         }
 
@@ -2936,7 +2937,7 @@ static void HWR_Subsector(int num)
         }
     }
    
-    sub->sector->extra_colormap = gr_frontsector->extra_colormap;
+    drawsector->extra_colormap = gr_frontsector->extra_colormap;
 
     // Render floor.
     // yeah, easy backface cull! :)
@@ -3071,7 +3072,9 @@ static void HWR_Subsector(int num)
         //         if it's not done, the sprite is drawn more than once,
         //         what looks really bad with translucency or dynamic light,
         //         without talking about the overdraw of course.
-        sub->sector->validcount = validcount;   //TODO: fix that in a better way
+        drawsector->validcount = validcount;   //TODO: fix that in a better way
+        if( sub->sector != drawsector )
+            HWR_AddSprites( sub->sector, sub->sector->lightlevel );  // the things here are in that sector's list
 
 #ifdef DEBUG_TRIG       
         if( trigger_line < numlines

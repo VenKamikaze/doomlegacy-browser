@@ -3729,6 +3729,13 @@ boolean P_CheckMissileSpawn(mobj_t * th)
 
     if (!P_TryMove(th, th->x, th->y, false))
     {
+        if( netgame && ! demoplayback )
+        {
+            // It stays linked where it was fired from, and a savegame links it where it is: a player who
+            // joins or is repaired just then had it in another sector than the others (bugs.md L152).
+            P_UnsetThingPosition(th);
+            P_SetThingPosition(th);
+        }
         P_ExplodeMissile(th);
         return false;
     }

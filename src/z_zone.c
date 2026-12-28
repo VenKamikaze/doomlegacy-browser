@@ -559,6 +559,10 @@ void* Z_MallocAlign (int reqsize, memtag_e tag, void **user, int alignbits )
     newblock->user = user;
     newblock->size = memalloc_size;
     void* basedata = (byte*)newblock + sizeof(memblock_t);
+    // The movers and lights of a level.  Not all of their fields are set, and P_AddThinker looks at one before
+    // it is: what the memory held before must not decide anything (bugs.md L151).
+    if( tag == PU_LEVSPEC )  memset( basedata, 0, reqsize );
+
     if (user) *user = basedata;
 #if defined( DEBUG_ZONE ) && defined( PADMEM )
     memset( &((byte*)basedata)[reqsize], 0, PADMEM );
@@ -865,6 +869,10 @@ void* Z_MallocAlign (int reqsize, memtag_e tag, void **user, int alignbits )
 
     // pointer to the data area after header; aligned has base already aligned
     void *blockdata = (byte *)base + sizeof(memblock_t);
+
+    // The movers and lights of a level.  Not all of their fields are set, and P_AddThinker looks at one before
+    // it is: what the memory held before must not decide anything (bugs.md L151).
+    if( tag == PU_LEVSPEC )  memset( blockdata, 0, reqsize );
 
     if (user)
     {

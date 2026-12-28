@@ -75,6 +75,7 @@ typedef struct {
 // holds extra info for 3D render, for each subsector in subsectors[]
 typedef struct {
     poly_t*     planepoly;  // the generated convex polygon
+    struct sector_s * sector; // the sector to draw, NULL is that of the subsector (bugs.md L150)
 } poly_subsector_t;
 
 

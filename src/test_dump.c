@@ -40,6 +40,8 @@
 //                         input is not the same in every run (it follows the machine's own frames)
 //   -testdesync TIC [N]   (F7) at game tic TIC, and then N-1 times every 70 tics, this machine draws a random number
 //                         that the others do not: a client that is out of step, for the repair
+//   -testarm              (F8) every 175 game tics each living player gets all Doom weapons, full ammunition and
+//                         200 health.  All machines of a game must have it.
 //   -testwake TIC         at game tic TIC wake every thing that is still in its spawn
 //                         state, targeting player 1 (as if each had seen that player).
 //                         Changes the game outside the tic stream: give it only to the
@@ -294,6 +296,7 @@ static uint32_t hash_random( void )
     begin( 1 );
     if( txt )  fputs( "random", txt );
     F( prnd, P_Rand_GetIndex() );
+    if( netgame && ! demoplayback )  F( comptic, game_comp_tic );  // times the revenants' missiles (bugs.md L149)
     F( brnd, B_Rand_GetIndex() );
     F( e1, r1 );
     F( e2, rs );
@@ -738,6 +741,13 @@ static uint32_t hash_world( void )
         F( flags, l->flags & ~ML_MAPPED );
         line_end();
     }
+    for( i = 0; i < numsubsectors; i++ )
+    {
+        // The sector a thing at a place is in.  Not game state, but a renderer must not change it (bugs.md L150).
+        line_begin( "subsector %d", (int) i );
+        F( sector, sector_num( subsectors[i].sector ) );
+        line_end();
+    }
     for( i = 0; i < numsides; i++ )
     {
         const side_t * s = &sides[i];
@@ -783,6 +793,7 @@ static tic_t  testwalk_from = 0, testwalk_to = 0;
 static tic_t  testfire_from = 0, testfire_to = 0;
 static uint32_t  testplay = 0;  // 0: off, otherwise the state of the generator
 static tic_t  testwake_tic = 0;
+static int  testarm = -1;
 static tic_t  testdesync_tic = 0;
 static int  testdesync_count = 0;
 static struct { tic_t tic; const char * text; } testcmd[MAX_TESTCMD];
@@ -1178,6 +1189,19 @@ void TestDump_Tic( void )
         {
             COM_BufAddText( testcmd[i].text );
             COM_BufAddText( "\n" );
+        }
+    }
+    if( testarm < 0 )  testarm = M_CheckParm( "-testarm" ) ? 1 : 0;
+    if( testarm && (gametic % 175) == 0 && gamestate == GS_LEVEL )
+    {
+        int  pn, j;
+        for( pn = 0; pn < MAXPLAYERS; pn++ )
+        {
+            player_t * p = &players[pn];
+            if( ! playeringame[pn] || ! p->mo || p->mo->health <= 0 )  continue;
+            for( j = 0; j <= wp_supershotgun; j++ )  p->weaponowned[j] = true;
+            for( j = 0; j < NUMAMMO; j++ )  p->ammo[j] = p->maxammo[j];
+            p->health = p->mo->health = 200;
         }
     }
     if( testdesync_count && gametic >= testdesync_tic && gamestate == GS_LEVEL )

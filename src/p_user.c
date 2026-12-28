@@ -1235,9 +1235,10 @@ void P_PlayerThink (player_t* player)
 
     //added:26-02-98: calculate the camera movement
     //added:22-02-98: bob view only if looking by the marine's eyes
+    // With the camera too: P_CalcHeight sets player->bob, the weapon's height comes from it, and from that how many
+    // tics it takes to lower the weapon.  The other machines have no camera (bugs.md L153).
     if (camera.chase == player)
         P_MoveChaseCamera ( player );  // camera view adjust
-    else
 #ifdef CLIENTPREDICTION2
         ;
 #else

@@ -189,7 +189,7 @@
 // The addition of wait messages should be transparent to previous network
 // versions.
 #ifndef NETWORK_VERSION_OVERRIDE   // a throwaway test build only (tests/web/build-test-variant.sh)
-const int  NETWORK_VERSION = 29; // separate version number for network protocol (obsolete; 27: PT_STATE has a sequence number, and XD_NETWAIT; 28: the join's savegame carries the brain state and the attackers, bugs.md L136; 29: and the order of the lists of things, L144)
+const int  NETWORK_VERSION = 30; // separate version number for network protocol (obsolete; 27: PT_STATE has a sequence number, and XD_NETWAIT; 28: the join's savegame carries the brain state and the attackers, bugs.md L136; 29: and the order of the lists of things, L144; 30: the same packets, but builds before it run a game differently, L149 to L156)
 #else
 const int  NETWORK_VERSION = NETWORK_VERSION_OVERRIDE;
 #endif
@@ -301,6 +301,7 @@ static byte     join_waiting[MAXNETNODES];  // num of players waiting to join
 static byte     consistency_faults[MAXNETNODES];
 static tic_t    node_heard[MAXNETNODES];        // I_GetTime of the last packet of its game (bugs.md L146)
 static byte     node_repairs[MAXNETNODES];      // savegame repairs of late (bugs.md L145)
+static tic_t    node_repair_gametic[MAXNETNODES]; // of the savegame of the last one, 0 if none
 static tic_t    node_repair_time[MAXNETNODES];  // I_GetTime of the last one, or when the count last went down
 static tic_t    nettics[MAXNETNODES];     // what tic the client have received
 static tic_t    nextsend_tic[MAXNETNODES]; // what server sent to client
@@ -2898,6 +2899,7 @@ static void CL_Repair_by_SaveGame( void )
     // Download done: go on from the tic the savegame was made at.  The tics that this client
     // still had are of the state it has left.
     maketic = gametic = cl_need_tic = sg_net_gametic;
+    game_comp_tic = gametic - 1;  // as after the tic before, on the server (bugs.md L149)
 #ifdef CLIENTPREDICTION2
     localgametic = gametic;
 #endif
@@ -3019,6 +3021,7 @@ static void repair_handler_server( byte nnode )
         {
             nnode_state[nnode] = NOS_repair_savegame;
             nettics[nnode] = nextsend_tic[nnode] = gametic;  // it needs the tics from the savegame's on
+            node_repair_gametic[nnode] = gametic;
             SV_Send_SaveGame( nnode ); // send game data
             // netwait timer is running
             GenPrintf(EMSG_info, "Repair: Send savegame\n");
@@ -3062,7 +3065,8 @@ static byte  num_netplayer;  // wait for netplayer, some nodes are 2 players
 static tic_t wait_tics  = 0;
 
 // By Server
-static void SV_Send_NetWait( void )
+//  flags : SP_reliable for the one that begins the game
+static void SV_Send_NetWait( sendpacket_flag_e flags )
 {
     netbuffer->packettype = PT_NETWAIT;
     netbuffer->u.netwait.num_netplayer = num_netplayer;
@@ -3072,15 +3076,29 @@ static void SV_Send_NetWait( void )
 #ifdef WAITPLAYER_DEBUG
     debug_Printf( "WaitPlayer update: num_netnodes=%d num_netplayer=%d  wait_netplayer=%d  wait_tics=%d\n",
                num_netnodes, num_netplayer, wait_netplayer, wait_tics );
-    SV_SendPacket_All( 0, sizeof(netwait_pak_t), "  sent to player" );
+    SV_SendPacket_All( flags, sizeof(netwait_pak_t), "  sent to player" );
 #else
-    SV_SendPacket_All( 0, sizeof(netwait_pak_t), NULL );
+    SV_SendPacket_All( flags, sizeof(netwait_pak_t), NULL );
 #endif
+}
+
+// By Server and Client, the same test: true when the wait for players is over.
+static boolean  netwait_over( void )
+{
+    if( wait_netplayer > 0 )  // Waiting on player net nodes, with or without timeout.
+        return ( num_netplayer >= wait_netplayer ) || ( wait_tics == 1 );  // timeout at 1
+    return ( wait_tics <= 1 );  // waiting for players by timeout
 }
 
 // By Client
 static void netwait_handler( void )
 {
+    // One that comes late, when the game has begun: its random state is that of before the first tic, and would put
+    // this client out of step (bugs.md L115).
+    if( gamestate != GS_WAITINGPLAYERS )  return;
+    // An older one overtaken by the one that begins the game must not take that back (bugs.md L156).
+    if( netwait_over() )  return;
+
     // Updates of wait for players, from the server.
     num_netplayer = netbuffer->u.netwait.num_netplayer;
     wait_netplayer = netbuffer->u.netwait.wait_netplayer;
@@ -3157,38 +3175,25 @@ static boolean  D_WaitPlayer_Ticker(void)
             {
                 net_update_cnt = 0;
                 // Update all net nodes
-                SV_Send_NetWait();
+                SV_Send_NetWait( 0 );
             }
         }
     }
 
     // Clients and Server do same tests.
-    if( wait_netplayer > 0 )
-    {
-        // Waiting on player net nodes, with or without timeout.
-        if( num_netplayer < wait_netplayer )
-        {
-            // Waiting for player net nodes.
-            if( wait_tics != 1 )  // timeout at 1
-               goto wait_ret;  // waiting only for number of players
-        }
-    }
-    else if( wait_tics > 1 )
-        goto wait_ret;  // waiting for players by timeout
+    if( ! netwait_over() )
+        return false;  // keep waiting
 
     if( server )
     {
-        // All nodes need to get info to stop waiting.
-        SV_Send_NetWait();
+        // All nodes need to get info to stop waiting.  Sent once, so reliable: a client that never got it
+        // waited for ever, and the game with it (bugs.md L156).
+        SV_Send_NetWait( SP_reliable );
 #ifdef WAITPLAYER_DEBUG
         debug_Printf( "Start game sent to players at tic=%d\n", gametic   );
 #endif
     }
     return true;  // start game
-    
-
-wait_ret:
-    return false;  // keep waiting
 }
 
 boolean  D_WaitPlayer_Response( int key )
@@ -3223,7 +3228,7 @@ boolean  D_WaitPlayer_Response( int key )
             // Start game, stop waiting for player nodes.
             wait_netplayer = 0;
             wait_tics = 0;
-            SV_Send_NetWait();
+            SV_Send_NetWait( 0 );
 #ifdef WAITPLAYER_DEBUG
             debug_Printf( "Start game (key) sent at tic=%d\n", gametic );
 #endif
@@ -4327,6 +4332,7 @@ void SV_AddNode(byte nnode, byte set_nnode_state)
     // Not the faults of the player who had this node before.
     consistency_faults[nnode] = 0;
     node_repairs[nnode] = 0;
+    node_repair_gametic[nnode] = 0;
 
     // [WDJ] nnode_state is client state maintained by server.
     // This includes the client on the server.  It will not start up correctly
@@ -5239,6 +5245,7 @@ static void server_cfg_handler( byte nnode )
     {
         // Clients not on the server, update to server time.
         maketic = gametic = cl_need_tic = read_N32( &  netbuffer->u.servercfg.gametic );
+        game_comp_tic = gametic - 1;  // as after the tic before, on the server (bugs.md L149)
         CL_Reset_tic_ring();
         CL_Rebase_Pending_Pause();  // new gametic base
     }
@@ -5553,6 +5560,11 @@ static void client_cmd_handler( byte netcmd, byte nnode )
     start_tic  = ExpandTics (netbuffer->u.clientpak.client_tic);
     end_tic = ExpandTics (netbuffer->u.clientpak.resendfrom);
 
+    // Sent before the client had its repair, and only here now: it is of the state the client has left, and would
+    // be taken for another fault (bugs.md L154).
+    if( node_repair_gametic[nnode] && start_tic < node_repair_gametic[nnode] )
+        return;
+
     if(  netcmd == PT_CLIENTMIS
          || netcmd == PT_NODEKEEPALIVEMIS
          || nextsend_tic[nnode] < end_tic )
@@ -5580,7 +5592,8 @@ static void client_cmd_handler( byte netcmd, byte nnode )
 
     // Check consistency
     if((start_tic <= gametic)
-       && (start_tic > (gametic - BACKUPTICS + 1)) )
+       && (start_tic > (gametic - BACKUPTICS + 1))
+       && (start_tic != node_repair_gametic[nnode] || ! node_repair_gametic[nnode]) )  // before or after its repair
     {
         // within previous tics
         btic = BTIC_INDEX(start_tic);
@@ -5880,7 +5893,9 @@ static void servertic_handler( byte nnode )
 
     // First the nettics then the net textcmds.
     bufpos = (byte*)netbuffer->u.serverpak.cmds;  // first ticcmd
-    endbuffer = (byte*)& netbuffer->u.serverpak.cmds[NUM_SERVERTIC_CMD];  // after last content
+    // The end of what came.  (It was the end of cmds[], but the text commands follow the ticcmds, also NUM_SERVERTIC_CMD
+    // of them: the text was refused, and the section kept as received, so the client ran on without it: bugs.md L155.)
+    endbuffer = (byte*)netbuffer + doomcom->datalength;
 
     cmd_player_mask = read_N32( &netbuffer->u.serverpak.cmd_player_mask );
     cmds_offset = netbuffer->u.serverpak.cmds_offset;
@@ -6004,8 +6019,10 @@ static void servertic_handler( byte nnode )
         // All players and server textcmd are already packed into the buffer.
         stcp = (servertic_textcmd_t *)bufpos;
 
+        buflen = 0;
+        if( (bufpos + sizeof_servertic_textcmd_t(0)) > endbuffer )  goto textcmd_exceed_buffer;
         buflen = read_N16( & stcp->len );  // length of servertic_textcmd_t content 
-        if( (bufpos + buflen) > endbuffer )  goto textcmd_exceed_buffer;
+        if( (bufpos + sizeof_servertic_textcmd_t(buflen)) > endbuffer )  goto textcmd_exceed_buffer;
         if( buflen > MAX_TEXTCMD_BUFF+1 )  goto textcmd_exceed_buffer;  // prevent dest overrun
 
         ti = ExpandTics( stcp->tic );
@@ -6938,6 +6955,7 @@ static void st_section( tic_t start, int numtics, int sec, int nsec, tic_t text_
         c.angleturn = (int16_t)( (start + i / 2) * 4 + (i & 1) );
         TicCmdCopy( & netbuffer->u.serverpak.cmds[i - k0], &c );
     }
+    doomcom->datalength = (byte *) & netbuffer->u.serverpak.cmds[k1 - k0] - (byte *) netbuffer + (text_tic? sizeof_servertic_textcmd_t( 3 ) : 0);
     servertic_handler( 0 );
 }
 
@@ -6972,6 +6990,7 @@ int CL_TestServerTics( void )
     netbuffer_t * save_nb = netbuffer;
     tic_t save_need = cl_need_tic, save_make = maketic, save_game = gametic;
     int fails = 0, cases = 0;
+    int save_len = doomcom->datalength;
 
     netbuffer = (netbuffer_t *) rawbuf;
     // (F5, L91) a game before in this process left a ticcmd of player 1 in the slot of tic 5, with its lap 0, the lap of
@@ -6995,6 +7014,7 @@ int CL_TestServerTics( void )
         netbuffer->u.serverpak.num_textcmd = 0;
         netbuffer->u.serverpak.flags = 0;
         memset( &netbuffer->u.serverpak.cmds[0], 0, sizeof(ticcmd_t) );
+        doomcom->datalength = (byte *) & netbuffer->u.serverpak.cmds[1] - (byte *) netbuffer;
         servertic_handler( 0 );
         bad = ( netcmds[5][1].forwardmove != 0 || cl_need_tic != 6 );
         printf( "TEST: servertics a slot of an earlier game: player 1's forwardmove %d (want 0), cl_need_tic %u (want 6): %s\n",
@@ -7087,6 +7107,17 @@ int CL_TestServerTics( void )
         fails += bad;
     }
 
+    // (bugs.md L155) a text command after a whole section of NUM_SERVERTIC_CMD ticcmds
+    cases++; st_reset( 100 ); st_section( 100, 30, 0, 2, 110 ); st_section( 100, 30, 1, 2, 0 );
+    {
+        textcmdbuff_t * tb = & textcmdbuff[ BTIC_INDEX( 110 ) ];
+        int bad_text = ( tb->len != 3 || tb->buff[2] != 0x7E );
+        fails += st_check( "a text command after a full section", 100, 130, 130 );
+        printf( "TEST: servertics text command after a full section: length %d (want 3): %s\n", (int) tb->len, bad_text? "FAIL" : "ok" );
+        fails += bad_text;
+    }
+
+    doomcom->datalength = save_len;
     netbuffer = save_nb;
     cl_need_tic = save_need; maketic = save_make; gametic = save_game;
     printf( "TEST: servertics: %d cases, %d failures\n", cases, fails );

@@ -1750,7 +1750,10 @@ void G_Ticker (void)
        goto main_actions;
     }
        
-    game_comp_tic++;  // For revenant tracers and RNG -- we must maintain sync
+    if( netgame && ! demoplayback )
+        game_comp_tic = gametic;  // the same on every machine, also one that joined or was repaired (bugs.md L149)
+    else
+        game_comp_tic++;  // For revenant tracers and RNG -- we must maintain sync
 
     buf = gametic%BACKUPTICS;
 

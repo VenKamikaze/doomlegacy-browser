@@ -41,6 +41,7 @@ The goal is Doom Legacy playable in a browser (Emscripten/WASM), **with its musi
 | 13 | [Full colour and texture packs](13-software-colour.md) in the software renderer | done (27 Dec 2026) |
 | 14 | [The relay's public page of games](14-public-rooms.md): vnet 0.7.0; a hosted game is shown there with a link that joins it, if its host wants that | done (27 Dec 2026); vnet 0.7.0 not tagged yet |
 | F7 | [Joining again after a long game](F7-rejoin-after-play.md) (L144 to L147): the savegame of a join holds the order of the game's lists; the repair works; a new game at a lost player's address | done (28 Dec 2026); play-test with a phone that changes network pending |
+| F8 | [Out of step in the middle of a fight](F8-desync-in-a-fight.md) (L115, L149 to L156): revenants' missiles, OpenGL and the chase camera no longer change the game; repairs that hold; the start of a game over a bad link | done (28 Dec 2026); play-test pending |
 
 ## Settled decisions
 
