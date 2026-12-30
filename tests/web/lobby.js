@@ -120,10 +120,11 @@ async function openPage(w, name, o) {
   if (o.plumbing !== false) {
     const args = ['-nosound'].concat(o.args || [], ['-testdump', m.dumpName], process.env.LOBBY_STATE ? ['-teststate'].concat(process.env.LOBBY_STATE.split(' ')) : []);
     for (const [k, v] of Object.entries({ test: '1', persist: '0', home: '/work', audio: 'dummy', nolock: '1', raw: '1', iwad: o.iwad || '/doom1.wad', args: JSON.stringify(args) })) { q.set(k, v); }
+    if (o.iwad === '') { q.delete('raw'); q.delete('iwad'); }        // the data as a visitor gets it: config.js, the browser's copies
   }
   const extra = (o.query || '') + (o.query && o.plumbing !== false ? '&' : '') + (o.plumbing !== false ? q.toString() : '');
   m.url = w.base + (o.query ? '?' + extra : (extra ? '?' + extra : ''));
-  m.context = await w.browser.newContext({ viewport: o.viewport || { width: 1000, height: 800 }, permissions: ['clipboard-read', 'clipboard-write'] });
+  m.context = o.context || await w.browser.newContext({ viewport: o.viewport || { width: 1000, height: 800 }, permissions: ['clipboard-read', 'clipboard-write'] });
   m.page = await m.context.newPage();
   if (o.init) { await m.page.addInitScript(o.init); }
   m.page.on('console', (msg) => { m.lines.push(msg.text()); });
@@ -345,8 +346,8 @@ SCENARIOS['page-host-link'] = { desc: '?host: the panel shows the code and the i
   const p0 = await waitPanel(A, 60000);
   if (!check(!!p0, 'the panel shows a room code within 60 s', JSON.stringify(await A.panel()))) { return; }
   const p = await waitPlayers(A, 1, 30000) || p0;
-  const expectLink = `${w.base}?join=${p.code}`;
-  check(p.link === expectLink, `the invite link is this page's address with ?join=CODE and nothing else (${p.link})`, `expected ${expectLink}`);
+  const expectLink = `${w.base}?game=doom1.wad&join=${p.code}`;
+  check(p.link === expectLink, `the invite link is this page's address with the IWAD's name and the code, and nothing else (${p.link})`, `expected ${expectLink}`);
   check(p.linkShown && /host/i.test(p.role) && /Players: 1 of /.test(p.count), `the host's panel: hosting, "${p.count}"`, JSON.stringify(p));
   check(p.copyLabel === 'Copy invite link', 'the host\'s button copies the invite link');
   // Copy puts the link on the clipboard
@@ -1189,6 +1190,86 @@ SCENARIOS['public-room'] = { desc: 'a hosted game is on the relay\'s public page
   await playAndCompare('public-room', [A, B]);
   await A.page.click('#leavebtn');
   check(!!(await untilListed(w, (x) => x.length === 0, 10000)), 'Leave game takes it off the page');
+  await w.close();
+} };
+
+// A visitor whose browser has another game than the room's (bugs.md L159). The site offers doom1.wad.
+SCENARIOS['join-game'] = { desc: 'the link names the host\'s IWAD: a visitor with another one is asked for their copy before joining; the browser\'s copies; a URL there is ignored', run: async () => {
+  const w = await newWorld({ relayArgs: withPage });
+  const FD2 = path.join(L.root, 'testdata', 'freedoom2.wad'), D1 = path.join(L.root, 'testdata', 'doom1.wad');
+  const A = await openPage(w, 'A', { query: 'host', iwad: '/freedoom2.wad' });
+  await setName(A, 'Alice');
+  await clickStart(A);
+  const p = await waitPanel(A, 60000);
+  if (!check(!!p, 'A hosts Freedoom 2', JSON.stringify(await A.panel()))) { return; }
+  const r = await untilListed(w, (x) => x.length === 1 && !!x[0].join_url);
+  const link = `${w.base}?game=freedoom2.wad&join=${p.code}`;
+  check(!!r && r[0].join_url === link && p.link === link, 'the relay\'s Join link and the invite link both name freedoom2.wad', JSON.stringify([r, p.link]));
+
+  const visit = async (name, query, context) => {
+    const m = await openPage(w, name, { query, iwad: '', context });
+    m.status = () => m.page.evaluate(() => document.getElementById('status').textContent);
+    m.data = () => m.page.evaluate(() => window.dlData);
+    m.shown = (id) => m.page.evaluate((i) => { const e = document.getElementById(i); return !e.hidden && e.offsetParent !== null; }, id);
+    m.pick = async (f) => {
+      const before = await m.status();
+      await m.page.setInputFiles('#pick', f);
+      await waitFor(async () => (await m.state()) === 'ready' || ((await m.state()) === 'nodata' && (await m.status()) !== before), 30000);
+      return m.state();
+    };
+    return m;
+  };
+  const q = link.split('?')[1];
+  const B = await visit('B', q);
+  let s = await B.status();
+  check(B.pageState === 'nodata' && /The room is played with freedoom2\.wad \(Freedoom: Phase 2\), which is not in this browser and not on this site/.test(s) && s.includes(p.code),
+    'a visitor without it is told so and asked for their copy, before joining', s);
+  check(!(await B.shown('start')) && !(await B.shown('retry')) && (await B.shown('pickwrap')) && (await B.shown('plainlink')), 'with the button to choose a file, or to play alone; none to join yet');
+  check((await B.pick(D1)) === 'nodata' && /doom1\.wad.* is doom1\.wad \(Doom shareware\), and the room is played with freedoom2\.wad/.test(await B.status()), 'another game\'s file is refused', await B.status());
+  check((await B.pick(FD2)) === 'ready' && (await B.data()).name === 'freedoom2.wad', 'the right file is taken', await B.status());
+  check(/Join room/i.test(await B.page.evaluate(() => document.getElementById('start').textContent)), 'and the page offers to join the room');
+  await setName(B, 'Bob');
+  await clickStart(B);
+  check(!!(await waitPlayers(A, 2, 60000)), 'B joins', JSON.stringify(await A.panel()));
+  await playAndCompare('join-game', [A, B]);
+  await B.page.close();
+
+  const C = await visit('C', q, B.context);
+  check(C.pageState === 'ready' && (await C.data()).name === 'freedoom2.wad' && (await C.data()).from === 'cache', 'the next time the browser has it', JSON.stringify(await C.data()));
+  const D = await visit('D', '', B.context);
+  check(D.pageState === 'ready' && (await D.data()).name === 'doom1.wad' && (await D.data()).source === 'download', 'a visit without a link still starts the site\'s game', JSON.stringify(await D.data()));
+  await D.page.fill('#codefield', link);
+  await D.page.click('#joinbtn');
+  check(!!(await waitFor(async () => (await D.state()) === 'ready' && (await D.data()).name === 'freedoom2.wad', 20000)), 'the link pasted into "Join with a code" gets the room\'s game too', JSON.stringify(await D.data()));
+
+  // The other way round: a person whose own copy is Freedoom 2, and a link to a game of the site's doom1.wad
+  const E = await visit('E', '');
+  await E.pick(FD2);
+  await E.page.close();
+  const F = await visit('F', 'game=doom1.wad&join=' + p.code, E.context);
+  check(F.pageState === 'ready' && (await F.data()).name === 'doom1.wad' && (await F.data()).source === 'download', 'a link to a game of the site\'s IWAD gets that one', JSON.stringify(await F.data()));
+  await F.page.close();
+  const G = await visit('G', '', E.context);
+  check((await G.data()).name === 'freedoom2.wad' && (await G.data()).source === 'local', 'and the person\'s own choice is kept', JSON.stringify(await G.data()));
+  await G.pick(D1);
+  await G.page.close();
+  const H = await visit('H', q, E.context);
+  check(H.pageState === 'ready' && (await H.data()).name === 'freedoom2.wad', 'a file picked before the present one is still there for its rooms', JSON.stringify(await H.data()));
+
+  w.ds.reset();
+  const evil = `http://localhost:${w.ds.port}/evil/doom2.wad`;
+  const I = await visit('I', 'game=' + encodeURIComponent(evil) + '&join=' + p.code);
+  check(I.pageState === 'ready' && (await I.data()).name === 'doom1.wad' && !w.ds.log.some((x) => /evil/.test(x.path)), 'an address in place of the name is ignored, nothing is fetched from it', JSON.stringify(await I.data()));
+
+  // A file with a name of the player's own never gets into a link
+  w.ds.set('/my-secret.wad', { body: fs.readFileSync(FD2) });
+  const J = await openPage(w, 'J', { query: 'host', iwad: '/my-secret.wad' });
+  await clickStart(J);
+  const pj = await waitPanel(J, 60000);
+  const rj = pj && await untilListed(w, (x) => x.some((y) => y.code === pj.code && y.join_url));
+  const lj = rj && rj.find((y) => y.code === pj.code).join_url;
+  check(!!rj && !/secret/.test(lj + pj.link) && lj.endsWith('join=' + pj.code), 'a file name of the player\'s own is in no link', JSON.stringify([lj, pj && pj.link]));
+  for (const m of [B, C, D, E, F, G, H, I]) { check(m.errors.length === 0, `no page error (${m.name})`, m.errors.join('; ')); }
   await w.close();
 } };
 

@@ -155,7 +155,7 @@ async function game(run) {
   if (!check(!!pa, `${label}: the room panel shows a room code and an invite link within 60 s`, JSON.stringify(await A.panel()) + ' | ' + A.text().split('\n').slice(-6).join(' | '))) { return; }
   const code = pa.code, link = pa.link;
   console.log(`  room ${code}, invite link ${link}`);
-  check(link === `${base}?join=${code}`, `${label}: the invite link is the site's page with ?join=CODE (${link})`, `expected ${base}?join=${code}`);
+  check(link.startsWith(`${base}?`) && /^\?(game=[a-z0-9_]+\.wad&)?join=[A-Z0-9]{6}$/.test(link.slice(base.length)) && link.endsWith(`join=${code}`), `${label}: the invite link is the site's page with the game's file name and join=CODE (${link})`, `expected ${base}?game=NAME.wad&join=${code}`);
   const transport = await waitFor(async () => (/vnet: transport (relay-\w+)/.exec(A.text()) || [])[1], 20000);
   check(transport === 'relay-' + TRANSPORT, `${label}: the host's pages reached the relay by ${TRANSPORT === 'wt' ? 'WebTransport' : 'the WebSocket'}`, String(transport));
 

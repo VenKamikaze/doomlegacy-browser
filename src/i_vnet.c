@@ -810,11 +810,40 @@ static void vn_listing_text(char * buf, size_t size)
         snprintf(buf+n, size-n, ", %d add-on file%s", files, (files == 1)? "" : "s");
 }
 
+// The link where a browser joins: the page's address, with the name of this game's IWAD for {game}, so the page of who
+// opens it can get the right one first.  Only a name of the game table goes out, never what a player called a file of
+// their own; for a game that is not in the table the parameter is left out.  {code} stays as it is, for the relay.
+#define JOIN_GAME  "game={game}&"
+static const char *  vn_join_link(const char * url)
+{
+    static char  link[VNET_MAX_JOIN_URL + 1];
+    char  name[MAX_WADPATH];
+    const char *  g = (url)? strstr(url, JOIN_GAME) : NULL;
+    const char *  known = NULL;
+    int  w, n;
+
+    if( ! g )  return url;
+    if( gamedesc_id != GDESC_other && numwadfiles > 0 && wadfiles[0] )
+    {
+        snprintf(name, sizeof(name), "%s", wadfiles[0]->filename);
+        nameonly(name);
+        known = gamedesc.iwad_filename[0];
+        for( w=1; w<3; w++ )
+        {
+            if( gamedesc.iwad_filename[w] && strcasecmp(gamedesc.iwad_filename[w], name) == 0 )
+                known = gamedesc.iwad_filename[w];
+        }
+    }
+    n = snprintf(link, sizeof(link), "%.*s%s%s%s%s", (int)(g - url), url,
+                 (known)? "game=" : "", (known)? known : "", (known)? "&" : "", g + sizeof(JOIN_GAME) - 1);
+    return (n < (int) sizeof(link))? link : NULL;
+}
+
 static void vn_look_at_listing(const vnet_status_info * st)
 {
     char  text[VNET_MAX_ROOM_INFO + 1];
     vnet_listing  l;
-    const char *  url = getenv("DL_JOIN_URL");   // from the page: where a browser joins, with {code}
+    const char *  url = getenv("DL_JOIN_URL");   // from the page: where a browser joins, with {code} and {game}
     uint64_t  now = vnet_time(ctx);
     int  asked = cv_internetserver.value != 0;
 
@@ -834,7 +863,7 @@ static void vn_look_at_listing(const vnet_status_info * st)
         l.info = text;
         l.max_players = (cv_maxplayers.value < max_members)? cv_maxplayers.value : max_members;
         l.host_not_playing = dedicated;
-        l.join_url = url;
+        l.join_url = vn_join_link(url);
     }
     if( vnet_set_listing(ctx, &l) == VNET_EINVAL )
     {

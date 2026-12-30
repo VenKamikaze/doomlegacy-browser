@@ -232,8 +232,8 @@
       if (NET.relayWt) { m.ENV.DL_RELAY_WT = NET.relayWt; }
       if (NET.relayCert) { m.ENV.DL_RELAY_CERT = NET.relayCert; }
       if (NET.stun) { m.ENV.DL_STUN = NET.stun; }
-      // {code} as plain text: vnet and the relay put the room code there. Nothing else of this page's address goes into it.
-      if (NET.relay && NET.publicRooms !== 'never') { m.ENV.DL_JOIN_URL = location.origin + location.pathname + '?join={code}'; }
+      // {code} as plain text: vnet and the relay put the room code there. {game}: the game writes its IWAD's name. Nothing else of this page's address goes into it.
+      if (NET.relay && NET.publicRooms !== 'never') { m.ENV.DL_JOIN_URL = location.origin + location.pathname + '?game={game}&join={code}'; }
       if (NET.impair) { m.ENV.VNET_IMPAIR = NET.impair; }
     }],
     onRuntimeInitialized: function () { prepare().catch(function (e) { finish('Could not start: ' + describe(e), true); }); },
@@ -424,6 +424,7 @@
   var loadSeq = 0;
   var loadCtl = null;
   var lastRequest = {};
+  var wantGame = '', wantRoom = '';             // the IWAD (its name) of the room that is to be joined, from the link
 
   function bytesText(n) { return (n / 1048576).toFixed(1) + ' MB'; }
 
@@ -445,6 +446,7 @@
       sha256: OVERRIDE ? '' : (CONFIG.sha256 || ''),
       revalidate: !OVERRIDE && !!CONFIG.revalidate,
       override: !!OVERRIDE,
+      want: wantGame,
       keepUrls: [CONFIG.url],
       hooks: hooks,
       stallMs: (TEST && +params.get('stall')) || 30000
@@ -457,9 +459,9 @@
     var d = window.dlData;
     var show = on !== false && (st === 'loading' || st === 'nodata' || st === 'ready');
     pickWrap.hidden = !show;
-    retryBtn.hidden = !(show && st === 'nodata');
+    retryBtn.hidden = !(show && st === 'nodata' && !(d && d.error === 'want'));
     redownloadBtn.hidden = !(show && st === 'ready' && d && d.source === 'download');
-    useDownloadBtn.hidden = !(show && st === 'ready' && d && d.source === 'local');
+    useDownloadBtn.hidden = !(show && st === 'ready' && d && d.source === 'local' && !wantGame);
     dataInfoEl.hidden = !(show && dataInfoEl.textContent);
     if (window.DlPwads) { DlPwads.show(show); }
     if (window.DlHires) { DlHires.show(show); }
@@ -522,8 +524,14 @@
     startBtn.hidden = true;
     setNotes([storageNote]);
     setState('nodata');
-    showStatus(msg + '\nPick your own copy of the game data (an IWAD, such as DOOM.WAD or DOOM2.WAD), or try again.', true);
     window.dlData = { error: e && e.kind ? e.kind : 'unknown', message: msg };
+    if (window.dlData.error === 'want') {
+      showStatus(msg + '\nTo join room ' + wantRoom + ', choose your own copy of it. It stays in this browser.', true);
+      dataUi();
+      document.getElementById('plainlink').hidden = false;
+      return;
+    }
+    showStatus(msg + '\nPick your own copy of the game data (an IWAD, such as DOOM.WAD or DOOM2.WAD), or try again.', true);
     dataUi();
     retryBtn.focus();
   }
@@ -749,17 +757,53 @@
   // button under the picture or F11. Escape (the browser's) leaves it. The browser may drop the pointer lock on
   // the way in or out; that is not an Escape for the game (see pointerlockchange), and the next click locks again.
   var lastFullscreenChange = 0;
+  // Escape is the game's menu key, and a browser's way out of full screen. Chromium's browsers give it to the page while
+  // the keyboard is locked (held down, it still leaves). In the others Escape leaves: the game gets the key all the same, and the
+  // next key or click in the game brings the full screen back. F11 and the button leave for good.
+  var leaving = false;          // F11 or the button
+  var escLocked = false;
+  var comeBack = false;
+  function lockEscape(on) {
+    var k = navigator.keyboard;
+    if (!on) { escLocked = false; if (k && k.unlock) { k.unlock(); } return; }
+    if (!k || !k.lock) { return; }
+    k.lock(['Escape']).then(function () { escLocked = !!document.fullscreenElement; }, function (e) { console.warn('the Escape key stays the browser\'s:', describe(e)); });
+  }
   function toggleFullscreen() {
-    if (document.fullscreenElement) { document.exitFullscreen().catch(function () {}); return; }
+    comeBack = false;
+    if (document.fullscreenElement) { leaving = true; document.exitFullscreen().catch(function () { leaving = false; }); return; }
+    enterFullscreen();
+  }
+  function enterFullscreen() {
     if (!stageEl.requestFullscreen) { return; }
-    stageEl.requestFullscreen({ navigationUI: 'hide' }).then(function () { canvas.focus(); }, function (e) { console.warn('full screen refused:', describe(e)); });
+    stageEl.requestFullscreen({ navigationUI: 'hide' }).then(function () { canvas.focus(); lockEscape(true); }, function (e) { console.warn('full screen refused:', describe(e)); });
   }
   fullscreenBtn.addEventListener('click', function () { toggleFullscreen(); canvas.focus(); });
   document.addEventListener('fullscreenchange', function () {
     lastFullscreenChange = performance.now();
+    if (!document.fullscreenElement) {
+      var byEscape = !leaving && !escLocked && running && document.hasFocus() && window.matchMedia('(any-pointer: fine)').matches;
+      leaving = false;
+      lockEscape(false);
+      if (byEscape) {
+        comeBack = true;
+        if (performance.now() - lastEscape > 300) { giveEscape(); }
+      }
+    }
     fullscreenBtn.textContent = document.fullscreenElement ? 'Leave full screen (F11)' : 'Full screen (F11)';
     fit();
   });
+
+  function onceMore(e) {
+    if (!comeBack || !e.isTrusted || document.fullscreenElement) { return; }
+    if (e.type === 'mousedown' ? !stageEl.contains(e.target) : e.target.closest && e.target.closest('input, select, button, a')) { comeBack = false; return; }
+    if (e.type === 'keydown' && (e.code === 'Escape' || e.code === 'F11' || browserKey(e))) { return; }
+    if (!running) { comeBack = false; return; }
+    comeBack = false;
+    enterFullscreen();
+  }
+  window.addEventListener('keydown', onceMore, true);
+  window.addEventListener('mousedown', onceMore, true);
 
   // ---- Escape and the mouse ---------------------------------------------------------------------------
 
@@ -808,11 +852,14 @@
     if (gameReleasedLock) { gameReleasedLock = false; return; }
     if (!running || !document.hasFocus() || performance.now() - lastEscape < 300) { return; }
     if (performance.now() - lastFullscreenChange < 500) { return; }   // full screen on or off, not an Escape
+    giveEscape();
+  });
+  function giveEscape() {
     var init = { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true };
     window.dispatchEvent(new KeyboardEvent('keydown', init));
     // Held long enough for the game's next pass over its input.
     setTimeout(function () { window.dispatchEvent(new KeyboardEvent('keyup', init)); }, 100);
-  });
+  }
 
   // The mouse. The game wants it (Module.dlMouseGrab(true), from I_GrabMouse in src/sdl/i_system.c) while a level plays
   // and not in a menu. The page then locks the pointer: at once if the player's last key press or click is recent (the
@@ -881,7 +928,8 @@
   if (window.DlSaves) { DlSaves.init({ onChange: function () { if (window.DlLobby) { DlLobby.saveChosen(); } } }); }
   if (window.DlLobby) {
     DlLobby.init({ relay: NET.relay, note: NET.note, direct: NET.direct, forceDirect: TEST && LOOPBACK ? params.get('direct') : null,
-                   publicRooms: NET.publicRooms, forcePublic: TEST && LOOPBACK ? params.get('public') : null, start: start, started: function () { return running; } });
+                   publicRooms: NET.publicRooms, forcePublic: TEST && LOOPBACK ? params.get('public') : null, start: start, started: function () { return running; },
+                   want: function (game, code) { wantGame = game; wantRoom = code; }, reload: function () { loadData(); } });
   }
 
   // ---- Load the game ----------------------------------------------------------------------------------

@@ -23,6 +23,12 @@
 #   order-block       a list of a map block that does not exist
 #   order-length      a list longer than there are things
 #   order-cut         the file cut in the middle of the section
+# and in the section with the players of a network game (brief 17; the message "bad names of the players"):
+#   coop-version      another version of the section
+#   coop-player       the name of a player who is not in the game
+#   coop-kit          a player who is away with more things than fit
+#   coop-seats        more players who are away than there are places
+#   coop-cut          the file cut in the middle of a name
 # Each must be refused (an exit status that is not 0 and not a signal's, a message that says
 # "bad bot state" or "corrupted"), with no AddressSanitizer report. Also:
 #   control           the savegame as it is: loads
@@ -120,6 +126,21 @@ for kind in ('net', 'game'):
     add('order-block', 0x7FFFFFF0, 1, 0)
     add('order-length', 0, 0x7FFFFFF0, 0)
     open(f'{d}/order-cut.sav', 'wb').write(b[:first + 6])
+    # the players: the marker, the version, whose file it is, (number, name of 21 bytes)..., 0xff, the seats..., 0xff
+    c = b.rfind(b'\xfd\xf5\x01')
+    assert c > 0, "no section of the players"
+    at = c + 4
+    while b[at] != 0xff: at += 22
+    assert b[at + 1] == 0xff, "a seat where none was expected"
+    seat = lambda size: bytes([size]) + b'Zed'.ljust(21, b'\0') + b'\1\1' + b'\0' * size
+    def cut_in(name, i, j, new):
+        open(f'{d}/{name}.sav', 'wb').write(b[:i] + new + b[j:])
+    cut_in('coop-version', c + 2, c + 3, b'\x77')
+    cut_in('coop-player', c + 4, c + 5, b'\x1f')
+    cut_in('coop-kit', at + 1, at + 1, seat(200))
+    cut_in('coop-seats', at + 1, at + 1, seat(4) * 40)
+    cut_in('coop-good', at + 1, at + 1, seat(4) * 3)
+    open(f'{d}/coop-cut.sav', 'wb').write(b[:c + 12])
     bp = bytearray(b); bp[rec] = 31
     open(f'{d}/bad-player.sav', 'wb').write(bytes(bp))
 PY
@@ -154,6 +175,10 @@ if [ "$(cat "$work/load-control-net/exit")" = 0 ] && grep -q "TEST: loaded" "$wo
 else bad "control: does not load"; tail -n 3 "$work/load-control-net/out.txt"; fi
 for v in truncated-long truncated-mid oversized-n bad-node bad-player; do refused "$v" "$work/mk/$v.sav"; done
 for v in order-count order-thing order-sector order-block order-length order-cut; do refused "$v" "$work/mk/$v.sav" "bad order of the things"; done
+for v in coop-version coop-player coop-kit coop-seats coop-cut; do refused "$v" "$work/mk/$v.sav" "bad names of the players"; done
+load coop-good "$work/mk/coop-good.sav"
+if [ "$(cat "$work/load-coop-good/exit")" = 0 ] && grep -q "TEST: loaded" "$work/load-coop-good/out.txt"; then ok "coop-good: the same with three players who are away: loads"
+else bad "coop-good: does not load"; tail -n 3 "$work/load-coop-good/out.txt"; fi
 refused no-state-net "$work/mk/no-state-net.sav" "build before the bot changes"
 load no-state-game "$work/mk/no-state-game.sav"
 if [ "$(cat "$work/load-no-state-game/exit")" = 0 ] && grep -q "TEST: loaded" "$work/load-no-state-game/out.txt"; then

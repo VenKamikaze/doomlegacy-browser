@@ -20,6 +20,8 @@
   var DB_NAME = 'doomlegacy-data';
   var SCHEMA = 1;
   var LOCAL_KEY = 'local';
+  var OWN = 'own:';             // "own:doom2.wad": other files the person has picked, for the rooms of those games
+  function isOwn(key) { return key === LOCAL_KEY || String(key).indexOf(OWN) === 0; }
 
   // ---- Errors ------------------------------------------------------------------------------------------
 
@@ -274,6 +276,15 @@
   };
   Cache.prototype.setMeta = function (key, value) { return run(this.db, 'meta', 'readwrite', function (s) { return s.put({ key: key, value: value }); }); };
 
+  // Names of one game: a DOOM.WAD may be the Ultimate Doom, which the table calls doomu.wad. Which version it is, the host checks.
+  var SAME = { 'doomu.wad': 'doom.wad', 'doom_se.wad': 'doom.wad', 'freedoom.wad': 'freedoom1.wad', 'freedu.wad': 'freedoom1.wad', 'fdoomu.wad': 'freedoom1.wad',
+               'fdoom2.wad': 'freedoom2.wad', 'fdoomdm.wad': 'freedm.wad', 'chex.wad': 'chex1.wad' };
+  function family(name) { var n = String(name || '').toLowerCase(); return SAME[n] || n; }
+  function sameGame(a, b) { return family(a) === family(b); }
+  // The IWAD that a link names (?game=doom2.wad): only a file name that the engine knows. A URL, or anything else, is ''.
+  function gameParam(text) { var n = String(text || '').toLowerCase(); return ENGINE_NAMES.indexOf(n) >= 0 ? n : ''; }
+  function gameText(name) { var g = GAMES[family(name)]; return name + (g ? ' (' + g + ')' : ''); }
+
   function forgetAll() {
     return new Promise(function (resolve) {
       try { var r = window.indexedDB.deleteDatabase(DB_NAME); r.onsuccess = r.onerror = r.onblocked = function () { resolve(); }; } catch (e) { resolve(); }
@@ -420,6 +431,7 @@
     var key = 'url:' + absolute;
     var status = o.onStatus || function () {};
     var forceJs = !!(o.hooks && o.hooks.sha === 'js');
+    var want = o.override ? '' : (o.want || '');      // the game of the room this visit is to join
     var keep = (o.keepUrls || []).map(function (u) { return 'url:' + new URL(u, location.href).href; });
 
     // A load that was replaced (a file picked while it ran) must not write the cache or the meta record.
@@ -437,7 +449,7 @@
         return true;
       }, function (e) {
         if (e && e.kind === 'cancelled') { throw e; }
-        notes.push(storeProblem(e) + '. The game will start, but ' + (rec.key === LOCAL_KEY ? 'your file will have to be picked again next time.' : 'the data will be downloaded again next time.'));
+        notes.push(storeProblem(e) + '. The game will start, but ' + (isOwn(rec.key) ? 'your file will have to be picked again next time.' : 'the data will be downloaded again next time.'));
         return false;
       });
     }
@@ -450,7 +462,7 @@
       var entry = identify(rec.size, rec.sha256);
       var cls = GAMES[rec.name] || '';
       return Object.assign({
-        bytes: new Uint8Array(rec.bytes), source: rec.key === LOCAL_KEY ? 'local' : 'download', from: from, notes: notes,
+        bytes: new Uint8Array(rec.bytes), source: isOwn(rec.key) ? 'local' : 'download', from: from, notes: notes,
         name: rec.name, game: entry ? entry.game : (cls || 'an IWAD the game will identify'), size: rec.size, sha256: rec.sha256,
         storedAt: rec.storedAt, url: rec.url || '', fileName: rec.fileName || '', cached: from !== 'network' && from !== 'picked'
       }, extra);
@@ -480,9 +492,40 @@
           var bytes = new Uint8Array(ab);
           return sha256(bytes, forceJs).then(function (h) {
             var v = verify(bytes, h.hex, what, null, o.file.name);
-            var rec = newRecord(LOCAL_KEY, bytes, h.hex, { name: v.name, fileName: o.file.name });
-            return store(rec).then(function (stored) { return result(rec, 'picked', { cached: stored, hashMs: h.ms, hashHow: h.how }); });
+            if (want && !sameGame(v.name, want)) {
+              throw DataError('want', what + ' is ' + gameText(v.name) + ', and the room is played with ' + gameText(want) + '.');
+            }
+            // For a room: kept beside the file this person plays with otherwise
+            var rec = newRecord(want ? OWN + v.name : LOCAL_KEY, bytes, h.hex, { name: v.name, fileName: o.file.name });
+            return (want ? Promise.resolve() : setAside(v.name)).then(function () { return store(rec, !want); }).then(function (stored) { return result(rec, 'picked', { cached: stored, hashMs: h.ms, hashHow: h.how }); });
           });
+        });
+      }
+      // The file picked before, when it is another game: a link to a room of that game finds it.
+      function setAside(newName) {
+        if (!cache || cancelled()) { return Promise.resolve(); }
+        return cache.get(LOCAL_KEY).then(function (old) {
+          if (!old || !old.name || sameGame(old.name, newName) || cancelled()) { return; }
+          return cache.put(Object.assign({}, old, { key: OWN + old.name }));
+        }).catch(function () {});       // no room for both: the new one matters
+      }
+      // For a room's game: a copy of the person's own, else the site's download when it is that game.
+      function wanted() {
+        var none = function () { return null; };
+        var own = !cache ? Promise.resolve(null) : cache.keys().then(function (ks) {
+          var look = ks.filter(isOwn).sort();
+          var next = function () {
+            if (!look.length) { return null; }
+            return cache.get(look.shift()).then(function (rec) {
+              if (!rec || !rec.bytes || rec.bytes.byteLength !== rec.size || !sameGame(rec.name, want)) { return next(); }
+              return intact(rec, forceJs).then(function (ok) { return ok ? result(rec, 'cache') : next(); });
+            });
+          };
+          return next();
+        }).catch(none);
+        return own.then(function (r) {
+          if (r || sameGame(o.name || nameOf(absolute), want)) { return r; }
+          throw DataError('want', 'The room is played with ' + gameText(want) + ', which is not in this browser and not on this site.');
         });
       }
       // Entries of urls that are no longer configured are removed, but only after this load has worked: a configuration that
@@ -490,9 +533,10 @@
       function purgeOld() {
         if (!cache || cancelled()) { return Promise.resolve(); }
         return cache.keys().then(function (keys) {
-          return Promise.all(keys.filter(function (k) { return k !== key && k !== LOCAL_KEY && keep.indexOf(k) < 0; }).map(function (k) { return cache.del(k); }));
+          return Promise.all(keys.filter(function (k) { return k !== key && !isOwn(k) && keep.indexOf(k) < 0; }).map(function (k) { return cache.del(k); }));
         }).catch(function () {});
       }
+      if (want) { return wanted().then(function (r) { return r || theDownload(null); }); }
       return Promise.resolve().then(function () {
         if (!cache) { return null; }
         if (o.useDownload) { return dropLocal().then(function () { return 'url'; }); }
@@ -507,7 +551,8 @@
             return dropLocal();
           });
         }, function () { return null; });
-      }).then(function (local) {
+      }).then(theDownload).then(function (r) { return purgeOld().then(function () { return r; }); });
+      function theDownload(local) {
         if (local) { return local; }
         var cached = cache && !o.force ? cache.get(key).catch(function () { return null; }) : Promise.resolve(null);
         return cached.then(function (rec) {
@@ -535,7 +580,7 @@
                 var v = verify(d.bytes, h.hex, 'The file from ' + absolute, { size: o.size, sha256: o.sha256, name: o.name }, nameOf(absolute));
                 var downloadMs = performance.now() - t0;
                 var fresh = newRecord(key, d.bytes, h.hex, { name: v.name, url: absolute, etag: d.etag, lastModified: d.lastModified });
-                return store(fresh, !o.override).then(function (stored) {
+                return store(fresh, !o.override && !want).then(function (stored) {
                   return result(fresh, 'network', { cached: stored, hashMs: h.ms, hashHow: h.how, downloadMs: downloadMs });
                 });
               });
@@ -554,9 +599,9 @@
             });
           });
         });
-      }).then(function (r) { return purgeOld().then(function () { return r; }); });
+      }
     });
   }
 
-  window.DlData = { load: load, sha256: sha256, sha256js: sha256js, inspect: inspect, identify: identify, classify: classify, forgetAll: forgetAll, GAMES: GAMES, mb: mb, fmt: fmt };
+  window.DlData = { load: load, sha256: sha256, sha256js: sha256js, inspect: inspect, identify: identify, classify: classify, forgetAll: forgetAll, sameGame: sameGame, gameParam: gameParam, gameText: gameText, GAMES: GAMES, mb: mb, fmt: fmt };
 })();

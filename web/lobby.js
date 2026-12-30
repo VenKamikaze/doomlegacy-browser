@@ -41,23 +41,29 @@
   function parseCode(text) {
     var t = String(text || '').trim();
     if (!t) { return { error: 'Type the room code (six letters and digits, such as ABC234), or paste the invite link.' }; }
-    var raw = t;
+    var raw = t, game = '';
     if (/[?\/:#]/.test(t)) {
       var u = null;
       try { u = new URL(t, location.href); } catch (e) { u = null; }
       var j = u && u.searchParams.get('join');
       if (!j) { return { error: '"' + shorten(t) + '" is not a room code or an invite link with ?join=CODE in it.' }; }
       raw = j.trim();
+      game = DlData.gameParam(u.searchParams.get('game'));
     }
     var up = raw.toUpperCase();
     if (!CODE_RE.test(up)) {
       return { error: '"' + shorten(raw) + '" is not a room code. A room code is six letters and digits, such as ABC234 (no I, O, 0 or 1).' };
     }
-    return { code: up };
+    return { code: up, game: game };
   }
   function shorten(s) { s = String(s); return s.length > 40 ? s.slice(0, 37) + '...' : s; }
 
-  function inviteLink(code) { return location.origin + location.pathname + '?join=' + code; }
+  // The host's IWAD is in it by name (never where it is from), so the page of who opens it can get the right one first.
+  // The relay's page has the same link: src/i_vnet.c writes the name in the template that page.js gives the game.
+  function inviteLink(code) {
+    var g = DlData.gameParam(iwadPath.split('/').pop());       // '' for a file with a name of the player's own
+    return location.origin + location.pathname + '?' + (g ? 'game=' + g + '&' : '') + 'join=' + code;
+  }
   function startPageLink() { return location.origin + location.pathname; }
 
   // ---- What the address asks for ----------------------------------------------------------------------------
@@ -69,6 +75,7 @@
     if (hasHost && hasJoin) { intent = { kind: '', code: '', error: 'The address has both ?host and ?join: use one of them.' }; return; }
     if (hasHost) { intent = { kind: 'host', code: '', error: '' }; return; }
     var p = parseCode(params.get('join'));
+    if (p.code) { cfg.want(DlData.gameParam(params.get('game')), p.code); }
     intent = p.code ? { kind: 'join', code: p.code, error: '' } : { kind: '', code: '', error: p.error };
   }
 
@@ -287,6 +294,15 @@
   function onJoin() {
     var p = parseCode($('codefield').value);
     if (!p.code) { message(p.error, true); $('codefield').focus(); return; }
+    if (p.game && iwadPath && !DlData.sameGame(p.game, iwadPath.split('/').pop())) {
+      // The room plays another game than the one that is loaded: a running game cannot change it, so the page opens the link
+      if (cfg.started()) { location.assign(location.pathname + '?game=' + p.game + '&join=' + p.code); return; }
+      intent = { kind: 'join', code: p.code, error: '' };
+      message('', false);
+      cfg.want(p.game, p.code);
+      cfg.reload();
+      return;
+    }
     go('join', p.code);
   }
 
