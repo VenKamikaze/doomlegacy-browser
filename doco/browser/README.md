@@ -42,6 +42,10 @@ The goal is Doom Legacy playable in a browser (Emscripten/WASM), **with its musi
 | 14 | [The relay's public page of games](14-public-rooms.md): vnet 0.7.0; a hosted game is shown there with a link that joins it, if its host wants that | done (27 Dec 2026); vnet 0.7.0 not tagged yet |
 | F7 | [Joining again after a long game](F7-rejoin-after-play.md) (L144 to L147): the savegame of a join holds the order of the game's lists; the repair works; a new game at a lost player's address | done (28 Dec 2026); play-test with a phone that changes network pending |
 | F8 | [Out of step in the middle of a fight](F8-desync-in-a-fight.md) (L115, L149 to L156): revenants' missiles, OpenGL and the chase camera no longer change the game; repairs that hold; the start of a game over a bad link | done (28 Dec 2026); play-test pending |
+| 15 | [A page that joins again by itself](15-rejoin.md): after a lost connection, with the player's things; the screen stays awake | done (30 Dec 2026); play-test on a phone pending |
+| 16 | ["Save problem report"](16-problem-report.md): one file with every machine's log and state after a game went out of step | done (30 Dec 2026) |
+| 17 | [Co-op saves](17-coop-saves.md): the host's saved game for the whole room, an autosave at each level, Download and Add on the page | done (30 Dec 2026); play-test pending |
+| — | Join links name the host's IWAD ([14](14-public-rooms.md), L159); Escape in full screen is the game's (L160) | done (30 Dec 2026) |
 
 ## Settled decisions
 
@@ -63,6 +67,7 @@ Don't reopen these inside a brief. If one proves wrong, stop and ask the user.
   - **Tired Run off** (the user, 29 Nov 2026: "That's a terrible thing to turn on by default for a source port"): `tiredrun` defaults to "Off" (upstream "easy"; `bugs.md` L111). The menu and the console still turn it on.
   - **Full colour in the software renderer** (27 Dec 2026): `softcolor` defaults to "Full", which draws the light in finer steps than upstream's 256 colours ([13](13-software-colour.md)). "256" in the Video Options is upstream's picture, to the pixel.
 - **D14. The page downloads the shareware `DOOM1.WAD` by default** (the user, 27 Nov 2026: "Fetch the shareware wad by default"), served unmodified from the page's own origin. Freedoom stays available by configuration; a person's own copy (registered included) can be picked from disk; nothing registered is offered for download.
+- **D15. No touch controls for now** (the user, 30 Dec 2026: "At this stage I don't see a use case for touch controls so shelve that at least for now").
 
 ## Git
 

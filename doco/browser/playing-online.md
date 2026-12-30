@@ -13,15 +13,23 @@ A link to host: `https://SITE/?host` (the same start screen, and the button says
 
 While the game has the mouse (a level is playing), the panel's buttons need it back: press **Esc** (it also opens the game's menu; Esc closes it).
 
+In full screen (F11), Esc is the game's menu key; F11 again leaves. Chrome and Edge do this fully. In Firefox and Safari the browser always leaves full screen on Esc: the menu opens all the same, and your next key or click brings full screen back.
+
+**Going on another day.** A co-op game saves itself at the start of each level (slots 97 to 99), on every player's machine. To go on, one of you chooses the saved game at **Start from** and hosts; the others only join, with the same name as before, and have their things again. Under **Saved games** you can download one, or add one from a file. A desktop host adds `+hostload 97` to the command line.
+
 ## Joining
 
-- **From the link**: open the invite link. The start button says "Click to join room ABC234". Click it.
+- **From the link**: open the invite link. The start button says "Click to join room ABC234". Click it. If the room plays another game than your browser has (the link says which, `?game=doom2.wad`), the page first asks for your own copy of it, and keeps it for the next time.
 - **From the start screen**: type the room code into the code field, or paste the whole invite link there, and press Enter or **Join with a code**. Upper or lower case, it does not matter. A code is six of the letters A to Z (not I or O) and the digits 2 to 9.
 - **From the game's menus**: Escape, New Game, Multiplayer, **Connect Server**: a box "Room code" (instead of the search for LAN and Internet servers, which can never find anything in a browser), type the code, move down to "Join the room", Enter.
 - **From the console** (the key under Escape, `` ` ``): `connect ABC234`. `host` hosts: `host [coop|deathmatch|altdeath] [skill 1-5] [map]`, for example `host deathmatch 4 e1m2`. `disconnect` (or `exitgame`) leaves a game.
 - **From the game's menu, hosting**: Multiplayer, **Start Server** (Create Server). With a relay it does not wait for other players (the menu's "Wait Players" starts at 1; raise it to wait), and a box shows the room code once the room exists.
 
 You can join a game that is already running. You play on when you are in.
+
+**When your connection breaks** (a phone that changes from WiFi to mobile data), the page joins the same room again by itself, and in co-op you get your things back. The line under the picture says so, with **Join now** and **Stop**. It gives up after 3 minutes, and does not try after you were kicked or left. The screen stays on while you play.
+
+**When the game went out of step**, the host's page shows **Save problem report**: a text file that says what each machine did. It has the players' names and the chat in it, no IP addresses; it goes only where you send it.
 
 ## With a native game
 
@@ -58,7 +66,7 @@ Each is shown on the page under the picture in plain words, with the game's own 
 | There is no room with that code | The host has left, or the code is wrong. |
 | The room is full | The relay's limit for a room (8 by default) is reached. |
 | The relay cannot be reached | Check your connection; the relay may be down. About 5 s. |
-| The connection to the relay was lost, so the game ended | The relay went away or ended your session, or your device changed its network (a phone that goes from mobile data to WiFi). Join again with the same code. |
+| The connection to the relay was lost, so the game ended | The relay went away or ended your session, or your device changed its network (a phone that goes from mobile data to WiFi). The page joins again by itself. |
 | The host ended the game | The host left (Leave game, quit). |
 | The host left, or can no longer be reached | The host's tab closed or its computer stopped answering: after about 15 s. |
 | The host removed you from the game | You were kicked. |

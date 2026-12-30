@@ -4,8 +4,8 @@
 
 global-buffer-overflow p_enemy.c:504 in CV_monster_OnChange L26
 global-buffer-overflow r_segs.c:2525 in R_RenderSegLoop L8
-ubsan g_game.c:2216:17 left shift of negative value N L10
 ubsan g_game.c:2217:17 left shift of negative value N L10
+ubsan g_game.c:2218:17 left shift of negative value N L10
 ubsan i_system.c:578:68 left shift of negative value N L10
 ubsan p_enemy.c:2377:27 left shift of N by N places cannot be represented in type 'int' L10
 ubsan p_enemy.c:2378:48 left shift of N by N places cannot be represented in type 'int' L10
@@ -27,15 +27,15 @@ ubsan p_mobj.c:3525:41 left shift of negative value N L10
 ubsan p_pspr.c:1037:46 left shift of negative value N L10
 ubsan p_pspr.c:848:57 left shift of negative value N L10
 ubsan p_pspr.c:878:59 left shift of negative value N L10
-ubsan p_saveg.c:1114:69 left shift of negative value N L10
-ubsan p_saveg.c:1131:69 left shift of negative value N L10
-ubsan p_saveg.c:2454:53 left shift of negative value N L10
-ubsan p_saveg.c:2455:56 left shift of negative value N L10
-ubsan p_saveg.c:2913:51 left shift of negative value N L10
-ubsan p_saveg.c:2914:51 left shift of negative value N L10
-ubsan p_saveg.c:4971:37 left shift of N by N places cannot be represented in type 'int' L10
-ubsan p_saveg.c:1011:59 left shift of negative value N L10
-ubsan p_saveg.c:1013:63 left shift of negative value N L10
+ubsan p_saveg.c:1116:69 left shift of negative value N L10
+ubsan p_saveg.c:1133:69 left shift of negative value N L10
+ubsan p_saveg.c:2456:53 left shift of negative value N L10
+ubsan p_saveg.c:2457:56 left shift of negative value N L10
+ubsan p_saveg.c:2915:51 left shift of negative value N L10
+ubsan p_saveg.c:2916:51 left shift of negative value N L10
+ubsan p_saveg.c:5063:37 left shift of N by N places cannot be represented in type 'int' L10
+ubsan p_saveg.c:1013:59 left shift of negative value N L10
+ubsan p_saveg.c:1015:63 left shift of negative value N L10
 ubsan p_setup.c:1228:56 left shift of negative value N L10
 ubsan p_setup.c:1229:48 left shift of negative value N L10
 ubsan p_setup.c:368:33 left shift of negative value N L10

@@ -65,6 +65,9 @@ The site needs exactly these files, and nothing else from `build/wasm/bin`:
 | `page.js` | the page's glue: start-up, keys, the pointer, the network line |
 | `pwads.js` | PWADs: the list, `.zip` unpacking, the browser's store, what a joiner is sent (brief 07) |
 | `hires.js` | high-resolution texture packs: chosen by the visitor, kept in their browser, never on your site (brief 11) |
+| `saves.js` | the saved games of the visitor's browser: list, download, add (brief 17) |
+| `stay.js` | joins the room again after a lost connection, keeps the screen awake (brief 15) |
+| `report.js` | "Save problem report" (brief 16) |
 | `lobby.js` | host and join from the page: the buttons, `?host` and `?join=CODE`, the room panel and the invite link (brief 05) |
 | `doomlegacy.js` | Emscripten's loader |
 | `doomlegacy.wasm` | the game, 2.9 MB (about 1 MB with gzip) |
@@ -79,7 +82,7 @@ Copy them to the server, with your `config.js` (section 2) instead of the build'
 ```bash
 ssh -t you@game.example.org 'sudo install -d -o you /srv/http/games/doom'   # once (-t: sudo can ask for your password)
 rsync -av --delay-updates \
-    build/wasm/bin/{index.html,page.css,iwads.js,data.js,pwads.js,hires.js,page.js,lobby.js,doomlegacy.js,doomlegacy.wasm,legacy.wad} \
+    build/wasm/bin/{index.html,page.css,iwads.js,data.js,pwads.js,hires.js,saves.js,stay.js,report.js,page.js,lobby.js,doomlegacy.js,doomlegacy.wasm,legacy.wad} \
     ~/doom-site/config.js testdata/doom1.wad \
     you@game.example.org:/srv/http/games/doom/
 ```
@@ -498,7 +501,7 @@ The command line is what `check-deploy.sh` runs and is the route to rely on; the
 
 A browser player and a desktop player can only play together on the **same game build**. What happens when they differ:
 
-- **The network protocol differs** (`NETWORK_VERSION` in `src/d_clisrv.c`, 30 now): the host refuses the joiner at once, before any game data is sent. The joiner sees a message box, and a browser page's line under the picture says, "Server 1 refuses connection: Incompatible client", with the two builds' version numbers; the host's log says `Incompatible client: legacy 148 net 26, this is legacy 148 net 27`. Nothing else happens: the game in progress goes on. This is tested both ways (`tests/savegame-old.sh`, `tests/savegame-f3.sh`).
+- **The network protocol differs** (`NETWORK_VERSION` in `src/d_clisrv.c`, 31 now): the host refuses the joiner at once, before any game data is sent. The joiner sees a message box, and a browser page's line under the picture says, "Server 1 refuses connection: Incompatible client", with the two builds' version numbers; the host's log says `Incompatible client: legacy 148 net 26, this is legacy 148 net 27`. Nothing else happens: the game in progress goes on. This is tested both ways (`tests/savegame-old.sh`, `tests/savegame-f3.sh`).
 - **Only the simulation differs, or the same protocol number was kept** (a fix that changes what happens in the game without a protocol bump): the join is accepted and the machines drift apart. The game has a check of its own, which sees only the players' positions and the random number index: the host compares it with each guest's after every tic, repairs a guest that differs ("Client repair" in the log; a guest is sent the host's state), suggests a fresh savegame at the third fault and, at the fifth, kicks the guest ("Consistency failure ..., Kick node N"). What a player sees is a game that jerks, then a kick. The project bumps the protocol number whenever the network traffic changes; a change to the simulation alone is a bug to report, not something to configure around.
 - **In one browser, a page and a wasm of different builds** (an old `doomlegacy.wasm` kept by a cache, or a half-finished copy): the game does not start. The page says "The game could not start: ..." or "The game crashed: LinkError: WebAssembly.instantiate(): ...". A reload fixes it once the browser has both files of one build, which `--delay-updates` and the `no-cache` headers above make sure of.
 - **A page that is already open keeps its old build** until it is reloaded. After a redeploy that bumps the protocol number, a player with an old tab who joins a room hosted by a new build is refused as above; reloading the tab fixes it.

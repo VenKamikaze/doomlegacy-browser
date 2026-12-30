@@ -33,6 +33,9 @@ def load(path):
     return {r[0]: r for r in struct.iter_unpack("<7I", data[: len(data) // 28 * 28])}
 
 
+STARTED = []
+
+
 class Room:
     def __init__(self, o, top, name):
         self.o, self.top, self.out, self.ok, self.m = o, os.path.join(top, name), [], True, {}
@@ -62,6 +65,7 @@ class Room:
         p = subprocess.Popen(cmd, cwd=d, env=dict(os.environ, SDL_AUDIODRIVER="dummy", SDL_VIDEODRIVER="dummy"),
                              stdout=open(os.path.join(d, "out.txt"), "w"), stderr=subprocess.STDOUT, start_new_session=True)
         self.m[key] = p
+        STARTED.append(p)
         return d
 
     def host(self, args, cmds=(), key="host", player="Ann"):
@@ -293,7 +297,16 @@ def scen_hostload(r):
 SCENARIOS = {k[5:]: v for k, v in list(globals().items()) if k.startswith("scen_")}
 
 
+def stopped(sig, frame):       # the script is stopped (timeout, Ctrl+C): no game stays behind (bugs.md L122)
+    for p in STARTED:
+        if p.poll() is None:
+            p.kill()
+    os._exit(128 + sig)
+
+
 def main():
+    signal.signal(signal.SIGTERM, stopped)
+    signal.signal(signal.SIGINT, stopped)
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("scenario", nargs="*", help="default: all")
     p.add_argument("--bin", default=os.path.join(ROOT, "build/native/bin/doomlegacy"))
