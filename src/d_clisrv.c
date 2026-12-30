@@ -6775,7 +6775,6 @@ void TryRunTics (tic_t realtics)
             G_Ticker ();
             ExtraDataTicker();  // execute NetXCmd
             gametic++;
-            Report_Tic();
             SV_Coop_Ticker();
             D_Coop_Autosave_Ticker();
             TestDump_Tic();  // test-only (-testdump), nothing without it
@@ -6790,6 +6789,7 @@ void TryRunTics (tic_t realtics)
             {
                 // Consistency is calculated first thing in gametic.
                 consistency[ BTIC_INDEX( gametic ) ] = Consistency();
+                Report_Tic();  // of the same moment as the consistency, which is what the server compares
             }
             if( cl_repair_pending == 2 )  break;  // the tics after it are of the game that was loaded
         }

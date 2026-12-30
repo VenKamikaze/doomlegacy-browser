@@ -297,7 +297,8 @@ done
 if echo "bots" | grep -Eq "$only"; then
     echo
     echo "== bots: AC3 (saving changes nothing) and AC4 (same save, same state as loaded)"
-    bargs=(-skill 4 -warp 1 3 +botgen 1 +botrandseed 136 -testaddbots 10 2 -nodraw)
+    # The save has the players' names; the default one is the user's of the system, so both builds are given one.
+    bargs=(-skill 4 -warp 1 3 +name Tester +botgen 1 +botrandseed 136 -testaddbots 10 2 -nodraw)
     bsave=(-testsave 800 s800.sav -testsave 1700 s1700.sav)
     bdir="$work/bots"
     run_native "$bdir/nsave" "$iw1" -- "${bargs[@]}" -testdump o.bin "${bsave[@]}" -testquit 2800 &

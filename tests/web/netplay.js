@@ -545,6 +545,10 @@ async function waitFailed(m, t0, boundSecs) {
   return ok ? (now() - t0) / 1000 : -1;
 }
 
+// The page of a player who lost the connection joins the room again by itself after a second, and then says how that went
+// (lobby.js, stay-*).  What is looked at here is what it says first: it is told to wait longer before it tries.
+const holdRejoin = (m) => m.page.evaluate(() => { window.DlStay.waits([300]); });
+
 async function checkFailure(label, m, t0, bound, textRe, opts) {
   opts = opts || {};
   const secs = await waitFailed(m, t0, bound);
@@ -616,6 +620,7 @@ async function errorsScenario() {
     const code = await waitFor(() => roomCode(host), 60000);
     const a = await startBrowser('err-rl-a', { relay, transport: 'ws', args: ['-connect', code] });
     await waitFor(async () => (await a.dumpTics()) > 5 * TICRATE && (await host.dumpTics()) > 5 * TICRATE, 60000);
+    await holdRejoin(a);
     const t0 = now();
     try { process.kill(-relay.child.pid, 'SIGKILL'); } catch (err) { /* gone */ }
     await checkFailure('relay killed (host)', host, t0, 15, /relay session ended/);
@@ -637,6 +642,7 @@ async function errorsScenario() {
     // game ending the network game and drawing the title screen (a wipe of up to 2 s). Measured alone: 1.7 to 2.3 s; with four
     // busy processes next to it: up to 4.1 s. If the close were missed vnet's own limit is three keepalive intervals (3 s).
     // The bound is 2 s (wipe) + 3 s (that limit) + 3 s (a loaded machine) = 8 s.
+    await holdRejoin(a);
     const freeze = a.page.evaluate(() => { const t = performance.now(); while (performance.now() - t < 9000) { /* frozen */ } }).catch(() => {});
     await freeze;
     const t0 = now();
@@ -651,6 +657,7 @@ async function errorsScenario() {
     const code = await waitFor(() => roomCode(host), 60000);
     const a = await startBrowser('err-hg-a', { relay, transport: 'ws', args: ['-connect', code] });
     await waitFor(async () => (await a.dumpTics()) > 5 * TICRATE && (await host.dumpTics()) > 5 * TICRATE, 60000);
+    await holdRejoin(a);
     const t0 = now();
     await host.kill();
     await checkFailure('host gone', a, t0, 30, /Server (Timeout|has Shutdown)/, { gameEnds: true });
@@ -1380,6 +1387,7 @@ async function frozenGame(name, sc, run) {
     const fz = machines.find((m) => m.spec.freeze);
     const others = machines.filter((m) => m !== fz);
     const ms = sc.freezeMs;
+    if (sc.kind === 'long') { await holdRejoin(fz); } else if (sc.kind === 'host') { await holdRejoin(machines[1]); }
     // (a frozen host: when does the joiner's page show that the game ended? polled while the host is frozen)
     let joinerEnded = 0;
     const watch = sc.kind === 'host' ? (async () => { for (;;) { const n = await machines[1].net(); if (n && n.kind === 3) { joinerEnded = now(); return; } if (now() - tF0 > ms + 40000) { return; } await sleep(200); } })() : null;

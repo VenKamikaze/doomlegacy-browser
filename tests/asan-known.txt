@@ -33,7 +33,7 @@ ubsan p_saveg.c:2456:53 left shift of negative value N L10
 ubsan p_saveg.c:2457:56 left shift of negative value N L10
 ubsan p_saveg.c:2915:51 left shift of negative value N L10
 ubsan p_saveg.c:2916:51 left shift of negative value N L10
-ubsan p_saveg.c:5063:37 left shift of N by N places cannot be represented in type 'int' L10
+ubsan p_saveg.c:5073:37 left shift of N by N places cannot be represented in type 'int' L10
 ubsan p_saveg.c:1013:59 left shift of negative value N L10
 ubsan p_saveg.c:1015:63 left shift of negative value N L10
 ubsan p_setup.c:1228:56 left shift of negative value N L10

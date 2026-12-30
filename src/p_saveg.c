@@ -4930,6 +4930,16 @@ bad_data:
 
 // Names, so that a savegame file knows who is who, and a client that gets the game again has the names that it missed.
 // The seats of players who are away are only the server's: not in the savegame for a client.
+// Zeroes after the name, not what an earlier name left there: the same game gives the same file.
+static
+void SG_write_name( const char * name )
+{
+    char  nb[MAXPLAYERNAME];
+    memset( nb, 0, sizeof(nb) );
+    strncpy( nb, name, MAXPLAYERNAME-1 );
+    WRITEMEM( save_p, nb, MAXPLAYERNAME );
+}
+
 static
 void P_Archive_Coop( void )
 {
@@ -4941,7 +4951,7 @@ void P_Archive_Coop( void )
     {
         if( ! playeringame[i] )  continue;
         WRITEBYTE( save_p, i );
-        WRITEMEM( save_p, player_names[i], MAXPLAYERNAME );
+        SG_write_name( player_names[i] );
         SG_Writebuf();
     }
     WRITEBYTE( save_p, 0xff );
@@ -4953,7 +4963,7 @@ void P_Archive_Coop( void )
             if( playeringame[j] && strcasecmp( player_names[j], st->name ) == 0 )  break;
         if( j < MAXPLAYERS )  continue;
         WRITEBYTE( save_p, st->kit_len );
-        WRITEMEM( save_p, st->name, MAXPLAYERNAME );
+        SG_write_name( st->name );
         WRITEBYTE( save_p, st->episode );
         WRITEBYTE( save_p, st->map );
         WRITEMEM( save_p, st->kit, st->kit_len );
