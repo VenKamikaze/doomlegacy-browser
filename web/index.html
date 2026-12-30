@@ -3,111 +3,141 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#000000">
 <title>Doom Legacy</title>
 <link rel="stylesheet" href="page.css">
 </head>
 <body>
 <main id="stage">
   <canvas id="canvas" width="320" height="200" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
-  <div id="overlay" role="status">
+  <div id="overlay">
     <h1>Doom Legacy</h1>
-    <progress id="progress" max="100" value="0" hidden></progress>
-    <p id="status">Loading...</p>
-    <p id="datainfo" hidden></p>
+    <progress id="progress" max="100" value="0" aria-label="Loading" hidden></progress>
+    <p id="status" role="status">Loading...</p>
     <p id="notes" hidden></p>
-    <button id="start" type="button" hidden>Click to start</button>
-    <a id="plainlink" class="button secondary" href="?" hidden>Play on your own instead</a>
-    <div id="online" hidden>
-      <div class="onlinerow">
-        <button id="hostbtn" type="button">Host an online game</button>
-        <label>Game <select id="hostmode"><option value="0">Co-op</option><option value="1">Deathmatch</option></select></label>
-        <label>Skill <select id="hostskill"><option value="1">1 Too young to die</option><option value="2">2 Not too rough</option><option value="3" selected>3 Hurt me plenty</option><option value="4">4 Ultra-Violence</option><option value="5">5 Nightmare!</option></select></label>
-        <label>Map <select id="hostmap"><option value="E1M1">E1M1</option></select></label>
-      </div>
-      <div class="onlinerow" id="hostsavewrap" hidden>
-        <label>Start from <select id="hostsave"><option value="">a new game</option></select></label>
-      </div>
-      <div class="onlinerow" id="publicrow" hidden>
-        <label><input id="publicbox" type="checkbox"> Show the game I host on the relay's public page (anyone can see it and join)</label>
-      </div>
-      <div class="onlinerow">
-        <input id="codefield" type="text" autocomplete="off" spellcheck="false" autocapitalize="characters" maxlength="300" placeholder="Room code or invite link" aria-label="Room code or invite link">
-        <button id="joinbtn" type="button">Join with a code</button>
-      </div>
-      <div class="onlinerow">
-        <label>Your name <input id="playername" type="text" maxlength="20" autocomplete="off" spellcheck="false"></label>
-      </div>
-      <div class="onlinerow" id="directrow" hidden>
-        <label><input id="directbox" type="checkbox"> Allow direct connections to other players (faster; shares your IP address with everyone in the room)</label>
-      </div>
-    </div>
     <p id="onlinemsg" hidden role="alert"></p>
-    <details id="pwadbox" hidden>
-      <summary>PWADs: map packs and mods <span id="pwadcount"></span></summary>
-      <p id="pwadhelp">Add <code>.wad</code> or <code>.pk3</code> files, or a <code>.zip</code> with them in it. They load after the game data, in the order below.
-        When you host, the people who join get them from you. When you join, you play with the host's PWADs, not this list.</p>
-      <ol id="pwadlist"></ol>
-      <div class="onlinerow">
-        <label id="pwadpickwrap" class="button secondary">Add PWADs...<input id="pwadpick" type="file" multiple accept=".wad,.pk3,.zip,.WAD,.PK3,.ZIP"></label>
-        <button id="pwadclear" class="secondary" type="button">Clear list</button>
-      </div>
-      <div id="pwadmsg" role="status" aria-live="polite"></div>
-    </details>
-    <details id="hiresbox" hidden>
-      <summary>High-resolution textures <span id="hiresname"></span></summary>
-      <p id="hireshelp">A texture pack for Doom, such as DHTP: a <code>.pk3</code> or <code>.zip</code>. Options &gt; Video Options in the
-        game has how sharp it is, and turns it off. It stays in this browser: only you see it, and nobody gets it from you.</p>
-      <div class="onlinerow">
-        <label id="hirespickwrap" class="button secondary">Choose a pack...<input id="hirespick" type="file" accept=".pk3,.zip,.PK3,.ZIP"></label>
-        <button id="hiresremove" class="secondary" type="button" hidden>Remove</button>
-      </div>
-      <div id="hiresmsg" role="status" aria-live="polite"></div>
-    </details>
-    <details id="savesbox" hidden>
-      <summary>Saved games <span id="savecount"></span></summary>
-      <p id="savehelp">They are kept in this browser. A co-op game also saves itself at the start of each level (slots 97 to 99).
-        To go on with one online, only the host needs it: choose it at "Start from".</p>
-      <ul id="savelist"></ul>
-      <div class="onlinerow">
-        <label id="savepickwrap" class="button secondary">Add a saved game...<input id="savepick" type="file" multiple accept=".dsg,.DSG"></label>
-      </div>
-      <div id="savemsg" role="status" aria-live="polite"></div>
-    </details>
-    <button id="backtogame" class="secondary" type="button" hidden>Back to the game</button>
-    <div id="datactl">
-      <label id="pickwrap" class="button secondary" hidden>Use your own copy...<input id="pick" type="file" accept=".wad,.WAD"></label>
-      <button id="retry" class="secondary" type="button" hidden>Try again</button>
-      <button id="redownload" class="secondary" type="button" hidden>Download again</button>
-      <button id="usedownload" class="secondary" type="button" hidden>Use the download instead</button>
-    </div>
     <button id="reload" type="button" hidden>Reload the page</button>
+    <div id="menu">
+      <button id="start" class="item" type="button" hidden>Single player</button>
+      <a id="plainlink" class="item" href="?" hidden>Play on your own instead</a>
+      <div id="online" hidden>
+        <details id="hostbox" name="menu">
+          <summary class="item">Host a game</summary>
+          <div class="panel">
+            <div class="fields">
+              <label id="hostsavewrap" class="wide" hidden>Start from <select id="hostsave"><option value="">A new game</option></select></label>
+              <label>Mode <select id="hostmode"><option value="0">Co-op</option><option value="1">Deathmatch</option></select></label>
+              <label>Map <select id="hostmap"><option value="E1M1">E1M1</option></select></label>
+              <label class="skill">Skill <select id="hostskill"><option value="1">1 Too young to die</option><option value="2">2 Not too rough</option><option value="3" selected>3 Hurt me plenty</option><option value="4">4 Ultra-Violence</option><option value="5">5 Nightmare!</option></select></label>
+            </div>
+            <label class="check" id="publicrow" hidden><input id="publicbox" type="checkbox"> <span>List it on the relay's public page <small>Anyone can see it and join.</small></span></label>
+            <button id="hostbtn" type="button">Host game</button>
+          </div>
+        </details>
+        <details id="joinbox" name="menu">
+          <summary class="item">Join a game</summary>
+          <div class="panel">
+            <div class="together">
+              <input id="codefield" type="text" autocomplete="off" spellcheck="false" autocapitalize="characters" maxlength="300" placeholder="Room code or invite link" aria-label="Room code or invite link">
+              <button id="joinbtn" type="button">Join</button>
+            </div>
+          </div>
+        </details>
+      </div>
+      <details id="addons" name="menu" hidden>
+        <summary class="item">Add-ons <span id="addoncount" class="count"></span></summary>
+        <div class="panel">
+          <section id="pwadbox" hidden>
+            <h2>Maps and mods <span id="pwadcount"></span></h2>
+            <p id="pwadhelp" class="hint"><code>.wad</code>, <code>.pk3</code> or <code>.zip</code> files, loaded in this order. Players who join you get them from you.</p>
+            <ol id="pwadlist"></ol>
+            <div class="buttons">
+              <label id="pwadpickwrap" class="button secondary">Add files...<input id="pwadpick" type="file" multiple accept=".wad,.pk3,.zip,.WAD,.PK3,.ZIP"></label>
+              <button id="pwadclear" class="secondary" type="button">Clear list</button>
+            </div>
+            <div id="pwadmsg" role="status" aria-live="polite"></div>
+          </section>
+          <section id="hiresbox" hidden>
+            <h2>High-resolution textures <span id="hiresname"></span></h2>
+            <p id="hireshelp" class="hint">A pack such as DHTP. Only you see it.</p>
+            <div class="buttons">
+              <label id="hirespickwrap" class="button secondary">Choose a pack...<input id="hirespick" type="file" accept=".pk3,.zip,.PK3,.ZIP"></label>
+              <button id="hiresremove" class="secondary" type="button" hidden>Remove</button>
+            </div>
+            <div id="hiresmsg" role="status" aria-live="polite"></div>
+          </section>
+        </div>
+      </details>
+      <details id="savesbox" name="menu" hidden>
+        <summary class="item">Saved games <span id="savecount" class="count"></span></summary>
+        <div class="panel">
+          <ul id="savelist"></ul>
+          <p id="savehelp" class="hint">Kept in this browser. To go on with one online, choose it under Host a game; the others do not need the file.</p>
+          <div class="buttons">
+            <label id="savepickwrap" class="button secondary">Add a saved game...<input id="savepick" type="file" multiple accept=".dsg,.DSG"></label>
+          </div>
+          <div id="savemsg" role="status" aria-live="polite"></div>
+        </div>
+      </details>
+      <details id="settings" name="menu" hidden>
+        <summary class="item">Settings</summary>
+        <div class="panel">
+          <label class="check" id="directrow" hidden><input id="directbox" type="checkbox"> <span>Connect directly to other players <small>Faster. It shares your IP address with everyone in the room.</small></span></label>
+          <section id="datactl">
+            <p id="datainfo" class="hint" hidden></p>
+            <div class="buttons">
+              <button id="retry" type="button" hidden>Try again</button>
+              <label id="pickwrap" class="button secondary" hidden>Use your own copy...<input id="pick" type="file" accept=".wad,.WAD"></label>
+              <button id="redownload" class="secondary" type="button" hidden>Download again</button>
+              <button id="usedownload" class="secondary" type="button" hidden>Use the download instead</button>
+            </div>
+          </section>
+        </div>
+      </details>
+      <button id="backtogame" class="item" type="button" hidden>Back to the game</button>
+    </div>
+    <p id="namerow" hidden><label>Your name <input id="playername" type="text" maxlength="20" autocomplete="off" spellcheck="false" placeholder="for online games"></label></p>
   </div>
 </main>
-<section id="room" hidden aria-label="Online game">
-  <p id="roomrole"></p>
-  <p>Room code <strong id="roomcode"></strong>
-    <button id="copylink" class="secondary" type="button">Copy invite link</button> <span id="copystate" role="status"></span>
-    <button id="leavebtn" class="secondary" type="button">Leave game</button></p>
-  <p id="invitebox">Invite link <input id="roomlink" type="text" readonly aria-label="Invite link"></p>
-  <p id="roomcount"></p>
-  <p id="roomnames"></p>
-  <p id="roomgame"></p>
-  <p id="roompublic" hidden><label><input id="roompublicbox" type="checkbox"> Show on the relay's public page (anyone can join)</label> <span id="roompublicsay" role="status"></span></p>
-  <p id="roomdirect" hidden><label><input id="roomdirectbox" type="checkbox"> Direct connections (shares your IP address)</label> <span id="roompath" role="status"></span></p>
-  <p id="roompwads" hidden></p>
-  <p id="roomhint" hidden>The game has the mouse: press Esc to use the buttons above (it also opens the game's menu; Esc closes it).</p>
-</section>
-<div id="pwadget" hidden><progress id="pwadprog" max="100" value="0"></progress> <span id="pwadgettext" role="status"></span></div>
 <div id="netrow">
-  <p id="netsay" hidden role="status"></p>
-  <p id="netbar" hidden role="status" aria-live="polite"></p>
+  <p id="netsay" hidden role="status" aria-live="polite"></p>
   <p id="rejoin" hidden><span id="rejoinsay" role="status"></span>
     <button id="rejoinnow" class="secondary" type="button">Join now</button> <button id="rejoinstop" class="secondary" type="button">Stop</button></p>
-  <p id="reportrow" hidden><button id="reportbtn" class="secondary" type="button">Save problem report</button> <span id="reportsay" role="status"></span></p>
-  <button id="playagain" class="secondary" type="button" hidden>Host or join an online game</button>
+  <div id="pwadget" hidden><progress id="pwadprog" max="100" value="0" aria-label="Download"></progress> <span id="pwadgettext" role="status"></span></div>
 </div>
-<p id="help" hidden>Arrows move, Ctrl fires, Space opens doors, Escape is the menu. Click the picture to capture the mouse.
-  <button id="fullscreen" class="secondary" type="button" hidden>Full screen (F11)</button></p>
+<div id="bar" hidden>
+  <section id="room" hidden aria-label="Online game">
+    <strong id="roomcode" title="Room code"></strong>
+    <button id="copylink" class="secondary" type="button">Copy invite link</button>
+    <span id="copystate" role="status"></span>
+    <span id="roomcount"></span>
+  </section>
+  <button id="playagain" class="secondary" type="button" hidden>Online game</button>
+  <span id="help"></span>
+  <button id="morebtn" class="secondary" type="button" aria-expanded="false" aria-controls="drawer">Controls</button>
+  <button id="fullscreen" class="secondary" type="button" title="F11" hidden>Full screen</button>
+</div>
+<div id="drawer" hidden>
+  <section id="roommore" hidden aria-label="Room">
+    <div>
+    <p id="roomrole"></p>
+    <p id="roomnames"></p>
+    <p id="roomgame"></p>
+    <p id="roompwads" hidden></p>
+    </div>
+    <div>
+    <label id="invitebox">Invite link <input id="roomlink" type="text" readonly></label>
+    <label id="roompublic" class="check" hidden><input id="roompublicbox" type="checkbox"> <span>List it on the relay's public page <small>Anyone can join. <span id="roompublicsay" role="status"></span></small></span></label>
+    <label id="roomdirect" class="check" hidden><input id="roomdirectbox" type="checkbox"> <span>Direct connections <small>Shares your IP address. <span id="roompath" role="status"></span></small></span></label>
+    </div>
+  </section>
+  <p id="keys">Arrows move, Ctrl fires, Space opens doors, Esc is the menu.</p>
+  <p id="netbar" hidden></p>
+  <div class="buttons">
+    <button id="leavebtn" class="secondary" type="button" hidden>Leave game</button>
+    <span id="reportrow" hidden><button id="reportbtn" class="secondary" type="button">Save problem report</button> <span id="reportsay" role="status"></span></span>
+  </div>
+</div>
 <p id="testinfo" hidden></p>
 <script src="config.js"></script>
 <script src="iwads.js"></script>
@@ -117,6 +147,7 @@
 <script src="saves.js"></script>
 <script src="stay.js"></script>
 <script src="report.js"></script>
+<script src="look.js"></script>
 <script src="lobby.js"></script>
 <script src="page.js"></script>
 </body>

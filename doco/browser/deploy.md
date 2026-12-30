@@ -68,6 +68,7 @@ The site needs exactly these files, and nothing else from `build/wasm/bin`:
 | `saves.js` | the saved games of the visitor's browser: list, download, add (brief 17) |
 | `stay.js` | joins the room again after a lost connection, keeps the screen awake (brief 15) |
 | `report.js` | "Save problem report" (brief 16) |
+| `look.js` | the page's look, drawn from the visitor's game file, and the bar under the picture (brief 18) |
 | `lobby.js` | host and join from the page: the buttons, `?host` and `?join=CODE`, the room panel and the invite link (brief 05) |
 | `doomlegacy.js` | Emscripten's loader |
 | `doomlegacy.wasm` | the game, 2.9 MB (about 1 MB with gzip) |
@@ -82,7 +83,7 @@ Copy them to the server, with your `config.js` (section 2) instead of the build'
 ```bash
 ssh -t you@game.example.org 'sudo install -d -o you /srv/http/games/doom'   # once (-t: sudo can ask for your password)
 rsync -av --delay-updates \
-    build/wasm/bin/{index.html,page.css,iwads.js,data.js,pwads.js,hires.js,saves.js,stay.js,report.js,page.js,lobby.js,doomlegacy.js,doomlegacy.wasm,legacy.wad} \
+    build/wasm/bin/{index.html,page.css,iwads.js,data.js,pwads.js,hires.js,saves.js,stay.js,report.js,look.js,page.js,lobby.js,doomlegacy.js,doomlegacy.wasm,legacy.wad} \
     ~/doom-site/config.js testdata/doom1.wad \
     you@game.example.org:/srv/http/games/doom/
 ```
@@ -565,9 +566,9 @@ The `--http1.1` matters if your Apache also speaks HTTP/2: a WebSocket upgrade i
 
 Then play, as your visitors do (nothing here needs a test copy of the site or `?test=1`):
 
-1. **Host.** In one browser open `https://game.example.org/games/doom/`, type a name, press **Host an online game** (or open `https://game.example.org/games/doom/?host` and click to start). The game starts at once and the **room panel** under the picture shows the room code (six letters and digits, say `ABC234`), the **invite link** (`https://game.example.org/games/doom/?join=ABC234`) and "Players: 1 of 8". The game has the mouse while a level plays: press Esc to use the panel's buttons, then **Copy invite link**.
-2. **Join from the link.** Send the link to the others (another machine, a private window, a phone). They open it, type a name and click **Click to join room ABC234**: the game starts for them, in the game that is already running. Both panels now say "Players: 2 of 8" and list the two names. More players, or a player joining later, use the same link. (A player who already has the page open can type the code into **Join with a code**; a pasted invite link works there too.)
-3. **A desktop player** joins the same room with its code (section 5): `build/native/bin/doomlegacy -iwad testdata/doom1.wad -relay game.example.org:7777 -connect ABC234`. The browsers' panels then say "Players: 3 of 8".
+1. **Host.** In one browser open `https://game.example.org/games/doom/`, type a name, open **Host a game** and press **Host game** (or open `https://game.example.org/games/doom/?host` and click **Host a game**). The game starts at once and the bar under the picture shows the room code (six letters and digits, say `ABC234`), **Copy invite link** (`https://game.example.org/games/doom/?join=ABC234`) and "Players: 1 of 8". The game has the mouse while a level plays: press Esc to use the page's buttons, then **Copy invite link**.
+2. **Join from the link.** Send the link to the others (another machine, a private window, a phone). They open it, type a name and click **Join room ABC234**: the game starts for them, in the game that is already running. Both pages now say "Players: 2 of 8", and **Room** lists the two names. More players, or a player joining later, use the same link. (A player who already has the page open can type the code into **Join a game**; a pasted invite link works there too.)
+3. **A desktop player** joins the same room with its code (section 5): `build/native/bin/doomlegacy -iwad testdata/doom1.wad -relay game.example.org:7777 -connect ABC234`. The browsers' pages then say "Players: 3 of 8".
 4. **The transport.** In each browser's console (F12) the game says `vnet: transport relay-wt` (WebTransport), or `relay-ws` (the WebSocket, which works as well); a desktop player says `relay-udp`. On the server `curl -s 127.0.0.1:8081/stats` shows `"webtransports":2` (no space) while two browsers play with WebTransport, and `wt_rx_queue_drops`, `wt_datagram_drops` and `rate_limited` stay 0.
 
 If the panel never shows a code, or a joiner is told "There is no room with that code" for a code you just saw, see [Troubleshooting](#troubleshooting); the page says in plain words what failed, and the game's own line stays under it.

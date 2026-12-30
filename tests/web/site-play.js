@@ -148,7 +148,7 @@ async function game(run) {
   const A = await openPage('A', base + '?host');
   if (!check(A.pageState === 'ready', `${label}: the ?host page got to "ready"`, A.pageState)) { return; }
   const start = await A.page.evaluate(() => document.getElementById('start').textContent);
-  check(start === 'Click to host a game', `${label}: its start button says "Click to host a game"`, start);
+  check(start === 'Host a game', `${label}: its start button says "Host a game"`, start);
   await A.page.fill('#playername', 'Alice'); await A.page.dispatchEvent('#playername', 'change');
   await A.page.click('#start');
   const pa = await waitFor(async () => { const p = await A.panel(); return p && p.shown && CODE.test(p.code) && p.link ? p : null; }, 60000);
@@ -166,7 +166,7 @@ async function game(run) {
   const B = await openPage('B', linkB);
   if (!check(B.pageState === 'ready', `${label}: the page opened from the link got to "ready"`, B.pageState)) { return; }
   const sb = await B.page.evaluate(() => document.getElementById('start').textContent);
-  check(sb === 'Click to join room ' + code, `${label}: its start button says which room it joins (${sb})`, sb);
+  check(sb === 'Join room ' + code, `${label}: its start button says which room it joins (${sb})`, sb);
   await B.page.fill('#playername', 'Bob'); await B.page.dispatchEvent('#playername', 'change');
   await B.page.click('#start');
   const two = await waitFor(async () => { const a = await A.panel(), b = await B.panel(); return listed(a, ['Alice', 'Bob']) && listed(b, ['Alice', 'Bob']) && /Players: 2 of/.test(a.count) && /Players: 2 of/.test(b.count) ? [a, b] : null; }, 60000);

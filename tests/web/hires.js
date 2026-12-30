@@ -57,8 +57,8 @@ async function pageMode(env) {
 
   const o = await t.open(env, query(['-opengl'].concat(ROOM))), p = o.page;
   await t.waitState(p, 'ready');
-  t.check(await p.isVisible('#hiresbox'), 'page: the start page has "High-resolution textures"');
-  await p.click('#hiresbox summary');
+  await p.click('#addons > summary');
+  t.check(await t.seen(p, '#hiresbox'), 'page: the start page has "High-resolution textures", under "Add-ons"');
   const m = await choose(p, at('pack.zip'));
   t.check(m && m.kind === 'ok' && /Added pack\.zip \(1\d\d\d pictures\)/.test(m.text), 'page: a pack is added', JSON.stringify(m));
   t.check(/pack\.zip, [\d.]+ MB/.test(await p.textContent('#hiresname')) && await p.isVisible('#hiresremove'), 'page: ... and its name and size are shown');
@@ -113,7 +113,7 @@ async function keepMode(env) {
   await play(p);
   t.check((await state(p)).stats.bytes > 0, 'keep: ... and the game reads it');
   await p.reload(); await t.waitState(p, 'ready'); await settled(p);
-  await p.click('#hiresbox summary'); await p.click('#hiresremove'); await settled(p);
+  await p.click('#addons > summary'); await p.click('#hiresremove'); await settled(p);
   t.check((await state(p)).name === null, 'keep: Remove takes it away');
   await p.reload(); await t.waitState(p, 'ready'); await settled(p);
   t.check((await state(p)).name === null, 'keep: ... for good');

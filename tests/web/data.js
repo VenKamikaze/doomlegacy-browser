@@ -84,7 +84,7 @@ async function load(env, page, query, mount) {
 }
 const status = (page) => page.evaluate(() => document.getElementById('status').textContent);
 const dlData = (page) => page.evaluate(() => window.dlData);
-const visible = (page, sel) => page.evaluate((s) => { const e = document.querySelector(s); return !!e && !e.hidden && e.offsetParent !== null; }, sel);
+const visible = async (page, sel) => { await t.reveal(page, sel); return t.seen(page, sel); };
 async function work(page) { return page.evaluate(() => window.dlTest.listFiles('/work').filter((n) => /\.wad$/i.test(n) && n !== 'legacy.wad')); }
 async function starts(page) { return page.evaluate(() => window.dlStarts); }
 // The cache, read from inside the page.
@@ -409,7 +409,7 @@ async function main() {
       c = await cacheInfo(o5.page);
       t.check(keys(c).length === 2 && keys(c).includes('local'), `the picked copy and the download are both cached (${keys(c)})`);
       A.reset();
-      await o5.page.click('#usedownload');
+      await t.click(o5.page, '#usedownload');
       st = await t.waitState(o5.page, ['ready', 'nodata', 'error']);
       d = await dlData(o5.page);
       t.check(st === 'ready' && d.source === 'download' && d.name === 'doom1.wad', `"Use the download instead" switches back (${d && d.source}, ${d && d.name})`);
@@ -534,7 +534,7 @@ async function main() {
       const first = (await cacheInfo(o.page)).records[0].storedAt;
       t.check(await visible(o.page, '#redownload'), '"Download again" is offered');
       await o.page.waitForTimeout(30);
-      await o.page.click('#redownload');
+      await t.click(o.page, '#redownload');
       await o.page.waitForFunction(() => window.dlData && window.dlData.from === 'network' && window.dlState === 'ready');
       const second = (await cacheInfo(o.page)).records[0].storedAt;
       t.check(A.count('/doom1.wad') === 2 && second > first && keys(await cacheInfo(o.page)).length === 1, `"Download again" asks the server again and replaces the copy (${A.count('/doom1.wad')} requests)`);

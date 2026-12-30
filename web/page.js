@@ -139,7 +139,6 @@
   var progressEl = document.getElementById('progress');
   var startBtn = document.getElementById('start');
   var reloadBtn = document.getElementById('reload');
-  var helpEl = document.getElementById('help');
   var stageEl = document.getElementById('stage');
   var fullscreenBtn = document.getElementById('fullscreen');
   var dataInfoEl = document.getElementById('datainfo');
@@ -181,8 +180,10 @@
     overlay.hidden = false;
     progressEl.hidden = true;
     startBtn.hidden = true;
-    helpEl.hidden = true;
     fullscreenBtn.hidden = true;
+    DlLook.running(false);
+    var rep = document.getElementById('reportrow');
+    if (!rep.hidden) { overlay.appendChild(rep); }         // the bar is gone, and this may be when it is wanted most
     if (document.fullscreenElement) { document.exitFullscreen().catch(function () {}); }
     dataUi(false);
     if (window.DlLobby) { DlLobby.ended(); }
@@ -463,9 +464,15 @@
     redownloadBtn.hidden = !(show && st === 'ready' && d && d.source === 'download');
     useDownloadBtn.hidden = !(show && st === 'ready' && d && d.source === 'local' && !wantGame);
     dataInfoEl.hidden = !(show && dataInfoEl.textContent);
-    if (window.DlPwads) { DlPwads.show(show); }
-    if (window.DlHires) { DlHires.show(show); }
-    if (window.DlSaves) { DlSaves.show(show && st === 'ready'); }
+    var ready = show && st === 'ready';
+    if (window.DlPwads) { DlPwads.show(ready); }
+    if (window.DlHires) { DlHires.show(ready); }
+    if (window.DlSaves) { DlSaves.show(ready); }
+    document.getElementById('addons').hidden = !ready;
+    // the game data is one of the settings, and with no data it is all there is
+    var settings = document.getElementById('settings'), bare = show && st === 'nodata';
+    settings.hidden = !show;
+    if (bare !== settings.classList.contains('bare')) { settings.classList.toggle('bare', bare); settings.open = bare; }
     notesEl.hidden = !notesEl.textContent;
   }
   function setNotes(list) { notesEl.textContent = list.filter(Boolean).join('\n'); notesEl.hidden = !notesEl.textContent; }
@@ -604,7 +611,7 @@
         dataName = urlFileName(OVERRIDE || CONFIG.url);
         setState('ready'); progressEl.hidden = true; showStatus(storageNote); startBtn.hidden = false; startBtn.focus();
         if (window.DlLobby) { DlLobby.dataReady(FS, WORK_DIR + '/' + dataName); }
-        if (window.DlSaves) { DlSaves.show(true); }
+        dataUi();
         return;
       }
       if (TEST && params.get('raw') === '1' && OVERRIDE) {
@@ -615,7 +622,7 @@
           window.dlData = { source: 'raw', name: dataName, size: b.length };
           setState('ready'); progressEl.hidden = true; showStatus(storageNote); startBtn.hidden = false; startBtn.focus();
           if (window.DlLobby) { DlLobby.dataReady(FS, WORK_DIR + '/' + dataName); }
-          if (window.DlSaves) { DlSaves.show(true); }
+          dataUi();
         });
       }
       return loadData();
@@ -671,7 +678,7 @@
     }
     startBtn.hidden = true;
     overlay.hidden = true;
-    helpEl.hidden = false;
+    DlLook.running(true);
     fullscreenBtn.hidden = !stageEl.requestFullscreen;
     running = true;
     window.dlStarts++;
@@ -699,7 +706,7 @@
     var w = canvas.width, h = canvas.height;
     if (!w || !h) { return; }
     var shapeH = Math.abs(w / h - 1.6) < 0.01 ? w * 3 / 4 : h;
-    // everything under the picture: the help line, the room panel, the network lines (brief 05), the test line
+    // everything under the picture: the network lines, the bar and its drawer (web/look.js), the test line
     var helpH = 0;
     Array.prototype.forEach.call(document.body.children, function (el) {
       if (el.id === 'stage' || el.tagName === 'SCRIPT' || el.hidden) { return; }
@@ -715,6 +722,7 @@
     var scale = Math.max(0.25, Math.min(availW / w, availH / shapeH));
     canvas.style.width = Math.floor(w * scale) + 'px';
     canvas.style.height = Math.floor(shapeH * scale) + 'px';
+    document.documentElement.style.setProperty('--picture', canvas.style.width);
   }
   window.addEventListener('resize', fit);
   setInterval(fit, 500);
@@ -790,7 +798,6 @@
         if (performance.now() - lastEscape > 300) { giveEscape(); }
       }
     }
-    fullscreenBtn.textContent = document.fullscreenElement ? 'Leave full screen (F11)' : 'Full screen (F11)';
     fit();
   });
 
@@ -874,6 +881,7 @@
   }
   Module.dlMouseGrab = function (on) {
     wantGrab = !!on;
+    DlLook.mouse(wantGrab && !NOLOCK);
     if (wantGrab) { tryLock(); } else if (document.pointerLockElement) { document.exitPointerLock(); }
   };
   window.addEventListener('mousedown', function () { tryLock(); }, true);

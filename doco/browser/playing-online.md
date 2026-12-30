@@ -4,23 +4,23 @@ How to host and join an online game of Doom Legacy in a browser, and with a nati
 
 ## Hosting
 
-1. Open the page and wait for "Click to start". The start screen has **Host an online game** with three choices next to it: the game (co-op or deathmatch), the skill (1 to 5; 3 is the default) and the map. The maps are the ones in the game data you have: no more are offered. You can type **Your name** too: it is what the others see (it is kept in this browser).
-2. Press **Host an online game** (Tab to it, then Enter, works too). The game starts at once and you play. Others can join while you play: you do not wait for them.
-3. The **room panel** under the picture shows the **room code** (six letters and digits, such as `ABC234`), the **invite link** and a **Copy invite link** button, who is in the game ("Players: 2 of 8: Alice (host), Bob") and the game's settings. Send the link to your friends.
-4. **Leave game** ends the game for you and takes you back to the start screen, where you can host or join another one without reloading the page. If you were the host, the others are told that the host ended the game.
+1. Open the page and wait for its menu. **Host a game** opens three choices: the mode (co-op or deathmatch), the skill (1 to 5; 3 is the default) and the map. The maps are the ones in the game data you have: no more are offered. You can type **Your name** under the menu: it is what the others see (it is kept in this browser).
+2. Press **Host game** (Tab to it, then Enter, works too). The game starts at once and you play. Others can join while you play: you do not wait for them.
+3. The bar under the picture shows the **room code** (six letters and digits, such as `ABC234`), **Copy invite link** and "Players: 2 of 8". Send the link to your friends. **Room** opens the rest below it: who is in, the game's settings, the link itself, the boxes for the public page and direct connections.
+4. **Leave game** (under **Room**) ends the game for you and takes you back to the start screen, where you can host or join another one without reloading the page. If you were the host, the others are told that the host ended the game.
 
-A link to host: `https://SITE/?host` (the same start screen, and the button says "Click to host a game"). A page cannot start by itself: the browser only lets a page play sound after a click.
+A link to host: `https://SITE/?host` (the same start screen, and its first line is "Host a game"). A page cannot start by itself: the browser only lets a page play sound after a click.
 
-While the game has the mouse (a level is playing), the panel's buttons need it back: press **Esc** (it also opens the game's menu; Esc closes it).
+While the game has the mouse (a level is playing), the page's buttons need it back: press **Esc** (it also opens the game's menu; Esc closes it).
 
 In full screen (F11), Esc is the game's menu key; F11 again leaves. Chrome and Edge do this fully. In Firefox and Safari the browser always leaves full screen on Esc: the menu opens all the same, and your next key or click brings full screen back.
 
-**Going on another day.** A co-op game saves itself at the start of each level (slots 97 to 99), on every player's machine. To go on, one of you chooses the saved game at **Start from** and hosts; the others only join, with the same name as before, and have their things again. Under **Saved games** you can download one, or add one from a file. A desktop host adds `+hostload 97` to the command line.
+**Going on another day.** A co-op game saves itself at the start of each level (slots 97 to 99), on every player's machine. To go on, one of you chooses the saved game at **Start from** (under **Host a game**) and hosts; the others only join, with the same name as before, and have their things again. Under **Saved games** you can download one, or add one from a file. A desktop host adds `+hostload 97` to the command line.
 
 ## Joining
 
-- **From the link**: open the invite link. The start button says "Click to join room ABC234". Click it. If the room plays another game than your browser has (the link says which, `?game=doom2.wad`), the page first asks for your own copy of it, and keeps it for the next time.
-- **From the start screen**: type the room code into the code field, or paste the whole invite link there, and press Enter or **Join with a code**. Upper or lower case, it does not matter. A code is six of the letters A to Z (not I or O) and the digits 2 to 9.
+- **From the link**: open the invite link. The first line of the menu says "Join room ABC234". Click it. If the room plays another game than your browser has (the link says which, `?game=doom2.wad`), the page first asks for your own copy of it, and keeps it for the next time.
+- **From the start screen**: open **Join a game**, type the room code or paste the whole invite link, and press Enter or **Join**. Upper or lower case, it does not matter. A code is six of the letters A to Z (not I or O) and the digits 2 to 9.
 - **From the game's menus**: Escape, New Game, Multiplayer, **Connect Server**: a box "Room code" (instead of the search for LAN and Internet servers, which can never find anything in a browser), type the code, move down to "Join the room", Enter.
 - **From the console** (the key under Escape, `` ` ``): `connect ABC234`. `host` hosts: `host [coop|deathmatch|altdeath] [skill 1-5] [map]`, for example `host deathmatch 4 e1m2`. `disconnect` (or `exitgame`) leaves a game.
 - **From the game's menu, hosting**: Multiplayer, **Start Server** (Create Server). With a relay it does not wait for other players (the menu's "Wait Players" starts at 1; raise it to wait), and a box shows the room code once the room exists.
@@ -29,7 +29,7 @@ You can join a game that is already running. You play on when you are in.
 
 **When your connection breaks** (a phone that changes from WiFi to mobile data), the page joins the same room again by itself, and in co-op you get your things back. The line under the picture says so, with **Join now** and **Stop**. It gives up after 3 minutes, and does not try after you were kicked or left. The screen stays on while you play.
 
-**When the game went out of step**, the host's page shows **Save problem report**: a text file that says what each machine did. It has the players' names and the chat in it, no IP addresses; it goes only where you send it.
+**When the game went out of step**, the host's page shows **Save problem report** (at any other time it is under **Room**): a text file that says what each machine did. It has the players' names and the chat in it, no IP addresses; it goes only where you send it.
 
 ## With a native game
 
@@ -49,15 +49,15 @@ doomlegacy -iwad doom1.wad -relay relay.example.org:7777                        
 
 ## PWADs: map packs and mods
 
-- **Adding them.** On the start screen, **PWADs: map packs and mods** takes `.wad` files, or one `.zip` with them in it (a `.wad` inside a folder is taken by its own name; other files in the zip, such as a `.txt` or a `.deh`, are ignored and listed). They load after the game data, in the list's order: a later file replaces what an earlier one has (a second map pack's `E1M1` wins). **Up**, **Down**, **Remove** and **Clear list** change the list, which this browser keeps (IndexedDB) between visits. A `.pk3`, a loose `.deh` or `.bex` and a `.lmp` are refused with their reason: a DEHACKED patch works when it is a lump inside a PWAD.
+- **Adding them.** On the start screen, **Add-ons**, **Maps and mods** takes `.wad` files, or one `.zip` with them in it (a `.wad` inside a folder is taken by its own name; other files in the zip, such as a `.txt` or a `.deh`, are ignored and listed). They load after the game data, in the list's order: a later file replaces what an earlier one has (a second map pack's `E1M1` wins). **Up**, **Down**, **Remove** and **Clear list** change the list, which this browser keeps (IndexedDB) between visits. A `.pk3`, a loose `.deh` or `.bex` and a `.lmp` are refused with their reason: a DEHACKED patch works when it is a lump inside a PWAD.
 - **What is refused.** A file that starts with `IWAD`, or that is a known game file under another name (by its SHA-256), is never added: IWADs are the game's own data and are never sent to anyone. A cut-off file ("its list of lumps is past the end of the file"), a text file and a damaged zip are refused in words. A file named `doom1.wad`, `legacy.wad` or another game file's name is renamed `pwad-...`.
 - **How much.** At most 16 files and 64 MB together (they are held in memory while the game runs); the page says so when a file takes the list over.
-- **Hosting.** Host as usual: the room panel says which PWADs the room uses, in order, with their sizes, so you can tell the others. The host sends each file to a joiner that lacks it (about 370 KB/s through the relay: 5 MB in 14 s, 20 MB in under a minute), and sends nothing that does not start with `PWAD`.
+- **Hosting.** Host as usual: **Room** says which PWADs the room uses, in order, with their sizes, so you can tell the others. The host sends each file to a joiner that lacks it (about 370 KB/s through the relay: 5 MB in 14 s, 20 MB in under a minute), and sends nothing that does not start with `PWAD`.
 - **Failures** (on the joiner's page): "The host's file X is 40.0 MB, more than this page takes (64.0 MB in all)", "The host does not send X: it is an IWAD", "The file X from the host did not arrive intact", "you have X loaded and the host does not", "The host left, or can no longer be reached".
 
 ## What the messages mean
 
-Each is shown on the page under the picture in plain words, with the game's own line below it in smaller type, and the game shows its own message box.
+Each is shown on the page under the picture in plain words, with the game's own line under **Room**, and the game shows its own message box.
 
 | The page says | Why |
 |---|---|

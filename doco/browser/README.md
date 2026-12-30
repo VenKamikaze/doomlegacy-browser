@@ -45,6 +45,7 @@ The goal is Doom Legacy playable in a browser (Emscripten/WASM), **with its musi
 | 15 | [A page that joins again by itself](15-rejoin.md): after a lost connection, with the player's things; the screen stays awake | done (30 Dec 2026); play-test on a phone pending |
 | 16 | ["Save problem report"](16-problem-report.md): one file with every machine's log and state after a game went out of step | done (30 Dec 2026) |
 | 17 | [Co-op saves](17-coop-saves.md): the host's saved game for the whole room, an autosave at each level, Download and Add on the page | done (30 Dec 2026); play-test pending |
+| 18 | [The page's look](18-page-look.md): one Doom menu as the start screen, dressed from the visitor's own game file; one bar under the picture | done (30 Dec 2026) |
 | — | Join links name the host's IWAD ([14](14-public-rooms.md), L159); Escape in full screen is the game's (L160) | done (30 Dec 2026) |
 
 ## Settled decisions

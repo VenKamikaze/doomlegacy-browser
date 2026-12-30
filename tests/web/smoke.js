@@ -95,7 +95,7 @@ async function main() {
     // Sound that reaches the audio output: SDL feeds a ScriptProcessorNode; watch the loudest sample it writes.
     await page.addInitScript((silence) => {
       window.audioPeak = 0;
-      // Where the AudioContext is made: inside the click on "Click to start" or not.
+      // Where the AudioContext is made: inside the click on "Single player" or not.
       window.audioCtxs = [];
       let inClick = false;
       window.addEventListener('click', (e) => { if (e.target && e.target.id === 'start') { inClick = true; setTimeout(() => { inClick = false; }, 0); } }, true);
@@ -127,7 +127,7 @@ async function main() {
     await page.reload();
     const decoder = await context.newPage();
 
-    t.check((await t.waitState(page, 'ready')) === 'ready', 'the page loads the data and offers "Click to start"');
+    t.check((await t.waitState(page, 'ready')) === 'ready', 'the page loads the data and offers "Single player"');
     t.check(await page.isVisible('#start'), 'the start button is visible');
     await page.click('#start');
     t.check((await page.evaluate(() => window.dlState)) === 'running', 'the click starts the game');
@@ -180,7 +180,7 @@ async function main() {
     t.check(a1 && a1.open && a1.state === 'running', `the game opened its audio device and the AudioContext is running (${a1 && a1.state})`);
     t.check(a1 && a2 && a2.time > a1.time, 'the audio clock advances');
     const ac = await page.evaluate(() => ({ n: window.audioCtxs.length, inClick: window.audioCtxs.map((c) => c.inClick), same: !!(window.audioCtxs[0] && Module.SDL2 && Module.SDL2.audioContext === window.audioCtxs[0].ctx) }));
-    t.check(ac.n === 1 && ac.inClick[0] === true, `the AudioContext was created inside the click on "Click to start" (${ac.n} created; inside the click: ${JSON.stringify(ac.inClick)})`);
+    t.check(ac.n === 1 && ac.inClick[0] === true, `the AudioContext was created inside the click on "Single player" (${ac.n} created; inside the click: ${JSON.stringify(ac.inClick)})`);
     t.check(ac.same, 'SDL uses that context (Module.SDL2.audioContext is the one the page made)');
     if (SAB !== 'nokey') { await t.tap(page, 'ArrowDown'); }       // the menu moves with a sound
     await page.waitForTimeout(600);

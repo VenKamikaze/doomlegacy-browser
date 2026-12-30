@@ -50,6 +50,23 @@ async function open(env, query, opts, init) {
   return { page, context, errors, consoleErrors };
 }
 
+// Opens what holds an element: the closed groups of the start screen it is in, by a click on their line, and the drawer under
+// the picture. As a person does; nothing is done for what is in view already.
+async function reveal(page, sel) {
+  for (let i = 0; i < 4; i++) {
+    const shut = await page.evaluate((s) => {
+      const e = document.querySelector(s), d = e && e.parentElement.closest('details:not([open])'), w = document.getElementById('drawer');
+      if (d) { return d.checkVisibility() ? '#' + d.id + ' > summary' : ''; }
+      return e && w && w.contains(e) && w.hidden ? '#morebtn' : '';
+    }, sel);
+    if (!shut) { return; }
+    await page.click(shut);
+  }
+}
+// Is it on the screen: not hidden, and in no closed group
+const seen = (page, sel) => page.evaluate((s) => { const e = document.querySelector(s); return !!e && e.checkVisibility({ visibilityProperty: true }); }, sel);
+async function click(page, sel) { await reveal(page, sel); await page.click(sel); }
+
 async function waitState(page, states, timeout) {
   const list = [].concat(states);
   await page.waitForFunction((l) => l.indexOf(window.dlState) >= 0, list, { timeout: timeout || 60000, polling: 100 });
@@ -144,4 +161,4 @@ async function runGame(env, query, opts) {
   return Object.assign(o, r, { state, seconds: (Date.now() - started) / 1000 });
 }
 
-module.exports = { changedPixels, pixelDiff, tap, runGame, root, BUILD, IWAD, check, summary, start, stop, open, waitState, canvasStats, analysePng, notBlank, MIN_COLORS, pct };
+module.exports = { reveal, seen, click, changedPixels, pixelDiff, tap, runGame, root, BUILD, IWAD, check, summary, start, stop, open, waitState, canvasStats, analysePng, notBlank, MIN_COLORS, pct };

@@ -315,7 +315,7 @@ async function addFiles(m, names) {
   await settle(m);
   return messages(m);
 }
-async function openList(m) { await m.page.evaluate(() => { document.getElementById('pwadbox').open = true; }); }
+async function openList(m) { await L.reveal(m.page, '#pwadlist'); }
 
 // What the game printed about the lumps and the census of the first level
 function testLines(text) { return text.split('\n').filter((l) => /^TEST: (lump|texture|wadfile|census)/.test(l)); }
@@ -357,7 +357,7 @@ SCENARIOS['page'] = { desc: 'AC1: add, order, remove, clear, reload; the game st
   await openList(A);
   await settle(A);
   check((await listNames(A)).length === 0, 'the list starts empty');
-  const visible = await A.page.evaluate(() => { const b = document.getElementById('pwadbox'); return !b.hidden && b.getBoundingClientRect().width > 0; });
+  const visible = await A.page.evaluate(() => { const b = document.getElementById('pwadbox'); return b.checkVisibility(); });
   check(visible, 'the start screen offers the PWAD list');
 
   // two .wad files and one .zip with two .wad files
@@ -366,9 +366,9 @@ SCENARIOS['page'] = { desc: 'AC1: add, order, remove, clear, reload; the game st
   check(msgs.filter((x) => /^ok: Added/.test(x)).length === 2, 'the page says it added each', JSON.stringify(msgs));
   check(msgs.some((x) => /map-a.wad .*maps E1M1/.test(x)), 'and which maps a file holds', JSON.stringify(msgs));
   // remove both, then the order test
-  await A.page.click('#pwadlist li[data-name="map-b.wad"] .remove');
+  await L.click(A.page, '#pwadlist li[data-name="map-b.wad"] .remove');
   await settle(A);
-  await A.page.click('#pwadlist li[data-name="map-a.wad"] .remove');
+  await L.click(A.page, '#pwadlist li[data-name="map-a.wad"] .remove');
   await settle(A);
   check((await listNames(A)).length === 0, 'Remove takes a file out of the list');
 
@@ -383,13 +383,13 @@ SCENARIOS['page'] = { desc: 'AC1: add, order, remove, clear, reload; the game st
   check(JSON.stringify(md5s) === JSON.stringify([md5('map-a.wad'), md5('res.wad'), md5('map-b.wad')]), 'and their MD5s are the files\' (the game\'s file list carries MD5s)', JSON.stringify(md5s));
 
   // order: move map-b up, then back; Up on the first and Down on the last are disabled
-  await A.page.click('#pwadlist li[data-name="map-b.wad"] .up');
+  await L.click(A.page, '#pwadlist li[data-name="map-b.wad"] .up');
   check(JSON.stringify(await listNames(A)) === JSON.stringify(['map-a.wad', 'map-b.wad', 'res.wad']), 'Up moves a file one place earlier', JSON.stringify(await listNames(A)));
-  await A.page.click('#pwadlist li[data-name="map-a.wad"] .down');
+  await L.click(A.page, '#pwadlist li[data-name="map-a.wad"] .down');
   check(JSON.stringify(await listNames(A)) === JSON.stringify(['map-b.wad', 'map-a.wad', 'res.wad']), 'Down moves a file one place later', JSON.stringify(await listNames(A)));
   const ends = await A.page.evaluate(() => [document.querySelector('#pwadlist li:first-child .up').disabled, document.querySelector('#pwadlist li:last-child .down').disabled]);
   check(ends[0] && ends[1], 'Up on the first file and Down on the last are disabled', JSON.stringify(ends));
-  await A.page.click('#pwadlist li[data-name="map-b.wad"] .down');
+  await L.click(A.page, '#pwadlist li[data-name="map-b.wad"] .down');
   check(JSON.stringify(await listNames(A)) === JSON.stringify(['map-a.wad', 'map-b.wad', 'res.wad']), 'order: map-a, map-b, res', JSON.stringify(await listNames(A)));
 
   // the list survives a reload (the page counts a change done when it is stored: settle)
@@ -434,7 +434,7 @@ SCENARIOS['page'] = { desc: 'AC1: add, order, remove, clear, reload; the game st
   await L.waitState(A.page, ['ready'], 60000);
   await settle(A);
   await openList(A);
-  await A.page.click('#pwadlist li[data-name="map-b.wad"] .up');
+  await L.click(A.page, '#pwadlist li[data-name="map-b.wad"] .up');
   check(JSON.stringify(await listNames(A)) === JSON.stringify(['map-b.wad', 'map-a.wad', 'res.wad']), 'reordered: map-b, map-a, res', JSON.stringify(await listNames(A)));
   const run2 = await playPage(A, 'page, map-b then map-a then res');
   const tf2 = lumpFile(run2.text, 'THINGS');
@@ -483,7 +483,7 @@ SCENARIOS['refusals'] = { desc: 'AC1: an IWAD (by its header, and by a known SHA
   const dm = await addFiles(A, ['damaged.zip']);
   check(JSON.stringify(await listNames(A)) === JSON.stringify(['map-b.wad']) && dm.some((x) => /^bad: res.wad in damaged.zip: .*(valid|checksum)/i.test(x)),
         'a zip with a damaged file in it refuses that file, names it, and adds the good one', JSON.stringify(dm));
-  await A.page.click('#pwadclear');
+  await L.click(A.page, '#pwadclear');
   await settle(A);
   // a good file and a bad one in one pick: the good one is added, the bad one named
   const mixed = await addFiles(A, ['iwad-edited.wad', 'map-a.wad', 'truncated.wad']);
@@ -499,7 +499,7 @@ SCENARIOS['refusals'] = { desc: 'AC1: an IWAD (by its header, and by a known SHA
   check(JSON.stringify(cn) === JSON.stringify(['map-a.wad', 'pwad-doom1.wad', 'pwad-legacy.wad']) && clash.some((x) => /its name was changed from doom1.wad/.test(x)),
         'a PWAD named doom1.wad or legacy.wad is renamed (pwad-...) so it cannot replace the game\'s own files, and the page says so', JSON.stringify({ cn, clash }));
   // clear
-  await A.page.click('#pwadclear');
+  await L.click(A.page, '#pwadclear');
   await settle(A);
   check((await listNames(A)).length === 0, 'Clear list empties the list');
   await A.page.reload();
@@ -535,7 +535,7 @@ SCENARIOS['limits'] = { desc: 'the size limit of the list (64 MB) and the file c
   const cSrc = fs.readFileSync(path.join(root, 'src', 'd_netfil.c'), 'utf8');
   check(/#define WEB_PWAD_LIMIT\s+\(64u \* 1024u \* 1024u\)/.test(cSrc), 'src/d_netfil.c has the same limit for what a host lists (WEB_PWAD_LIMIT 64 MB)');
   // sixteen files; the seventeenth is refused
-  await A.page.click('#pwadclear');
+  await L.click(A.page, '#pwadclear');
   await settle(A);
   const mk = (i) => {
     const hdr = Buffer.alloc(12); hdr.write('PWAD', 0); hdr.writeInt32LE(1, 4);
@@ -1161,20 +1161,20 @@ SCENARIOS['zips'] = { desc: 'fix round 1: a zip whose entries share one local he
   const dup = m1.filter((x) => /points at the same data as a.wad: it is not unpacked again/.test(x)).length;
   check(dup === 11, `a zip whose 12 entries share one 60 MB stream unpacks it once and refuses the other 11 (${dup}) in ${((now() - t0) / 1000).toFixed(1)} s`, JSON.stringify(m1.slice(0, 3)));
   const heap1 = await A.page.evaluate(() => (performance.memory ? performance.memory.usedJSHeapSize : 0));
-  await A.page.click('#pwadclear'); await settle(A);
+  await L.click(A.page, '#pwadclear'); await settle(A);
   // three different 30 MB entries: the third passes the 64 MB
   put('three.zip', makeZip([0, 1, 2].map((i) => ({ name: `e${i}.wad`, data: pwadOf(30 * 1048576, i + 1) }))));
   const m2 = await addFiles(A, ['three.zip']);
   check(m2.some((x) => /e2.wad in three.zip \(30.0 MB\) is not unpacked: with what came before it would pass the 64.0 MB/.test(x)), 'three 30 MB entries: the third is not unpacked (the unpacked bytes of one zip are counted against the limit)', JSON.stringify(m2.slice(-3)));
   check((await A.page.evaluate(() => window.dlPwads.total)) <= 64 * 1048576, 'and the list is within the limit');
-  await A.page.click('#pwadclear'); await settle(A);
+  await L.click(A.page, '#pwadclear'); await settle(A);
   // a zip with the list already holding 40 MB: its 30 MB entry is not unpacked at all
   put('forty.wad', pwadOf(40 * 1048576, 9));
   await addFiles(A, ['forty.wad']);
   put('one30.zip', makeZip([{ name: 'x.wad', data: pwadOf(30 * 1048576, 7) }]));
   const m3 = await addFiles(A, ['one30.zip']);
   check(m3.some((x) => /x.wad in one30.zip \(30.0 MB\) is not unpacked: with what came before it would pass/.test(x)), 'a zip is held to the room the list has left (24 MB): a 30 MB entry is not unpacked', JSON.stringify(m3));
-  await A.page.click('#pwadclear'); await settle(A);
+  await L.click(A.page, '#pwadclear'); await settle(A);
   // an entry that says it is small and is not: stopped as it unpacks
   put('lying.zip', makeZip([{ name: 'l.wad', data: pwadOf(5 * 1048576, 3), declare: 1000 }]));
   const m4 = await addFiles(A, ['lying.zip']);

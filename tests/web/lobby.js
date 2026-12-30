@@ -340,7 +340,7 @@ SCENARIOS['page-host-link'] = { desc: '?host: the panel shows the code and the i
   const A = await openPage(w, 'A', { query: 'host' });
   if (!check(A.pageState === 'ready', 'the ?host page got to "ready"', A.pageState)) { return; }
   const online = await A.page.evaluate(() => ({ start: document.getElementById('start').textContent, host: !document.getElementById('hostbtn').hidden && !document.getElementById('online').hidden }));
-  check(online.start === 'Click to host a game', 'the start button of a ?host page says "Click to host a game"', online.start);
+  check(online.start === 'Host a game', 'the start button of a ?host page says "Host a game"', online.start);
   await setName(A, 'Alice');
   await clickStart(A);
   const p0 = await waitPanel(A, 60000);
@@ -360,7 +360,7 @@ SCENARIOS['page-host-link'] = { desc: '?host: the panel shows the code and the i
   const B = await openAt(w, 'B', linkWithPlumbing(w, p.link, 'B'));
   if (!check(B.pageState === 'ready', 'the page opened from the link got to "ready"', B.pageState)) { return; }
   const bs = await B.page.evaluate(() => ({ start: document.getElementById('start').textContent, code: document.getElementById('codefield').value }));
-  check(bs.start === 'Click to join room ' + p.code, 'its start button says which room it joins', bs.start);
+  check(bs.start === 'Join room ' + p.code, 'its start button says which room it joins', bs.start);
   await setName(B, 'Bob');
   await clickStart(B);
   await waitPlayers(A, 2, 60000);
@@ -394,39 +394,51 @@ SCENARIOS['buttons'] = { desc: 'start-screen buttons, keyboard only; an invite l
     }
     return (await m.page.evaluate(() => document.activeElement && document.activeElement.id)) === id ? max : -1;
   };
-  const online = await A.page.evaluate(() => ({ host: document.getElementById('hostbtn').getBoundingClientRect().width > 0, code: document.getElementById('codefield').getBoundingClientRect().width > 0, start: document.getElementById('start').textContent }));
-  check(online.host && online.code && online.start === 'Click to start', 'the start screen has "Click to start", the host button and the code field', JSON.stringify(online));
+  const menu = (m) => m.page.evaluate(() => ({ lines: Array.from(document.querySelectorAll('#menu .item')).filter((e) => e.checkVisibility()).map((e) => e.textContent.trim()),
+    open: Array.from(document.querySelectorAll('#menu details[open]')).map((d) => d.id), at: document.activeElement.textContent.trim() }));
+  let seen = await menu(A);
+  check(seen.lines.join('|') === 'Single player|Host a game|Join a game|Add-ons|Saved games|Settings' && !seen.open.length && seen.at === 'Single player',
+    'the start screen is six lines, all closed, with the focus on the first', JSON.stringify(seen));
+  await A.page.keyboard.press('ArrowUp');
+  check((await menu(A)).at === 'Settings', 'Up from the first line goes to the last');
+  await A.page.keyboard.press('ArrowDown'); await A.page.keyboard.press('ArrowDown'); await A.page.keyboard.press('Enter');
+  seen = await menu(A);
+  check(seen.at === 'Host a game' && seen.open.join() === 'hostbox' && await L.seen(A.page, '#hostbtn'), 'Down and Enter open "Host a game"', JSON.stringify(seen));
   const n = await tabTo(A, 'hostbtn');
-  check(n >= 0 && n <= 4, `Tab reaches "Host an online game" (${n} presses from the start button)`);
+  check(n >= 0 && n <= 6, `Tab reaches the host button (${n} presses from its line)`);
   await setName(A, 'Alice');
-  await A.page.focus('#hostbtn');
+  await L.reveal(A.page, '#hostbtn'); await A.page.focus('#hostbtn');
   await A.page.keyboard.press('Enter');
   const p0 = await waitPanel(A, 60000);
   if (!check(!!p0, 'Enter on the host button hosts: the panel shows a room code', JSON.stringify(await A.panel()))) { return; }
   const p = await waitPlayers(A, 1, 30000) || p0;
   // a page that tries a bad code
   const B = await openPage(w, 'B');
+  await L.reveal(B.page, '#hostbtn');
+  await L.reveal(B.page, '#codefield');
+  seen = await menu(B);
+  check(seen.open.join() === 'joinbox', 'opening one line closes the other', JSON.stringify(seen));
   const nb = await tabTo(B, 'codefield');
-  check(nb >= 0 && nb <= 8, `Tab reaches the code field (${nb} presses)`);
+  check(nb >= 0 && nb <= 2, `Tab reaches the code field (${nb} presses)`);
   await B.page.keyboard.insertText('ABC');
   await B.page.keyboard.press('Enter');
   await sleep(500);
   const bad = await B.page.evaluate(() => ({ starts: window.dlStarts, state: window.dlState, msg: document.getElementById('onlinemsg').textContent, shown: !document.getElementById('onlinemsg').hidden }));
   check(bad.starts === 0 && bad.state === 'ready' && bad.shown && /not a room code/.test(bad.msg), `"ABC" is refused with a message and no game starts (${bad.msg})`, JSON.stringify(bad));
-  await B.page.fill('#codefield', 'ABCDEFGH23');
+  await L.reveal(B.page, '#codefield'); await B.page.fill('#codefield', 'ABCDEFGH23');
   await B.page.keyboard.press('Enter');
   await sleep(300);
   const bad2 = await B.page.evaluate(() => ({ starts: window.dlStarts, msg: document.getElementById('onlinemsg').textContent }));
   check(bad2.starts === 0 && /not a room code/.test(bad2.msg), 'a code of ten characters, and one with I, O, 0 or 1, are refused too', JSON.stringify(bad2));
-  await B.page.fill('#codefield', 'A0I1O1');
+  await L.reveal(B.page, '#codefield'); await B.page.fill('#codefield', 'A0I1O1');
   await B.page.keyboard.press('Enter');
   await sleep(300);
   check((await B.page.evaluate(() => window.dlStarts)) === 0, 'and so is a code with 0, 1, I and O in it');
   // the whole invite link, pasted
-  await B.page.fill('#codefield', '');
-  await B.page.focus('#codefield');
+  await L.reveal(B.page, '#codefield'); await B.page.fill('#codefield', '');
+  await L.reveal(B.page, '#codefield'); await B.page.focus('#codefield');
   await setName(B, 'Bob');
-  await B.page.focus('#codefield');
+  await L.reveal(B.page, '#codefield'); await B.page.focus('#codefield');
   await B.page.keyboard.insertText('  ' + p.link + '  ');
   await B.page.keyboard.press('Enter');
   const pb = await waitFor(async () => { const q = await B.panel(); return q && q.shown && q.code === p.code ? q : null; }, 60000);
@@ -434,7 +446,7 @@ SCENARIOS['buttons'] = { desc: 'start-screen buttons, keyboard only; an invite l
   // lower case, a bare code
   const C = await openPage(w, 'C');
   await setName(C, 'Cy');
-  await C.page.focus('#codefield');
+  await L.reveal(C.page, '#codefield'); await C.page.focus('#codefield');
   await C.page.keyboard.insertText(p.code.toLowerCase());
   await C.page.keyboard.press('Enter');
   const pc = await waitFor(async () => { const q = await C.panel(); return q && q.shown && q.code === p.code ? q : null; }, 60000);
@@ -455,11 +467,11 @@ SCENARIOS['host-options'] = { desc: 'deathmatch, skill 4 and another map chosen 
   const opts = await A.page.evaluate(() => ({ maps: Array.from(document.getElementById('hostmap').options).map((o) => o.value), skills: document.getElementById('hostskill').options.length, mode: document.getElementById('hostmode').value, skill: document.getElementById('hostskill').value, map: document.getElementById('hostmap').value }));
   check(opts.maps.join(',') === 'E1M1,E1M2,E1M3,E1M4,E1M5,E1M6,E1M7,E1M8,E1M9', `the map list is the IWAD's own (${opts.maps.join(',')})`);
   check(opts.mode === '0' && opts.skill === '3' && opts.map === 'E1M1', 'the defaults: co-op, skill 3, the first map', JSON.stringify(opts));
-  await A.page.selectOption('#hostmode', '1');
-  await A.page.selectOption('#hostskill', '4');
-  await A.page.selectOption('#hostmap', 'E1M2');
+  await L.reveal(A.page, '#hostmode'); await A.page.selectOption('#hostmode', '1');
+  await L.reveal(A.page, '#hostskill'); await A.page.selectOption('#hostskill', '4');
+  await L.reveal(A.page, '#hostmap'); await A.page.selectOption('#hostmap', 'E1M2');
   await setName(A, 'Alice');
-  await A.page.click('#hostbtn');
+  await L.click(A.page, '#hostbtn');
   const pa = await waitFor(async () => { const q = await A.panel(); return q && q.shown && q.room && q.room.map === 'E1M2' ? q : null; }, 60000);
   if (!check(!!pa, 'the host\'s game is on E1M2', JSON.stringify(await A.panel()))) { return; }
   check(pa.room.dm !== 0 && pa.room.skill === 4, `the game says deathmatch ${pa.room.dm}, skill ${pa.room.skill}`, JSON.stringify(pa.room));
@@ -496,7 +508,7 @@ SCENARIOS['no-relay'] = { desc: 'config.js names no relay: no buttons; ?host and
   const noRelayMsg = /no relay is set up|no relay/i;
   const m0 = await view('plain', '');
   const r0 = await read(m0);
-  check(r0.state === 'ready' && r0.start && !r0.online && !r0.host && !r0.join, 'no ?host, no relay: "Click to start" and no host or join buttons', JSON.stringify(r0));
+  check(r0.state === 'ready' && r0.start && !r0.online && !r0.host && !r0.join, 'no ?host, no relay: "Single player" and no host or join buttons', JSON.stringify(r0));
   for (const [label, q] of [['?host', 'host'], ['?join=ABC234', 'join=ABC234'], ['?join=ABC234&relay=ws://127.0.0.1:1/vnet', 'join=ABC234&relay=ws%3A%2F%2F127.0.0.1%3A1%2Fvnet'], ['?host&relay=ws://127.0.0.1:1/vnet', 'host&relay=ws%3A%2F%2F127.0.0.1%3A1%2Fvnet']]) {
     const m = await view('p' + label.length, q);
     const r = await read(m);
@@ -546,7 +558,7 @@ SCENARIOS['menu-host'] = { desc: 'Create Server from the game\'s Multiplayer men
   const A = await openPage(w, 'A');
   if (!check(A.pageState === 'ready', 'the page got to "ready"', A.pageState)) { return; }
   await setName(A, 'Alice');
-  await clickStart(A);       // single player: "Click to start"
+  await clickStart(A);       // single player: "Single player"
   await atTitle(A);
   check(!/vnet: (creating|room code)/.test(A.text()), 'before the menu: no room (a plain start makes none)');
   await keys(A, TO_MULTI.concat(CREATE_SERVER));
@@ -659,8 +671,8 @@ SCENARIOS['panel'] = { desc: 'the panel follows a join and a leave; Leave game r
   // B leaves with the panel's button
   const t0 = now();
   const leaveCount = await B.dumpTics();     // B's records when it leaves: what B played before the click
-  await B.page.click('#leavebtn');
-  const leftB = await B.page.evaluate(() => ({ overlay: !document.getElementById('overlay').hidden, online: !document.getElementById('online').hidden, host: document.getElementById('hostbtn').getBoundingClientRect().width > 0,
+  await L.click(B.page, '#leavebtn');
+  const leftB = await B.page.evaluate(() => ({ overlay: !document.getElementById('overlay').hidden, online: !document.getElementById('online').hidden, host: document.getElementById('hostbox').checkVisibility(),
     start: !document.getElementById('start').hidden, status: document.getElementById('status').textContent, room: !document.getElementById('room').hidden, state: window.dlState }));
   check(leftB.overlay && leftB.online && leftB.host && !leftB.start && !leftB.room && /left the game/.test(leftB.status) && leftB.state === 'running', 'Leave game: B is back at the start screen ("You left the game."), the game goes on at its title screen, the panel is gone', JSON.stringify(leftB));
   const oneLeft = await waitFor(async () => { const q = await A.panel(); return q && q.room && q.room.names.length === 1 ? q : null; }, 30000);
@@ -668,8 +680,8 @@ SCENARIOS['panel'] = { desc: 'the panel follows a join and a leave; Leave game r
   check(!!oneLeft && !oneLeft.names.includes('Bob'), 'and Bob is no longer in the list');
   check(/vnet: closed/.test(B.text()), 'B\'s game closed its room (the log says "vnet: closed")');
   // the second game in B's page: join again from the start screen, with the code typed
-  await B.page.fill('#codefield', p.code);
-  await B.page.click('#joinbtn');
+  await L.reveal(B.page, '#codefield'); await B.page.fill('#codefield', p.code);
+  await L.click(B.page, '#joinbtn');
   await waitFor(async () => count(B, /vnet: joined room/g) >= 2, 60000);
   check(count(B, /vnet: joined room/g) === 2, 'B joined a second time without a reload (two "joined room" lines in its log)');
   const skipB = await B.dumpTics();
@@ -690,16 +702,16 @@ SCENARIOS['panel'] = { desc: 'the panel follows a join and a leave; Leave game r
     check(end - first[0] > 3 * TICRATE && r.ok, 'panel (B\'s first session): A and B are identical over the tics they share', r.text);
   }
   // A leaves; B is told; A hosts a second game in the same page; B joins it from the start screen
-  await A.page.click('#leavebtn');
-  const leftA = await A.page.evaluate(() => ({ overlay: !document.getElementById('overlay').hidden, host: document.getElementById('hostbtn').getBoundingClientRect().width > 0, room: !document.getElementById('room').hidden }));
+  await L.click(A.page, '#leavebtn');
+  const leftA = await A.page.evaluate(() => ({ overlay: !document.getElementById('overlay').hidden, host: document.getElementById('hostbox').checkVisibility(), room: !document.getElementById('room').hidden }));
   check(leftA.overlay && leftA.host && !leftA.room, 'Leave game on the host: A is back at the start screen too', JSON.stringify(leftA));
   const endB = await waitFor(async () => { const n = await B.net(); return n && n.kind === 3 ? n : null; }, 30000);
   check(!!endB && /host ended the game/.test(endB.say), `B is told in plain words: "${endB && endB.say}" (the game says "${endB && endB.text}")`);
   const roomGone = await B.panel();
   check(roomGone && !roomGone.shown, 'and B\'s panel is gone');
   const skipA = await A.dumpTics();
-  await A.page.selectOption('#hostskill', '2');
-  await A.page.click('#hostbtn');
+  await L.reveal(A.page, '#hostskill'); await A.page.selectOption('#hostskill', '2');
+  await L.click(A.page, '#hostbtn');
   await waitFor(async () => count(A, /vnet: room code/g) >= 2, 60000);
   const code2 = (A.text().match(/vnet: room code ([A-Z2-9]{6})/g) || []).pop().slice(-6 - ' (you are'.length - 0).slice(0, 6);
   const p2 = await waitFor(async () => { const q = await A.panel(); return q && q.shown && q.room && q.room.names.length === 1 ? q : null; }, 60000);
@@ -707,8 +719,8 @@ SCENARIOS['panel'] = { desc: 'the panel follows a join and a leave; Leave game r
   if (!p2) { return; }
   const skipA2 = skipA;
   await B.page.click('#playagain');
-  await B.page.fill('#codefield', p2.link);      // the invite link, pasted
-  await B.page.click('#joinbtn');
+  await L.reveal(B.page, '#codefield'); await B.page.fill('#codefield', p2.link);      // the invite link, pasted
+  await L.click(B.page, '#joinbtn');
   await waitFor(async () => count(B, /vnet: joined room/g) >= 3, 60000);
   const skipB3 = await B.dumpTics();
   const three = await waitFor(async () => { const q = await A.panel(); return q && q.room && q.room.names.length === 2 ? q : null; }, 60000);
@@ -752,7 +764,7 @@ async function expectEnd(m, label, raw, plainRe, bound) {
   const secs = (now() - t0) / 1000;
   check(!!n && secs <= bound, `${label}: the page shows the failure within ${bound} s (${n ? secs.toFixed(1) + ' s' : 'never'})`, JSON.stringify(await m.net()));
   if (!n) { return null; }
-  check(raw.test(n.text) && raw.test(n.bar) && n.barShown, `${label}: the game's own line is under the picture ("${n.bar.replace(/\n/g, ' ').slice(0, 100)}")`, `expected ${raw}`);
+  check(raw.test(n.text) && raw.test(n.bar) && n.barShown, `${label}: the game's own line is in the drawer ("${n.bar.replace(/\n/g, ' ').slice(0, 100)}")`, `expected ${raw}`);
   check(n.sayShown && plainRe.test(n.say), `${label}: and in plain words: "${n.say}"`, `expected ${plainRe}`);
   check(!/Creating a room|Joining a room/.test(n.bar), `${label}: no stale "connecting" state`);
   return Object.assign({ secs }, n);
@@ -1062,12 +1074,12 @@ SCENARIOS['join-at-title'] = { desc: 'join after 40 s at the title screen, with 
   await waitPlayers(A, 2, 60000);
   await playAndCompare('join-at-title (the console)', [A, B], { skip: { B: skip1 }, minTics: 15 * TICRATE });
   // Leave, 40 s at the title, join again from the start screen
-  await B.page.click('#leavebtn');
+  await L.click(B.page, '#leavebtn');
   await sleep(40000);
   const demos2 = (B.text().match(/Demo version/g) || []).length;
   check(demos2 > demos, `B waited 40 s at its title screen again and another demo played (${demos2} starts in all)`);
-  await B.page.fill('#codefield', p.code);
-  await B.page.click('#joinbtn');
+  await L.reveal(B.page, '#codefield'); await B.page.fill('#codefield', p.code);
+  await L.click(B.page, '#joinbtn');
   await waitFor(async () => (B.text().match(/vnet: joined room/g) || []).length >= 2, 60000);
   const skip2 = await B.dumpTics();
   await waitFor(async () => { const q = await A.panel(); return q && q.room && q.room.names.length === 2 ? q : null; }, 60000);
@@ -1078,7 +1090,7 @@ SCENARIOS['join-at-title'] = { desc: 'join after 40 s at the title screen, with 
 } };
 
 // A player's name is a console argument and a game argument: "-server" in the field, or stored from an earlier visit, must not
-// become an option (it made a plain "Click to start" host a public room); a stored value that is not valid is empty.
+// become an option (it made a plain "Single player" host a public room); a stored value that is not valid is empty.
 SCENARIOS['name-safety'] = { desc: 'a name that starts with - or + is refused, and a stored one is ignored: nothing hosts a room', run: async () => {
   const w = await newWorld();
   const A = await openPage(w, 'A', { init: "try { localStorage.setItem('dlName', '-server'); } catch (e) {}" });
@@ -1091,7 +1103,7 @@ SCENARIOS['name-safety'] = { desc: 'a name that starts with - or + is refused, a
   await sleep(9000);
   const created = /vnet: (creating a room|room code)/.test(A.text());
   const args = await A.page.evaluate(() => document.getElementById('testinfo').textContent);
-  check(!created, 'a plain "Click to start" with that name made no room', A.text().split('\n').slice(-4).join(' | '));
+  check(!created, 'a plain "Single player" with that name made no room', A.text().split('\n').slice(-4).join(' | '));
   check(!/"\+name"|"-server"/.test(args), 'and the game was given neither +name nor -server', args.slice(0, 200));
   // "+name" the same, a valid name works
   const B = await openPage(w, 'B', { init: "try { localStorage.setItem('dlName', 'Alice_1'); } catch (e) {}" });
@@ -1155,7 +1167,7 @@ SCENARIOS['public-room'] = { desc: 'a hosted game is on the relay\'s public page
   const w = await newWorld({ relayArgs: withPage });
   const A = await openPage(w, 'A', { query: 'host' });
   let b = await publicBoxes(A);
-  check(b.startShown && b.start && /anyone can see it and join/.test(b.words), 'the start screen has the box, ticked, and it says that anyone can join', JSON.stringify(b));
+  check(b.startShown && b.start && /anyone can see it and join/i.test(b.words), 'the start screen has the box, ticked, and it says that anyone can join', JSON.stringify(b));
   await setName(A, 'Alice');
   check((await listed(w)).length === 0, 'nothing is on the page before the game is hosted');
   await clickStart(A);
@@ -1175,7 +1187,7 @@ SCENARIOS['public-room'] = { desc: 'a hosted game is on the relay\'s public page
   check(!!(await waitPlayers(A, 2, 60000)), 'the page\'s Join link joins the game', JSON.stringify(await A.panel()));
   check(!!(await untilListed(w, (x) => x.length === 1 && x[0].players === 2)), 'and the page counts 2 players');
   check(!(await publicBoxes(B)).roomShown, 'a joiner has no such box: it is the host\'s to say');
-  await A.page.click('#roompublicbox');
+  await L.click(A.page, '#roompublicbox');
   check(!!(await untilListed(w, (x) => x.length === 0, 10000)), 'unticked in the room panel: it is off the page', JSON.stringify(await listed(w)));
   await sleep(1500);
   b = await publicBoxes(A);
@@ -1188,7 +1200,7 @@ SCENARIOS['public-room'] = { desc: 'a hosted game is on the relay\'s public page
   await A.cmd('sv_allownewplayers 1');
   check(!!(await untilListed(w, (x) => x.length === 1)), 'and back after that');
   await playAndCompare('public-room', [A, B]);
-  await A.page.click('#leavebtn');
+  await L.click(A.page, '#leavebtn');
   check(!!(await untilListed(w, (x) => x.length === 0, 10000)), 'Leave game takes it off the page');
   await w.close();
 } };
@@ -1210,7 +1222,7 @@ SCENARIOS['join-game'] = { desc: 'the link names the host\'s IWAD: a visitor wit
     const m = await openPage(w, name, { query, iwad: '', context });
     m.status = () => m.page.evaluate(() => document.getElementById('status').textContent);
     m.data = () => m.page.evaluate(() => window.dlData);
-    m.shown = (id) => m.page.evaluate((i) => { const e = document.getElementById(i); return !e.hidden && e.offsetParent !== null; }, id);
+    m.shown = (id) => m.page.evaluate((i) => { const e = document.getElementById(i); return e.checkVisibility(); }, id);
     m.pick = async (f) => {
       const before = await m.status();
       await m.page.setInputFiles('#pick', f);
@@ -1238,9 +1250,9 @@ SCENARIOS['join-game'] = { desc: 'the link names the host\'s IWAD: a visitor wit
   check(C.pageState === 'ready' && (await C.data()).name === 'freedoom2.wad' && (await C.data()).from === 'cache', 'the next time the browser has it', JSON.stringify(await C.data()));
   const D = await visit('D', '', B.context);
   check(D.pageState === 'ready' && (await D.data()).name === 'doom1.wad' && (await D.data()).source === 'download', 'a visit without a link still starts the site\'s game', JSON.stringify(await D.data()));
-  await D.page.fill('#codefield', link);
-  await D.page.click('#joinbtn');
-  check(!!(await waitFor(async () => (await D.state()) === 'ready' && (await D.data()).name === 'freedoom2.wad', 20000)), 'the link pasted into "Join with a code" gets the room\'s game too', JSON.stringify(await D.data()));
+  await L.reveal(D.page, '#codefield'); await D.page.fill('#codefield', link);
+  await L.click(D.page, '#joinbtn');
+  check(!!(await waitFor(async () => (await D.state()) === 'ready' && (await D.data()).name === 'freedoom2.wad', 20000)), 'the link pasted into "Join a game" gets the room\'s game too', JSON.stringify(await D.data()));
 
   // The other way round: a person whose own copy is Freedoom 2, and a link to a game of the site's doom1.wad
   const E = await visit('E', '');
@@ -1510,7 +1522,7 @@ SCENARIOS['report'] = { desc: 'a page goes out of step on purpose: the host\'s b
   const w = await newWorld();
   const A = await openPage(w, 'A', { args: ['-warp', '1', '1'] });
   await setName(A, 'Alice');
-  await A.page.click('#hostbtn');
+  await L.click(A.page, '#hostbtn');
   const p = await waitPanel(A, 60000);
   if (!check(!!p, 'the host has a room')) { return; }
   const B = await openPage(w, 'B', { args: ['-testdesync', '500'] });
@@ -1523,7 +1535,7 @@ SCENARIOS['report'] = { desc: 'a page goes out of step on purpose: the host\'s b
   const bad = await waitFor(async () => { const t = await A.page.evaluate(() => document.getElementById('reportsay').textContent); return /had a problem/.test(t) ? t : null; }, 60000);
   check(!!bad, `the host's page says so beside the button: "${bad}"`);
   await waitFor(async () => /The problem report is in/.test(A.text()), 30000);     // B's part has come by itself
-  const d = await downloadFrom(A, () => A.page.click('#reportbtn'));
+  const d = await downloadFrom(A, () => L.click(A.page, '#reportbtn'));
   const t = d ? fs.readFileSync(d.path, 'utf8') : '';
   check(!!d && /^doom-problem-report-\d{8}-\d{4}\.txt$/.test(d.name), `the button gives a file: ${d && d.name}, ${t.length} bytes`);
   const on = /out of step on purpose at gametic (\d+)/.exec(B.text()), at = /of Bob and the host's problem 1: the same until tic (\d+), different at (\d+): random numbers/.exec(t);
@@ -1532,11 +1544,11 @@ SCENARIOS['report'] = { desc: 'a page goes out of step on purpose: the host\'s b
   check(!/127\.0\.0\.1/.test(t), 'and no network address', (/.*127\.0\.0\.1.*/.exec(t) || [''])[0]);
   const act = await A.page.evaluate(() => document.activeElement.id);
   check(act === 'canvas', 'the game has the keys again', act);
-  const db = await downloadFrom(B, () => B.page.click('#reportbtn'));
+  const db = await downloadFrom(B, () => L.click(B.page, '#reportbtn'));
   const tb = db ? fs.readFileSync(db.path, 'utf8') : '';
   check(/reason: out of step with the host/.test(tb) && /machine: client, browser/.test(tb), 'the joiner\'s button gives the joiner\'s own part');
   await B.quit(); await B.waitEnd(15000);
-  const de = await downloadFrom(B, () => B.page.click('#reportbtn'));
+  const de = await downloadFrom(B, () => L.click(B.page, '#reportbtn'));
   const te = de ? fs.readFileSync(de.path, 'utf8') : '';
   check(/From the page only/.test(te) && /page: Mozilla/.test(te) && te.length > 1500, `after the game has ended the page still makes one (${te.length} bytes)`);
   check(!A.errors.length && !B.errors.length, 'no page error', A.errors.concat(B.errors).join('; '));
@@ -1548,7 +1560,7 @@ SCENARIOS['saves'] = { desc: 'a co-op game is saved, downloaded, added in anothe
   const A = await openPage(w, 'A', { args: ['-testarm'] });
   check(await A.page.evaluate(() => document.getElementById('hostsavewrap').hidden && !document.getElementById('savesbox').hidden), 'with no saved game there is no "Start from", but the box to add one');
   await setName(A, 'Alice');
-  await A.page.click('#hostbtn');
+  await L.click(A.page, '#hostbtn');
   const p = await waitPanel(A, 60000);
   if (!check(!!p, 'the host has a room')) { return; }
   const B = await openPage(w, 'B', { args: ['-testarm'] });
@@ -1565,13 +1577,13 @@ SCENARIOS['saves'] = { desc: 'a co-op game is saved, downloaded, added in anothe
   const s = await waitFor(async () => { const x = await A.page.evaluate(() => ({ list: (window.dlSaves || []).map((v) => [v.slot, v.map, v.name]), box: !document.getElementById('savesbox').hidden })); return x.box && x.list.length ? x : null; }, 10000);
   check(!!s && JSON.stringify(s.list) === '[[5,"E1M1","with Bob"]]', 'after Leave game the start screen lists it', JSON.stringify(s));
   await A.page.click('#savesbox summary');
-  const d = await downloadFrom(A, () => A.page.click('#savelist button'));
+  const d = await downloadFrom(A, () => L.click(A.page, '#savelist button'));
   if (!check(!!d && d.name === 'doom-E1M1-with-Bob.dsg' && fs.statSync(d.path).size > 5000, `Download gives ${d && d.name}`)) { return; }
   const file = path.join(tmpRoot, 'from-friend.dsg'), junk = path.join(tmpRoot, 'junk.dsg');
   fs.copyFileSync(d.path, file); fs.writeFileSync(junk, Buffer.from('not a saved game'));
   // the same page goes on from it: the game is running
-  await A.page.selectOption('#hostsave', '5');
-  await A.page.click('#hostbtn');
+  await L.reveal(A.page, '#hostsave'); await A.page.selectOption('#hostsave', '5');
+  await L.click(A.page, '#hostbtn');
   const again = await waitFor(async () => /TEST: loaded: 0 Alice \d+ 9/.test(A.text()), 60000);
   check(!!again, 'the page that has it hosts from it again: Alice has her weapons', A.text().split('\n').slice(-8).join(' | '));
   await A.kill(); await B.kill();
@@ -1584,12 +1596,12 @@ SCENARIOS['saves'] = { desc: 'a co-op game is saved, downloaded, added in anothe
   await C.page.setInputFiles('#savepick', file);
   const yes = await waitFor(async () => { const x = await C.page.evaluate(() => document.getElementById('savemsg').textContent); return /Added/.test(x) ? x : null; }, 5000);
   check(!!yes, `the downloaded one is added: "${yes}"`);
-  await C.page.selectOption('#hostsave', { index: 1 });
+  await L.reveal(C.page, '#hostsave'); await C.page.selectOption('#hostsave', { index: 1 });
   const dis = await C.page.evaluate(() => ['hostmode', 'hostskill', 'hostmap'].every((id) => document.getElementById(id).disabled));
   check(dis, 'the saved game says the map, the skill and the mode');
   if (process.env.LOBBY_SHOT) { await C.page.screenshot({ path: path.join(process.env.LOBBY_SHOT, 'saves.png') }); }
   await setName(C, 'Alice');
-  await C.page.click('#hostbtn');
+  await L.click(C.page, '#hostbtn');
   const pc = await waitPanel(C, 60000);
   const loaded = await waitFor(async () => /TEST: loaded: 0 Alice \d+ 9/.test(C.text()), 60000);
   check(!!pc && !!loaded, 'hosting from it: a room, and Alice has her weapons', C.text().split('\n').slice(-8).join(' | '));

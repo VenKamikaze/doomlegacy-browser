@@ -24,9 +24,9 @@
 //
 // Network games (brief 04): the property "relay" of DL_CONFIG, below, next to "data".
 //
-//   relay       What turns online play on (briefs 04 and 05). With a relay named here the start screen offers "Host an online
-//               game" and "Join with a code", ?host and ?join=CODE in the page address work, the game's Multiplayer menu and
-//               its console (host, connect CODE) use the relay, and a room panel shows the room code and the invite link.
+//   relay       What turns online play on (briefs 04 and 05). With a relay named here the start screen offers "Host a game"
+//               and "Join a game", ?host and ?join=CODE in the page address work, the game's Multiplayer menu and
+//               its console (host, connect CODE) use the relay, and the bar under the picture has the room code and the invite link.
 //               With none ('', the default) the page offers none of that: ?host and ?join=CODE say no relay is set up and
 //               start nothing. The relay is only ever this one: nothing in the address can choose it.
 //               The vnet relay, as its WebSocket URL: ws://HOST:PORT/vnet, or wss://HOST/vnet behind TLS

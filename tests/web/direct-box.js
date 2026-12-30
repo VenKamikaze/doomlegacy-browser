@@ -23,8 +23,8 @@ async function main() {
       body: 'window.DL_CONFIG = ' + JSON.stringify(Object.assign({ data: { url: 'doom1.wad', name: 'doom1.wad', size: 0, sha256: '' }, relay: 'wss://relay.example.org/vnet', testMode: true }, cfg)) + ';' }));
     await p.goto(env.base + (query || ''));
     await L.waitState(p, ['ready', 'nodata', 'error']);
-    p.box = () => p.evaluate(() => ({ shown: !!document.getElementById('directbox').offsetParent, ticked: document.getElementById('directbox').checked,
-      room: document.getElementById('roomdirectbox').checked, game: window.Module.dlDirect, words: document.getElementById('directrow').textContent }));
+    p.box = async () => { await L.reveal(p, '#directbox'); return p.evaluate(() => ({ shown: document.getElementById('directbox').checkVisibility(), ticked: document.getElementById('directbox').checked,
+      room: document.getElementById('roomdirectbox').checked, game: window.Module.dlDirect, words: document.getElementById('directrow').textContent })); };
     return p;
   }
   try {
@@ -46,14 +46,14 @@ async function main() {
     }
 
     let p = await page({ direct: 'on' });
-    await p.click('#directbox');
+    await L.click(p, '#directbox');
     let b = await p.box();
     check(!b.ticked && !b.room && !b.game, 'unticked: both boxes and the game follow at once', JSON.stringify(b));
     const ctx = p.context();
     p = await page({ direct: 'on' }, '', ctx);
     b = await p.box();
     check(!b.ticked && !b.game, 'the player\'s "no" is remembered, and wins over direct: \'on\'', JSON.stringify(b));
-    await p.click('#directbox');
+    await L.click(p, '#directbox');
     p = await page({ direct: 'off' }, '', ctx);
     b = await p.box();
     check(b.ticked && b.game, 'and so is a "yes" over direct: \'off\'', JSON.stringify(b));
@@ -68,7 +68,7 @@ async function main() {
       await p.context().close();
     }
     // The box for the relay's public page (vnet 0.7) follows the same rules: it shows somebody's game to everyone.
-    const pubBox = (q) => q.evaluate(() => ({ shown: !!document.getElementById('publicbox').offsetParent, ticked: document.getElementById('publicbox').checked, room: document.getElementById('roompublicbox').checked }));
+    const pubBox = async (q) => { await L.reveal(q, '#publicbox'); return q.evaluate(() => ({ shown: document.getElementById('publicbox').checkVisibility(), ticked: document.getElementById('publicbox').checked, room: document.getElementById('roompublicbox').checked })); };
     for (const [what, cfg, query, shown, on] of [
       ['publicRooms: \'on\'', { publicRooms: 'on' }, '', true, true],
       ['publicRooms: \'off\'', { publicRooms: 'off' }, '', true, false],
@@ -84,7 +84,7 @@ async function main() {
       await p.context().close();
     }
     p = await page({ publicRooms: 'on' });
-    await p.click('#publicbox');
+    await L.click(p, '#publicbox');
     p = await page({ publicRooms: 'on' }, '', p.context());
     b = await pubBox(p);
     check(!b.ticked && !b.room, 'the host\'s "no" to the public page is remembered, and wins over publicRooms: \'on\'', JSON.stringify(b));

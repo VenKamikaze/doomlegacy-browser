@@ -32,7 +32,7 @@ async function main() {
     const state = () => page.evaluate(() => {
       const c = document.getElementById('canvas');
       const r = c.getBoundingClientRect();
-      const help = document.getElementById('help');
+      const help = document.getElementById('bar');
       return {
         fs: document.fullscreenElement ? document.fullscreenElement.id : null,
         w: r.width, h: r.height, winW: window.innerWidth, winH: window.innerHeight,

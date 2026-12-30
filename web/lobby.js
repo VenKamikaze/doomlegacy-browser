@@ -3,10 +3,10 @@
 // Hosting and joining an online game from the page (brief 05). Loaded before page.js, which hands it what it needs
 // (DlLobby.init) and calls it at a few points. Everything about rooms that is not the game's is here:
 //
-//   the start screen   "Host an online game" and "Join with a code", the host's three choices, the code field (an invite link
+//   the start screen   "Host a game" and "Join a game", the host's three choices, the code field (an invite link
 //                      pasted into it works), and ?host / ?join=CODE in the address, which only choose what the start button does.
-//   the room panel     the room code, the invite link (this page's own address and ?join=CODE, nothing else), who is in, and
-//                      "Leave game"; fed by the game (Module.dlNetRoom, src/sdl/i_web.c I_Web_NetRoom).
+//   the room panel     the room code, the invite link (this page's own address and ?join=CODE, nothing else) and how many are in,
+//                      in the bar under the picture; the rest and "Leave game" in the drawer that it opens (web/look.js); fed by the game (Module.dlNetRoom, src/sdl/i_web.c I_Web_NetRoom).
 //   plain words        what the network game's failures mean (the game's own line stays under it, as detail).
 //
 // The relay is config.js's and nothing in the address chooses it (page.js; brief 04). With none, no online game is offered
@@ -33,7 +33,7 @@
   var maps = [];                // the IWAD's maps, as the game names them (E1M1, MAP01)
   var room = null;              // the last room report: {code, joining, max, map, skill, dm, host, names[]}
   var net = { kind: 0, text: '' };
-  var overlayOpen = false;      // the start screen is up over a running game (after Leave game, or "Online game...")
+  var overlayOpen = false;      // the start screen is up over a running game (after Leave game, or "Online game")
 
   // ---- Codes and invite links -------------------------------------------------------------------------------
 
@@ -209,6 +209,7 @@
 
   function showOnline(on) {
     $('online').hidden = !on;
+    $('namerow').hidden = !on;
   }
 
   function message(text, isError) {
@@ -219,9 +220,9 @@
   }
 
   function startLabel() {
-    if (intent.kind === 'host') { return 'Click to host a game'; }
-    if (intent.kind === 'join') { return 'Click to join room ' + intent.code; }
-    return 'Click to start';
+    if (intent.kind === 'host') { return 'Host a game'; }
+    if (intent.kind === 'join') { return 'Join room ' + intent.code; }
+    return 'Single player';
   }
 
   // The start screen, before the game runs, once the game data is there. page.js calls it from accept().
@@ -245,6 +246,7 @@
   }
   function dataReady(FS, path) {
     theFS = FS; iwadPath = path;
+    DlLook.dress(FS, path);
     maps = allMaps();
     fillMaps();
     var h = $('hostmap');
@@ -271,7 +273,14 @@
       $('plainlink').hidden = true;
       start.textContent = startLabel();
       if (intent.kind === 'join') { $('codefield').value = intent.code; }
+      hostLine(intent.kind === 'host');
     }
+  }
+
+  // With ?host the first line of the menu hosts: the host's own line has only the choices then.
+  function hostLine(first) {
+    $('hostbox').querySelector('summary').textContent = first ? 'Game options' : 'Host a game';
+    $('hostbtn').hidden = first;
   }
 
   // ---- The buttons ------------------------------------------------------------------------------------------
@@ -308,10 +317,10 @@
 
   // The window's capture handler for keys in our controls: the game (SDL listens on the window) must not see what is typed
   // into the code field, and page.js's own key handler (it stops Tab and Backspace while the game runs) must not either.
-  function ours(el) { return !!(el && el.closest && el.closest('#online, #room, #netrow, #savesbox')); }
+  function ours(el) { return !!(el && el.closest && el.closest('#overlay, #netrow, #bar, #drawer')); }
   ['keydown', 'keyup', 'keypress'].forEach(function (type) {
     window.addEventListener(type, function (e) {
-      if (!ours(e.target)) { return; }
+      if (!ours(e.target) || e.code === 'F11') { return; }      // F11: page.js's full screen
       e.stopImmediatePropagation();
       if (type === 'keydown' && e.key === 'Enter' && e.target.id === 'codefield') { e.preventDefault(); onJoin(); }
     }, true);
@@ -329,19 +338,24 @@
     $('backtogame').hidden = false;
     $('status').textContent = why || '';
     $('status').className = '';
-    $('online').hidden = false;
+    showOnline(true);
+    hostLine(false);
+    Array.prototype.forEach.call(document.querySelectorAll('#menu details'), function (d) { d.open = false; });
+    $('settings').hidden = $('directrow').hidden;       // the game data cannot be changed any more
     DlSaves.show(true);
+    DlLook.running(false);                              // the bar is under this screen
     $('onlinemsg').hidden = true;
     if (document.pointerLockElement && document.exitPointerLock) { document.exitPointerLock(); }
-    $('hostbtn').focus();
+    $('hostbox').querySelector('summary').focus();
   }
   function closeOverlay() {
     overlayOpen = false;
     $('overlay').hidden = true;
     $('backtogame').hidden = true;
-    $('online').hidden = true;
+    showOnline(false);
     DlSaves.show(false);
     $('status').textContent = '';
+    DlLook.running(true);
     $('canvas').focus();
   }
 
@@ -452,6 +466,8 @@
     var panel = $('room');
     var inRoom = net.kind === 2 && room && room.code;
     panel.hidden = !inRoom || overlayOpen;
+    $('roommore').hidden = $('leavebtn').hidden = !inRoom;
+    setText('morebtn', inRoom ? 'Room' : 'Controls');
     var again = $('playagain');
     again.hidden = !(cfg && cfg.relay && cfg.started() && !overlayOpen && !inRoom && net.kind !== 1);
     if (!inRoom) { return; }
@@ -470,14 +486,9 @@
     if (room.map) { what.push('Map ' + room.map); }
     what.push(room.dm === 0 ? 'Co-op' : 'Deathmatch');
     if (room.skill >= 1 && room.skill <= 5) { what.push('Skill ' + room.skill + ' (' + SKILLS[room.skill - 1] + ')'); }
-    setText('roomgame', what.join(' · '));
-    renderHint();
+    setText('roomgame', what.join(', '));
     setText('roomrole', room.joining ? 'You joined ' + (room.host ? room.host + '\'s' : 'this') + ' room' : 'You are hosting this room');
   }
-
-  // The game takes the mouse (pointer lock) while a level plays: the buttons need it back (Esc).
-  function renderHint() { var h = $('roomhint'); if (h) { h.hidden = !document.pointerLockElement; } }
-  document.addEventListener('pointerlockchange', renderHint);
 
   function netRoom(text) {
     room = parseRoom(text);
@@ -493,21 +504,24 @@
     var p = kind === 3 ? plain(text) : '';
     DlStay.status(kind, text);
     window.dlNetPlain = p;
-    say.textContent = p;
-    say.hidden = !p;
-    $('netbar').classList.toggle('detail', !!p);
+    // Under the picture: what a player needs to know. The game's own line is in the drawer.
+    say.textContent = p || (kind === 1 || kind === 3 ? text : '');
+    say.hidden = !say.textContent;
+    say.className = kind === 3 ? 'bad' : '';
     if (kind !== 2) { room = null; window.dlRoom = null; netPaths(0, 0, 0); netListing(0, 0, 0); }
     renderRoom();
   }
 
   function copyText(text, done) {
     function fallback() {
-      var t = $('roomlink');
-      var keep = t.value;
-      t.value = text; t.select();
+      var t = document.createElement('textarea');       // it must be on the page to be copied from, and the link may be in the closed drawer
+      t.style.cssText = 'position:fixed;top:0;opacity:0';
+      t.value = text;
+      document.body.appendChild(t);
+      t.select();
       var ok = false;
       try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
-      t.value = keep;
+      t.remove();
       done(ok);
     }
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -522,7 +536,8 @@
       if (!room) { return; }
       var text = room.joining ? room.code : inviteLink(room.code);
       copyText(text, function (ok) {
-        setText('copystate', ok ? 'Copied.' : 'Could not copy: select the link and copy it.');
+        setText('copystate', ok ? 'Copied.' : 'Could not copy it.');
+        if (!ok) { DlLook.drawer(true); }                 // the link is there, to select
         window.dlCopied = ok ? text : '';
         $('canvas').focus();
         setTimeout(function () { setText('copystate', ''); }, 2500);
@@ -569,7 +584,7 @@
     netPublic: netPublic,
     netListing: netListing,
     // the game ended (the page's end state): nothing of the network game is left on the page
-    ended: function () { $('room').hidden = true; $('online').hidden = true; $('playagain').hidden = true; },
+    ended: function () { $('room').hidden = true; showOnline(false); $('settings').hidden = true; $('playagain').hidden = true; },
     // the start button's label and what it does, for page.js
     intent: function () { return intent; },
     startLabel: startLabel,

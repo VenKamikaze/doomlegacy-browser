@@ -60,6 +60,7 @@
   function game(kind, path) {
     if (kind === 0) {
       show();
+      $('netrow').appendChild($('reportrow'));       // out of the drawer, so that it is seen
       say('The game had a problem. This file helps to find out why; the host\'s has everybody\'s part.');
       return;
     }
