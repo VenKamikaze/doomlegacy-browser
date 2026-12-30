@@ -106,6 +106,7 @@ typedef enum {
     XD_ADDBOT,	//added by AC for acbot
     XD_USEARTIFACT,
     XD_NETWAIT,   // the pause of a join in progress (d_clisrv.c)
+    XD_SEAT,      // a player who is back gets what they carried (d_coop.c)
     MAXNETXCMD
 } netxcmd_e;
 

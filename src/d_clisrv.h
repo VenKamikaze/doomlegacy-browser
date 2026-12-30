@@ -429,6 +429,7 @@ typedef struct {
    byte        num_node_players; // 0,1,2
    byte        mode;
    byte        flags;  // NF_drone, NF_download_savegame
+   char        name[MAXPLAYERNAME]; // the player's: to know one who comes back (NETWORK_VERSION 31)
 } clientconfig_pak_t;
 
 // PT_FILEFRAGMENT
@@ -655,6 +656,8 @@ void    SV_ResetServer( void );
 void    SV_Send_State( byte server_pause );
 //  wait_timeout : wait timeout in ticks
 void    SV_network_wait_timer( uint16_t wait_timeout );
+#define NETWORK_WAIT_ACTIVE_FLAG   0x40  // in paused
+void    CL_Get_Loaded_Game( void );  // client: the server has loaded a savegame
 
 // By Client
 void    CL_Splitscreen_Player_Manager( void );

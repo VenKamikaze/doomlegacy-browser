@@ -1404,7 +1404,7 @@ p_saveg.o \
 tables.o info.o infoext.o dstrings.o dehacked.o w_wad.o w_zip.o\
 d_netcmd.o d_clisrv.o d_net.o d_netfil.o i_tcp.o \
 d_items.o d_main.o \
-test_dump.o
+test_dump.o d_coop.o
 
 # vnet (ext/vnet, a submodule): the network driver on a relay room, i_vnet.c.
 # All of vnet's src/*.c are built, with vnet's own flags (C11, POSIX 2008), as

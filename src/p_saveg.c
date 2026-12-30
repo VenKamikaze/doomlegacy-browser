@@ -118,6 +118,7 @@
   // the bot's path
 
 #include "p_saveg.h"
+#include "d_coop.h"
 
 // Compile-time savegame version, 149
 #define DL_VERSION  ((DL_VER_MAJ * 100) + DL_VER_MIN)
@@ -457,6 +458,7 @@ typedef enum {
   SYNC_brainstate, // the boss brain's next target spot and easy alternation (bugs.md L136)
   SYNC_attacker,   // each player's attacker, who a dead player's view turns to (L136)
   SYNC_order,      // the order of the lists of things, the players' bodies, the switches (L144)
+  SYNC_coop,       // who plays, and who is away and what they carry (brief 17)
   // sync
   SYNC_end = 252,
   SYNC_sync = 253
@@ -4921,6 +4923,96 @@ bad_data:
 }
 
 // =======================================================================
+//          The players of a network game (d_coop.h)
+// =======================================================================
+
+#define SG_COOP_SEATS   1   // version of this section
+
+// Names, so that a savegame file knows who is who, and a client that gets the game again has the names that it missed.
+// The seats of players who are away are only the server's: not in the savegame for a client.
+static
+void P_Archive_Coop( void )
+{
+    int i, j;
+
+    WRITEBYTE( save_p, SG_COOP_SEATS );
+    WRITEBYTE( save_p, (consoleplayer < MAXPLAYERS) ? consoleplayer : 0xff );  // whose file it is
+    for( i = 0; i < MAXPLAYERS; i++ )
+    {
+        if( ! playeringame[i] )  continue;
+        WRITEBYTE( save_p, i );
+        WRITEMEM( save_p, player_names[i], MAXPLAYERNAME );
+        SG_Writebuf();
+    }
+    WRITEBYTE( save_p, 0xff );
+    for( i = 0; i < MAXPLAYERS && ! sg_net_save && server; i++ )
+    {
+        const coop_seat_t * st = & coop_seats[i];
+        if( ! st->name[0] )  continue;
+        for( j = 0; j < MAXPLAYERS; j++ )  // back, and about to get it
+            if( playeringame[j] && strcasecmp( player_names[j], st->name ) == 0 )  break;
+        if( j < MAXPLAYERS )  continue;
+        WRITEBYTE( save_p, st->kit_len );
+        WRITEMEM( save_p, st->name, MAXPLAYERNAME );
+        WRITEBYTE( save_p, st->episode );
+        WRITEBYTE( save_p, st->map );
+        WRITEMEM( save_p, st->kit, st->kit_len );
+        SG_Writebuf();
+    }
+    WRITEBYTE( save_p, 0xff );
+    SG_Writebuf();
+}
+
+static
+void P_UnArchive_Coop( void )
+{
+    coop_seat_t  seat;
+    byte pn, len;
+    int n = 0;
+
+    SG_Readbuf();
+    if( ! SG_have( 3 ) || READBYTE( save_p ) != SG_COOP_SEATS )  goto bad_data;
+    coop_saved_host = READBYTE( save_p );
+    for(;;)
+    {
+        SG_Readbuf();
+        if( save_game_abort || ! SG_have( 1 ) )  goto bad_data;
+        pn = READBYTE( save_p );
+        if( pn == 0xff )  break;
+        if( pn >= MAXPLAYERS || ! playeringame[pn] || ! SG_have( MAXPLAYERNAME ) )  goto bad_data;
+        memcpy( coop_saved_names[pn], save_p, MAXPLAYERNAME );
+        coop_saved_names[pn][MAXPLAYERNAME-1] = '\0';
+        save_p += MAXPLAYERNAME;
+        if( sg_net_load )
+            memcpy( player_names[pn], coop_saved_names[pn], MAXPLAYERNAME );
+    }
+    memset( coop_seats, 0, sizeof(coop_seats) );
+    for(;;)
+    {
+        SG_Readbuf();
+        if( save_game_abort || ! SG_have( 1 ) )  goto bad_data;
+        len = READBYTE( save_p );
+        if( len == 0xff )  break;
+        if( len > KIT_MAX || n >= MAXPLAYERS || ! SG_have( MAXPLAYERNAME + 2 + (size_t) len ) )  goto bad_data;
+        memset( & seat, 0, sizeof(seat) );
+        memcpy( seat.name, save_p, MAXPLAYERNAME );
+        seat.name[MAXPLAYERNAME-1] = '\0';
+        save_p += MAXPLAYERNAME;
+        seat.episode = READBYTE( save_p );
+        seat.map = READBYTE( save_p );
+        seat.kit_len = len;
+        memcpy( seat.kit, save_p, len );
+        save_p += len;
+        coop_seats[n++] = seat;
+    }
+    return;
+
+bad_data:
+    I_SoftError( "LoadGame: bad names of the players.\n" );
+    save_game_abort = 1;
+}
+
+// =======================================================================
 //          Misc
 // =======================================================================
 static
@@ -5324,6 +5416,11 @@ void P_Savegame_Save_game( void )
     P_Archive_Attackers();
     SG_SaveSync( SYNC_order );
     P_Archive_Order();
+    if( netgame || multiplayer )
+    {
+        SG_SaveSync( SYNC_coop );
+        P_Archive_Coop();
+    }
 #ifdef FRAGGLESCRIPT
     // Only save fragglescript if the level uses it.
     if( SG_fragglescript_detect() )
@@ -5408,6 +5505,13 @@ boolean P_Savegame_Load_game(void)
     if( SG_ReadSync( SYNC_order, 1 ) )
     {
         P_UnArchive_Order();
+    }
+    memset( coop_saved_names, 0, sizeof(coop_saved_names) );
+    coop_saved_host = 255;
+    if( ! sg_net_load )  D_Coop_Reset();
+    if( SG_ReadSync( SYNC_coop, 1 ) )  // a savegame of an older build, or of a game for one, has none
+    {
+        P_UnArchive_Coop();
     }
     // Optional fragglescript section
     if( SG_ReadSync( SYNC_fragglescript, 1 ) )

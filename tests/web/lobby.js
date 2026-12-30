@@ -874,7 +874,7 @@ SCENARIOS['failures'] = { desc: 'every failure of section D: its game line and i
       const B = await openPage(w, 'B', { query: 'join=' + code });
       await clickStart(B);
       const e = await expectEnd(B, 'different version (browser joins a version 99 host)', /Incompatible client/, /Different game version/, 15);
-      check(/Incompatible client: legacy \d+ net 30, this is legacy \d+ net 99/.test(N.text()), 'different version: the host\'s own log names both versions (net 30, net 99)', (/Incompatible client[^\n]*/.exec(N.text()) || [''])[0]);
+      check(/Incompatible client: legacy \d+ net 31, this is legacy \d+ net 99/.test(N.text()), 'different version: the host\'s own log names both versions (net 31, net 99)', (/Incompatible client[^\n]*/.exec(N.text()) || [''])[0]);
       // and the other way: the browser hosts, the version 99 build joins and is refused with the same words
       const A = await openPage(w, 'A', { query: 'host' });
       await clickStart(A);
@@ -882,7 +882,7 @@ SCENARIOS['failures'] = { desc: 'every failure of section D: its game line and i
       const N2 = startNative(w, 'N99b', { game: OTHER, args: ['-connect', pa.code] });
       await waitFor(async () => /refuses connection/.test(N2.text()), 30000);
       check(/Server \d+ refuses connection: Incompatible client/.test(N2.text()), 'different version: a version 99 joiner of a browser host is refused with "Incompatible client"', N2.text().split('\n').slice(-4).join(' | '));
-      check(/Incompatible client: legacy \d+ net 99, this is legacy \d+ net 30/.test(A.text()), 'and the browser host\'s log says so');
+      check(/Incompatible client: legacy \d+ net 99, this is legacy \d+ net 31/.test(A.text()), 'and the browser host\'s log says so');
       check(((await A.panel()) || {}).shown && (await A.panel()).room.names.length === 1, 'and the game in the room is not disturbed');
     }
     await w.close();
@@ -1284,6 +1284,135 @@ SCENARIOS['rejoin-after-play'] = { desc: 'a player whose connection was lost aft
   const bad = /consistency (fault|failure)|is out of step|Out of step|Repair:|Client repair|Consistency failure|savegame failed|pageerror/i;
   check(![N, B, C].some((m) => bad.test(m.text())), 'no fault and no repair in any log', [N, B, C].map((m) => m.name + ': ' + (bad.exec(m.text()) || [''])[0]).join('; '));
   check(await N.alive(), 'the host is still running');
+  await w.close();
+} };
+
+
+// ---- staying in a game (brief 15, web/stay.js) ----------------------------------------------------------------------
+
+// A page whose connection to the relay a test can lose: dlNetLoss.cut() closes the sockets (the relay session ends at once),
+// dlNetLoss.deaf(true) leaves them open with nothing going either way (a phone that has changed networks).
+// The screen's wake lock is counted: dlAwake is how many are held.
+const LOSSY = () => {
+  const Real = window.WebSocket, all = [];
+  let deaf = false;
+  window.WebSocket = class extends Real {
+    constructor(...a) { super(...a); this.dlOld = false; all.push(this);
+      this.addEventListener('message', (e) => { if (this.dlOld) { e.stopImmediatePropagation(); } }); }
+    send(d) { if (!this.dlOld) { super.send(d); } }
+  };
+  window.dlNetLoss = {
+    cut: () => { for (const s of all) { s.close(); } },
+    deaf: (now) => { deaf = now; for (const s of all) { s.dlOld = deaf; } },     // only the sockets there are: a new one works
+  };
+  window.dlAwake = 0; window.dlAwakeAsked = 0;
+  Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: async (type) => {
+    if (type !== 'screen') { throw new Error('not a screen lock'); }
+    window.dlAwake++; window.dlAwakeAsked++;
+    const l = new EventTarget();
+    let held = true;
+    l.release = async () => { if (held) { held = false; window.dlAwake--; l.dispatchEvent(new Event('release')); } };
+    window.dlAwakeLast = l;
+    return l;
+  } } });
+};
+const stay = (m) => m.page.evaluate(() => ({ stay: window.dlStay, awake: window.dlAwake, asked: window.dlAwakeAsked, back: window.dlRejoined || 0,
+  shown: !document.getElementById('rejoin').hidden, line: document.getElementById('rejoinsay').textContent,
+  now: !document.getElementById('rejoinnow').hidden, stop: !document.getElementById('rejoinstop').hidden }));
+
+// Bob in the native host's room, with a game of his own to lose. Returns the room code.
+async function bobIn(w, N, B) {
+  const code = await waitFor(async () => logCode(N), 60000);
+  await setName(B, 'Bob');
+  await clickStart(B);
+  await atTitle(B);
+  await B.cmd('connect ' + code);
+  await waitPlayers(B, 2, 60000);
+  return code;
+}
+// after a loss: Bob's page is in the room again by itself, `n` times now
+async function bobBack(B, n, ms) {
+  return waitFor(async () => { const s = await stay(B), p = await B.panel(); return s.back >= n && p && p.shown && p.room && p.room.names.includes('Bob') ? s : null; }, ms);
+}
+async function sameAfter(label, N, B) {
+  const last = async () => { const d = await B.dump(), run = d && runsOfTics(d).pop(); return run ? d.subarray(run[0] * REC, run[1] * REC) : Buffer.alloc(0); };
+  await waitFor(async () => records(await last()) > 8 * TICRATE, 40000);
+  const b = await last(), c = compareDumps(await N.dump(), b, label.replace(/ /g, '-'));
+  check(records(b) > 8 * TICRATE && c.ok, `${label}: every tic after it is the host's (${records(b)} records)`, c.text);
+}
+
+for (const kind of ['cut', 'silent']) {
+  SCENARIOS['stay-' + kind] = { desc: kind === 'cut' ? 'the connection to the relay breaks: the page joins the room again by itself, twice, with the player\'s things'
+    : 'the connection goes silent, as a phone\'s that changes networks: the page joins again by itself; the host closes the old one', run: async () => {
+    const w = await newWorld();
+    const N = startNative(w, 'N', { args: ['-server', '1', '-warp', '1', '1', '-testarm'] });
+    const B = await openPage(w, 'B', { init: LOSSY, args: ['-testarm'] });
+    const code = await bobIn(w, N, B);
+    const s0 = await stay(B);
+    check(s0.stay.code === code && !s0.shown && s0.awake === 1, 'in the room: the page remembers it, says nothing, and keeps the screen on', JSON.stringify(s0));
+    await waitFor(async () => (await B.dumpTics()) > 8 * TICRATE, 40000);
+    for (let n = 1; n <= (kind === 'cut' ? 2 : 1); n++) {
+      await B.page.evaluate((k) => { if (k === 'cut') { window.dlNetLoss.cut(); } else { window.dlNetLoss.deaf(true); } }, kind);
+      const lost = await waitFor(async () => { const s = await stay(B); return s.shown ? s : null; }, 40000);
+      check(!!lost && lost.line.includes(code) && lost.stop, `loss ${n}: the page says that it joins again: "${lost && lost.line}"`, JSON.stringify(await B.net()));
+      const t0 = now();
+      const back = await bobBack(B, n, 40000);
+      check(!!back, `Bob is in the room again by himself, ${((now() - t0) / 1000).toFixed(1)} s later`, JSON.stringify([await stay(B), await B.net()]));
+      if (!back) { console.log(B.text().split('\n').slice(-25).join('\n')); console.log(N.text().split('\n').slice(-25).join('\n')); break; }
+      check(!back.shown && back.awake === 1, 'the line is gone and the screen is kept on again', JSON.stringify(back));
+      const seat = await waitFor(async () => (N.text().match(/got a seat at gametic \d+: health (\d+), (\d+) weapons/g) || [])[n - 1], 20000);
+      check(!!seat && +/health (\d+)/.exec(seat)[1] > 100, `he has his things: ${seat}`);
+      await sameAfter('loss ' + n, N, B);
+    }
+    const names = (await B.panel()).room.names;
+    check(names.filter((x) => x === 'Bob').length === 1, `one Bob in the room (${names.join(', ')})`);
+    if (kind === 'silent') { check((N.text().match(/player 1 removed/g) || []).length === 1, 'the host let the old one go, once', N.text().slice(-600)); }
+    check(!/Repair:|consistency fault|out of step/i.test(N.text() + B.text()), 'nothing was out of step');
+    await w.close();
+  } };
+}
+
+SCENARIOS['stay-not'] = { desc: 'the page does not join again after a kick, after Leave game, after Stop, when the host ends the game, or when the room is gone', run: async () => {
+  const w = await newWorld();
+  let k = 0;
+  const pair = async () => {
+    const i = ++k;
+    const N = startNative(w, 'N' + i, { args: ['-server', '1', '-warp', '1', '1'].concat(i === 1 ? ['-testcmd', '1000', 'kick Bob'] : []) });
+    const B = await openPage(w, 'B' + i, { init: LOSSY });
+    const code = await bobIn(w, N, B);
+    return { N, B, code };
+  };
+  const quiet = async (B, what) => {
+    await sleep(6000);
+    const s = await stay(B), n = await B.net();
+    check(!s.shown && s.stay.code === '' && s.back === 0 && s.awake === 0 && n.kind !== 2, `${what}: the page does not join again, and lets the screen sleep ("${n.say}")`, JSON.stringify([s, n]));
+  };
+  const [a, b] = await Promise.all([pair(), pair()]), [c, d] = await Promise.all([pair(), pair()]);
+  await Promise.all([
+    (async () => {
+      const n = await waitFor(async () => { const x = await a.B.net(); return x.kind === 3 ? x : null; }, 60000);
+      check(!!n && /removed you/i.test(n.say), `kicked by the host: "${n && n.say}"`);
+      await quiet(a.B, 'a kick');
+    })(),
+    (async () => { await b.B.page.evaluate(() => document.getElementById('leavebtn').click()); await quiet(b.B, 'Leave game'); })(),
+    (async () => {
+      await c.B.page.evaluate(() => { window.DlStay.waits([30]); window.dlNetLoss.cut(); });
+      const s = await waitFor(async () => { const x = await stay(c.B); return x.shown ? x : null; }, 30000);
+      check(!!s && s.now && s.stop, 'a lost connection has "Join now" and "Stop"', JSON.stringify(s));
+      const p = await c.B.page.evaluate(() => { const r = document.getElementById('rejoin').getBoundingClientRect(), g = document.getElementById('canvas').getBoundingClientRect(); return { top: r.top, bottom: g.bottom, act: document.activeElement.id }; });
+      check(p.top >= p.bottom - 1 && p.act !== 'rejoinnow' && p.act !== 'rejoinstop', 'the line is under the picture and does not take the keys', JSON.stringify(p));
+      await c.B.page.click('#rejoinstop');
+      await quiet(c.B, 'Stop');
+    })(),
+    (async () => { await d.N.quit(); await waitFor(async () => (await d.B.net()).kind !== 2, 40000); await sleep(8000); await quiet(d.B, 'the host ended the game'); })(),
+  ]);
+  // the host's machine dies while Bob is out: the tries end with the relay's answer
+  const e = await pair();
+  await e.B.page.evaluate(() => { window.DlStay.waits([3]); window.dlNetLoss.cut(); });
+  await e.N.kill();
+  const end = await waitFor(async () => { const s = await stay(e.B), n = await e.B.net(); return !s.shown && s.stay.code === '' && n.kind === 3 ? n : null; }, 90000);
+  check(!!end && end.sayShown, `the room is gone: the page stops and says so: "${end && end.say}"`, JSON.stringify([await stay(e.B), await e.B.net()]));
+  check(![a, b, c, d, e].some((x) => x.B.errors.length), 'no page error', [a, b, c, d, e].map((x) => x.B.errors.join()).join());
   await w.close();
 } };
 

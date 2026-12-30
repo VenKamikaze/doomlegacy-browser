@@ -262,7 +262,8 @@ extern uint16_t gameskill_flags;
 //void G_Load_Game ( const char * savegamedir, int slot );
 #endif
 void G_Load_Game (int slot);
-void G_DoLoadGame (int slot);
+boolean G_DoLoadGame (int slot);  // true when loaded
+boolean G_Write_SaveGame (int slot, const char* description);
 
 // Called by M_Responder.
 void G_Save_Game  (int slot, const char* description);

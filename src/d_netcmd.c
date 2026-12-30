@@ -109,6 +109,8 @@
 //
 //-----------------------------------------------------------------------------
 
+#include <unistd.h>
+
 #include "doomincl.h"
 
 #include "console.h"
@@ -140,6 +142,7 @@
 #include "p_spec.h"
 #include "m_cheat.h"
 #include "d_clisrv.h"
+#include "d_coop.h"
 #include "mserv.h"
 #include "v_video.h"
 
@@ -332,6 +335,7 @@ void D_Register_ClientCommands(void)
    
     //misc
     CV_RegisterVar(&cv_netstat);
+    D_Coop_Register();
 
     //
     //  The above commands are enough for dedicated server
@@ -794,6 +798,8 @@ void Got_NetXCmd_Mapcmd(xcmd_t * xc)
     xc->curpos += strlen(mapname) + 1;
 
     CONS_Printf("Warping to map...\n");
+    if( resetplayer )  D_Coop_Reset();
+    else  D_Coop_NextLevel();
     if (demoplayback && !timingdemo)
         precache = false;
     G_InitNew(skill, mapname, resetplayer);
@@ -985,6 +991,19 @@ void Command_Load_f(void)
         return;
     }
 
+    slot = atoi(COM_Argv(1));
+    if( netgame )
+    {
+        // The whole room goes there: not for a savegame that is not there.
+        char savename[256];
+        G_Savegame_Name( savename, slot );
+        if( access( savename, R_OK ) < 0 )
+        {
+            GenPrintf(EMSG_warn, "There is no saved game %d\n", slot);
+            return;
+        }
+    }
+
     // By Server.
     D_DisableDemo();
 
@@ -992,7 +1011,6 @@ void Command_Load_f(void)
     SV_SpawnServer();
 
     // Format: save_slot byte.
-    slot = atoi(COM_Argv(1));
     SV_Send_NetXCmd(XD_LOADGAME, &slot, 1); // as server
 }
 
@@ -1000,6 +1018,20 @@ void Got_NetXCmd_LoadGame_cmd(xcmd_t * xc)
 {
     // Format: save_slot byte.
     byte slot = *(xc->curpos++);
+    if( netgame && ! demoplayback )
+    {
+        // Only the server's file counts: the clients get the game from the server (brief 17).
+        if( ! server )
+        {
+            CL_Get_Loaded_Game();
+            return;
+        }
+        SV_Coop_Before_Load();
+        if( G_DoLoadGame(slot) )
+            SV_Coop_After_Load();
+        SV_Reload_Clients();  // they ask, also when the load failed
+        return;
+    }
     G_DoLoadGame(slot);
 }
 

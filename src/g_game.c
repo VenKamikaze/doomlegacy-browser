@@ -2930,7 +2930,7 @@ void G_Load_Game (int slot)
 
 // Called from network command, sent from G_LoadGame
 // Reads the save game file.
-void G_DoLoadGame (int slot)
+boolean G_DoLoadGame (int slot)
 {
     char        savename[255];
     savegame_info_t   sginfo;  // read header info
@@ -2949,7 +2949,7 @@ void G_DoLoadGame (int slot)
     //added:27-02-98: reset the game version
     G_setup_VERSION();
 
-    paused        = 0;
+    paused        = (netgame && server) ? (paused & NETWORK_WAIT_ACTIVE_FLAG) : 0;  // (the server counts on its pause for a joiner)
     automapactive = false;
 
     // dearchive all the modifications
@@ -2973,7 +2973,7 @@ void G_DoLoadGame (int slot)
     displayplayer_ptr = consoleplayer_ptr;
 
     // done
-    multiplayer = playeringame[1];
+    multiplayer = playeringame[1] || netgame;
     if(playeringame[1] && !netgame)
         CV_SetValue(&cv_splitscreen,1);
 
@@ -2983,7 +2983,7 @@ void G_DoLoadGame (int slot)
     // draw the pattern into the back screen
     R_FillBackScreen ();
     CON_ToggleOff ();
-    return;
+    return true;
 
 cannot_read_file:
     CONS_Printf ("Couldn't read file %s", savename);
@@ -3012,7 +3012,7 @@ failed_exit:
         // [WDJ] fix ALLREADYPLAYING message, so that still not playing
         Command_ExitGame_f();
     }
-    return;
+    return false;
 }
 
 //
@@ -3034,22 +3034,26 @@ void G_Save_Game ( int   slot, const char* description )
 
 // Called from network command sent from G_SaveGame.
 // Writes the save game file.
-void G_DoSaveGame (int   savegameslot, const char* savedescription)
+// Only the file.  Return true when it is written.
+boolean G_Write_SaveGame (int slot, const char* savedescription)
 {
     char        savename[256];
 
-    gameaction = ga_nothing;
+    G_Savegame_Name( savename, slot );
 
-    G_Savegame_Name( savename, savegameslot );
-
-    gameaction = ga_nothing;
-
-    if( P_Savegame_Writefile( savename ) < 0 )  return;
+    if( P_Savegame_Writefile( savename ) < 0 )  return false;
     
     P_Savegame_Write_header( savedescription, 0 );
     P_Savegame_Save_game();  // Write game data to savegame buffer.
    
-    if( P_Savegame_Closefile( 1 ) < 0 )  return;
+    return ( P_Savegame_Closefile( 1 ) >= 0 );
+}
+
+void G_DoSaveGame (int   savegameslot, const char* savedescription)
+{
+    gameaction = ga_nothing;
+
+    if( ! G_Write_SaveGame( savegameslot, savedescription ) )  return;
 
     gameaction = ga_nothing;
 

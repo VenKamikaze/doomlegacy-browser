@@ -173,6 +173,8 @@
     if ((m = /The host does not send the IWAD (.+?): use your own copy/i.exec(t))) { return 'The host does not send the game file ' + m[1] + ': use your own copy of it.'; }
     if ((m = /Maximum players reached \(max:(\d+)\)/i.exec(t))) { return 'The game is full: it allows at most ' + m[1] + (m[1] === '1' ? ' player.' : ' players.'); }
     if (/refuses connection/i.test(t)) { return 'The host refused you: ' + t.replace(/^Server \d+ refuses connection:\s*/i, '').replace(/\s+/g, ' ') + '.'; }
+    if (/Out of step with the host|was out of step with the host/i.test(t)) { return 'Your game was no longer the same as the host\'s, so it was taken out of the room.'; }
+    if (/host lost the connection to you/i.test(t)) { return 'The host lost the connection to you.'; }
     if (/kicked/i.test(t)) { return 'The host removed you from the game.'; }
     if (/Server has Shutdown|host ended the game/i.test(t)) { return 'The host ended the game.'; }
     if (/Server Timeout|host stopped answering|host did not answer/i.test(t)) { return 'The host left, or can no longer be reached: it stopped answering.'; }
@@ -259,6 +261,7 @@
 
   function go(kind, code) {
     if (!cfg) { return; }
+    DlStay.forget();
     intent = { kind: kind, code: code || '', error: '' };
     message('', false);
     if (cfg.started()) {
@@ -291,6 +294,7 @@
   // ---- The overlay over a running game ----------------------------------------------------------------------
 
   function openOverlay(why) {
+    DlStay.forget();
     overlayOpen = true;
     var ov = $('overlay');
     ov.hidden = false;
@@ -450,6 +454,7 @@
   function netRoom(text) {
     room = parseRoom(text);
     window.dlRoom = room;
+    DlStay.room(room);
     renderRoom();
   }
 
@@ -458,6 +463,7 @@
     net = { kind: kind, text: text };
     var say = $('netsay');
     var p = kind === 3 ? plain(text) : '';
+    DlStay.status(kind, text);
     window.dlNetPlain = p;
     say.textContent = p;
     say.hidden = !p;
@@ -518,6 +524,7 @@
     // page.js: { relay: the relay the page offers ('' none), note: why not, start(): start the game, started(): is it running }
     init: function (c) {
       cfg = c;
+      DlStay.init({ connect: function (code) { sendCommands(['rejoin ' + code]); }, abort: function () { sendCommands(['exitgame']); } });
       readAddress();
       bind();
       initDirect();

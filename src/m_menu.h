@@ -70,6 +70,8 @@ void M_Configure (void);
 // Called by intro code to force menu up upon a keypress,
 // does nothing if menu is already up.
 void M_StartControlPanel (void);
+// takes the menu, or a message, away
+void M_Clear_Menus (boolean callexitmenufunc);
 
 
 // Draws a box with a texture inside as background for messages

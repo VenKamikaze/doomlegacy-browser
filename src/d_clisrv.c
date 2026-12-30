@@ -171,6 +171,7 @@
 #include "test_dump.h"
 #include "i_web.h"
 #include "i_vnet.h"
+#include "d_coop.h"
 
 
 //
@@ -189,7 +190,7 @@
 // The addition of wait messages should be transparent to previous network
 // versions.
 #ifndef NETWORK_VERSION_OVERRIDE   // a throwaway test build only (tests/web/build-test-variant.sh)
-const int  NETWORK_VERSION = 30; // separate version number for network protocol (obsolete; 27: PT_STATE has a sequence number, and XD_NETWAIT; 28: the join's savegame carries the brain state and the attackers, bugs.md L136; 29: and the order of the lists of things, L144; 30: the same packets, but builds before it run a game differently, L149 to L156)
+const int  NETWORK_VERSION = 31; // separate version number for network protocol (obsolete; 27: PT_STATE has a sequence number, and XD_NETWAIT; 28: the join's savegame carries the brain state and the attackers, bugs.md L136; 29: and the order of the lists of things, L144; 30: the same packets, but builds before it run a game differently, L149 to L156; 31: XD_SEAT, and a loaded game comes from the server)
 #else
 const int  NETWORK_VERSION = NETWORK_VERSION_OVERRIDE;
 #endif
@@ -1382,6 +1383,8 @@ static boolean  CL_Send_Join( void )
     netbuffer->u.clientcfg.subversion = LE_SWAP32(NETWORK_VERSION);
     netbuffer->u.clientcfg.mode = 0;
     netbuffer->u.clientcfg.flags = flg;
+    memset( netbuffer->u.clientcfg.name, 0, MAXPLAYERNAME );
+    dl_strncpy( netbuffer->u.clientcfg.name, cv_playername[0].string, MAXPLAYERNAME );
 
     // Declare how many players at this node.
     netbuffer->u.clientcfg.num_node_players =
@@ -1998,7 +2001,6 @@ static void state_handler( void )
 // ----- Wait for Client Update to Finish
 
 // NETWORK_WAIT_ACTIVE_FLAG is carefully choosen to avoid boolean values 0/1
-#define NETWORK_WAIT_ACTIVE_FLAG   0x40
 // The wait is a time (bugs.md L64): network_wait_end is the I_GetTime tic at which it ends, 0 when no
 // wait is on. (It was a count of the calls of SV_network_wait_handler, several a tic and as many as
 // the loop turns: used up within a tic, so the server never waited for a joiner's download.)
@@ -2715,7 +2717,8 @@ failed_exit:
 // ----- Consistency fail, repair position.
 
 static repair_type_e  active_repair_type = 0;
-static byte  cl_repair_pending = 0;  // the server offers a savegame, see TryRunTics
+static byte  cl_repair_pending = 0;  // the server offers a savegame, see TryRunTics (2: it has loaded one, brief 17)
+static byte  node_reload[MAXNETNODES];  // server: this one has been told to get the game that was loaded
 static byte  cl_repair_rejected = 0; // and then has none
 
 static void  fill_repair_header( byte repair_type )
@@ -2826,11 +2829,12 @@ static void CL_Send_Req_repair( repair_type_e repair_type )
 // Called between tics, not from a packet handler.
 static void CL_Repair_by_SaveGame( void )
 {
+    boolean loaded = ( cl_repair_pending == 2 );  // the host has loaded a savegame: nothing is wrong
     cl_repair_pending = 0;
     if( server || cl_mode != CLM_connected )
         return;
 
-    if(( cv_download_savegame.EV == 0 ) || ( cv_netrepair.EV < 2 ))
+    if(( cv_download_savegame.EV == 0 || cv_netrepair.EV < 2 ) && ! loaded )
     {
         CL_Send_Req_repair( RQ_REQ_PLAYER ); // to server
         return;
@@ -2838,7 +2842,8 @@ static void CL_Repair_by_SaveGame( void )
 
     boolean told;
     // Client: prepare for savegame download.
-    GenPrintf( EMSG_hud, "Out of step with the host, getting the game again\n" );
+    GenPrintf( EMSG_hud, loaded ? "The host has loaded a saved game\n"
+                                : "Out of step with the host, getting the game again\n" );
     cl_mode = CLM_download_savegame;
     cl_repair_rejected = 0;
     CL_Prepare_download_savegame(tmpsave);
@@ -2885,7 +2890,7 @@ static void CL_Repair_by_SaveGame( void )
     if( cl_repair_rejected )
     {
         cl_mode = CLM_connected;
-        CL_Send_Req_repair( RQ_REQ_PLAYER ); // to server
+        CL_Send_Req_repair( loaded ? RQ_CLOSE_ACK : RQ_REQ_PLAYER ); // to server
         return;
     }
 
@@ -2907,9 +2912,11 @@ static void CL_Repair_by_SaveGame( void )
     CL_Rebase_Pending_Pause();
     consistency[ BTIC_INDEX( gametic ) ] = Consistency();
     gamestate = GS_LEVEL;
+    gameaction = ga_nothing;
     memset( gamekeydown, 0, sizeof(gamekeydown) );  // the loop above took the key releases
     if( testdump_active )
-        GenPrintf( EMSG_warn, "TEST: repaired, going on from gametic %u\n", (unsigned) gametic );
+        GenPrintf( EMSG_warn, loaded ? "TEST: has the loaded game, going on from gametic %u\n"
+                                     : "TEST: repaired, going on from gametic %u\n", (unsigned) gametic );
     cl_mode = CLM_connected;
     CL_Send_Req_repair( RQ_CLOSE_ACK ); // to server
     cl_error_status = 1;
@@ -3013,12 +3020,13 @@ static void repair_handler_server( byte nnode )
      case RQ_REQ_SAVEGAME:
         // Client has requested a savegame repair
 #ifdef JOININGAME
-        if( (cv_SV_download_savegame.EV == 0) || (cv_SV_netrepair.EV < 2) )
+        if( ((cv_SV_download_savegame.EV == 0) || (cv_SV_netrepair.EV < 2)) && ! node_reload[nnode] )
         {
             GenPrintf(EMSG_info, "Repair: Send savegame not allowed\n" );
         }
         else if(gamestate == GS_LEVEL)
         {
+            node_reload[nnode] = 0;
             nnode_state[nnode] = NOS_repair_savegame;
             nettics[nnode] = nextsend_tic[nnode] = gametic;  // it needs the tics from the savegame's on
             node_repair_gametic[nnode] = gametic;
@@ -3847,6 +3855,21 @@ close_connection:
 }
 
 
+// "rejoin CODE": the page joins the room again whose connection was lost (brief 15).  As "connect", but it takes away the
+// message that tells of the loss, and does nothing to somebody who plays: in another game, or on their own by now.
+static void Command_rejoin( void )
+{
+    if( netgame )  return;
+    if( gamestate == GS_LEVEL && ! demoplayback )
+    {
+        I_Web_NetStatus( NETSTAT_NONE, "" );
+        return;
+    }
+    M_Clear_Menus( true );
+    Command_connect();
+}
+
+
 // A browser page without a relay (config.js) offers no network game: say so and return true.  Natively, and in a
 // page with a relay, false.  Called by the commands and menus that start one (brief 05).
 boolean D_No_Relay_Here( void )
@@ -4111,10 +4134,15 @@ void Got_NetXCmd_KickCmd(xcmd_t * xc)
         CL_Reset();
         D_StartTitle();
         M_SimpleMessage("You have been kicked by the server\n\nPress ESC\n");
-        I_Web_NetStatus( NETSTAT_ENDED, "You have been kicked by the server" );
+        // (the page joins again by itself, but not after a kick that was meant)
+        I_Web_NetStatus( NETSTAT_ENDED,
+             (msg == KICK_MSG_CON_FAIL) ? "Out of step with the host: removed from the game (Consistency failure)"
+           : (msg == KICK_MSG_TIMEOUT) ? "The host lost the connection to you (Connection timeout)"
+           : "You have been kicked by the server" );
     }
     else
     {
+        if( msg != KICK_MSG_GO_AWAY )  SV_Coop_Player_Leaves( pnum );
         CL_RemovePlayer(pnum);
     }
 }
@@ -4166,6 +4194,7 @@ void D_Init_ClientServer (void)
     COM_AddCommand("playerinfo",Command_PlayerInfo, CC_info);
     COM_AddCommand("kick",Command_Kick, CC_net);
     COM_AddCommand("connect",Command_connect, CC_net);
+    COM_AddCommand("rejoin",Command_rejoin, CC_net);
     COM_AddCommand("host",Command_host, CC_net);
 
     Register_NetXCmd(XD_KICK, Got_NetXCmd_KickCmd);
@@ -4595,6 +4624,7 @@ void Got_NetXCmd_AddPlayer(xcmd_t * xc)
     // Do not set playeringame until player is created.
     G_AddPlayer(newplayernum);
     playeringame[newplayernum]=true;  // enable this player
+    SV_Coop_Player_Added( newplayernum );
     if( testdump_active )
         GenPrintf( EMSG_warn, "TEST: player %d added at gametic %u\n", newplayernum, (unsigned) gametic );
     player_state[newplayernum]= PS_player;
@@ -4957,6 +4987,42 @@ void SV_Send_Refuse(int to_node, char *reason)
 
 static void client_quit_handler( byte nnode, byte client_pn );
 
+// By Server, each pass.
+// A player who joins may be one whose old connection is dead and only times out later (a phone that has changed networks).
+// Until then the whole room stands still, waiting for it.  So when somebody of the same name joins and the old connection
+// is silent, that one is closed at once (brief 15).  What they carried goes to the new player (d_coop.c).
+#define JOINER_NAME_TICS  (30*TICRATE)   // after its join
+#define SILENT_TICS       (3*TICRATE)
+static char  node_joiner[MAXNETNODES][MAXPLAYERNAME];  // the name in its PT_CLIENTJOIN, "" when that was long ago
+static tic_t node_join_time[MAXNETNODES];
+
+static void SV_Close_Old_Connections( void )
+{
+    byte nn, old, pn;
+    for( nn=1; nn<MAXNETNODES; nn++ )
+    {
+        if( ! node_joiner[nn][0] )  continue;
+        if( I_GetTime() - node_join_time[nn] > JOINER_NAME_TICS )
+        {
+            node_joiner[nn][0] = '\0';
+            continue;
+        }
+        for( old=1; old<MAXNETNODES; old++ )
+        {
+            if( old == nn || nnode_state[old] < NOS_client )  continue;
+            pn = nnode_to_player[0][old];
+            if( pn >= MAXPLAYERS || ! playeringame[pn]
+                || (int32_t)(I_GetTime() - node_heard[old]) <= SILENT_TICS
+                || (int32_t)(node_join_time[nn] - node_heard[old]) < 0   // it was still there when the other came
+                || strcasecmp( player_names[pn], node_joiner[nn] ) != 0 )  continue;
+            GenPrintf( EMSG_warn, "Player %d is back on another connection: the old one, node %d, is closed\n", pn+1, old );
+            netbuffer->packettype = PT_NODE_TIMEOUT;  // the reason that is told
+            client_quit_handler( old, pn );
+            Net_CloseConnection( old, 1 );  // nobody will ack
+        }
+    }
+}
+
 // By Server.
 // PT_ASKINFO from Client.
 // Handle a client request for server info.
@@ -5029,6 +5095,13 @@ static void client_join_handler( byte nnode )
         SV_Send_Refuse(nnode,
           "The server is not accepting players\nat this time");
         return;
+    }
+
+    netbuffer->u.clientcfg.name[MAXPLAYERNAME-1] = '\0';
+    if( nnode != 0 && nnode < MAXNETNODES )
+    {
+        memcpy( node_joiner[nnode], netbuffer->u.clientcfg.name, MAXPLAYERNAME );
+        node_join_time[nnode] = I_GetTime();
     }
 
     num_to_join = netbuffer->u.clientcfg.num_node_players - playerpernode[nnode];
@@ -5360,6 +5433,60 @@ static void TicCmdCopy( ticcmd_t * dst, ticcmd_t * src )
 #ifdef TICCMD_148
     dst->ticflags    = src->ticflags;
 #endif
+}
+
+// For d_coop.c: the players who are connected to this server.
+byte  SV_Player_Node( byte pn )
+{
+    byte nn = player_to_nnode[pn];
+    if( nn >= MAXNETNODES || (nn > 0 && nnode_state[nn] < NOS_client) )  return 255;
+    return nn;
+}
+
+boolean  SV_Player_Coming( byte pn )
+{
+    return player_state[pn] == PS_added_commit || player_state[pn] == PS_join_wait_game_start;
+}
+
+void  SV_Player_Set( byte pn, boolean ingame )
+{
+    if( ingame )
+    {
+        player_state[pn] = PS_player;
+    }
+    else if( players[pn].bot )
+    {
+        player_state[pn] = PS_bot;
+        player_to_nnode[pn] = 255;
+    }
+    else
+    {
+        player_state[pn] = PS_unused;
+        player_to_nnode[pn] = 255;
+    }
+    update_player_count_request = 1;
+}
+
+// The server has loaded a savegame.  Each client asks for it, as for a repair (XD_LOADGAME there), and the
+// room waits for them.
+void  SV_Reload_Clients( void )
+{
+    byte nn;
+    if( ! netgame || ! serverrunning )  return;  // the load has ended the game
+    for( nn=1; nn<MAXNETNODES; nn++ )
+    {
+        byte ns = nnode_state[nn];
+        if( ns != NOS_active && ! (ns >= NOS_repair && ns < NOS_repair_timeout) )  continue;
+        node_reload[nn] = 1;
+        nnode_state[nn] = NOS_repair;  // what it sends until then is of the old game
+        SV_network_wait_timer( join_wait_tics );
+    }
+}
+
+// By Client: XD_LOADGAME
+void  CL_Get_Loaded_Game( void )
+{
+    cl_repair_pending = 2;
 }
 
 // By Server.
@@ -6526,6 +6653,8 @@ void TryRunTics (tic_t realtics)
         if(net_load) net_load--;
 #endif
     Net_Packet_Handler();
+    if( server && netgame && serverrunning )
+        SV_Close_Old_Connections();
 
 #ifdef DEBUGFILE
     if (debugfile && (realtics || cl_need_tic>gametic))
@@ -6613,6 +6742,8 @@ void TryRunTics (tic_t realtics)
             G_Ticker ();
             ExtraDataTicker();  // execute NetXCmd
             gametic++;
+            SV_Coop_Ticker();
+            D_Coop_Autosave_Ticker();
             TestDump_Tic();  // test-only (-testdump), nothing without it
             TestDump_SlowTic();  // test-only (-testslowtics)
             // skip paused tic in a demo
@@ -6626,6 +6757,7 @@ void TryRunTics (tic_t realtics)
                 // Consistency is calculated first thing in gametic.
                 consistency[ BTIC_INDEX( gametic ) ] = Consistency();
             }
+            if( cl_repair_pending == 2 )  break;  // the tics after it are of the game that was loaded
         }
     }
     return;
