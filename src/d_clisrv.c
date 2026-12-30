@@ -172,6 +172,7 @@
 #include "i_web.h"
 #include "i_vnet.h"
 #include "d_coop.h"
+#include "net_report.h"
 
 
 //
@@ -2841,6 +2842,8 @@ static void CL_Repair_by_SaveGame( void )
     }
 
     boolean told;
+    if( ! loaded )
+        Report_Incident( "out of step with the host, getting the game again" );
     // Client: prepare for savegame download.
     GenPrintf( EMSG_hud, loaded ? "The host has loaded a saved game\n"
                                 : "Out of step with the host, getting the game again\n" );
@@ -4131,6 +4134,8 @@ void Got_NetXCmd_KickCmd(xcmd_t * xc)
 
     if( pnum == (byte)consoleplayer )
     {
+        if( msg == KICK_MSG_CON_FAIL )
+            Report_Incident( "removed by the host: out of step" );
         CL_Reset();
         D_StartTitle();
         M_SimpleMessage("You have been kicked by the server\n\nPress ESC\n");
@@ -4221,6 +4226,7 @@ void D_Init_ClientServer (void)
 static void SV_Reset_NetNode(byte nnode)
 {
     nnode_state[nnode] = NOS_idle;
+    Report_Node_Closed( nnode );
     dropped_slow[nnode] = 0;
     nnode_to_player[0][nnode] = 255;
     nnode_to_player[1][nnode] = 255;
@@ -5443,6 +5449,22 @@ byte  SV_Player_Node( byte pn )
     return nn;
 }
 
+boolean  CL_Playing( void )
+{
+    return netgame && ! server && cl_mode == CLM_connected && ! cl_repair_pending && cl_servernode < MAXNETNODES;
+}
+
+boolean  SV_Node_Playing( byte nnode )
+{
+    return nnode > 0 && nnode < MAXNETNODES && nnode_state[nnode] >= NOS_client && nnode_to_player[0][nnode] < MAXPLAYERS;
+}
+
+const char *  SV_Node_Name( byte nnode )
+{
+    byte pn = (nnode < MAXNETNODES)? nnode_to_player[0][nnode] : 255;
+    return (pn < MAXPLAYERS)? player_names[pn] : "(no player)";
+}
+
 boolean  SV_Player_Coming( byte pn )
 {
     return player_state[pn] == PS_added_commit || player_state[pn] == PS_join_wait_game_start;
@@ -5541,6 +5563,9 @@ static void SV_consistency_fault( byte nnode, tic_t fault_tic, int btic )
     // No consistency fault during intermission, because of joining players who don't have position yet.
     if( gamestate == GS_INTERMISSION )
         return;
+
+    Report_Incident( va( "%s (node %d) is out of step: tic %u has %04X here and %04X there",
+                         SV_Node_Name( nnode ), nnode, (unsigned) fault_tic, sv_con, cl_con ) );
 
     if( verbose )
     {
@@ -6313,6 +6338,9 @@ static void Net_Packet_Handler(void)
              case PT_CONTROL:
                 control_msg_handler();
                 continue;
+             case PT_REPORT:
+                Report_Got_Packet( nnode );
+                continue;
              case PT_REQ_CLIENTCFG : // request client config
                 D_Send_PlayerConfig();  // Client players, via NetXCmd to everybody
                     // client players only, does not cover bots
@@ -6378,6 +6406,10 @@ static void Net_Packet_Handler(void)
              case PT_REPAIR:
                 if( nodestate >= NOS_recognized )
                     repair_handler_server( nnode );  // from client
+                continue;
+             case PT_REPORT:
+                if( nodestate >= NOS_client )
+                    Report_Got_Packet( nnode );
                 continue;
              case PT_NODE_TIMEOUT:  // from unknown client
              case PT_CLIENTQUIT:  // when unknown client
@@ -6655,6 +6687,7 @@ void TryRunTics (tic_t realtics)
     Net_Packet_Handler();
     if( server && netgame && serverrunning )
         SV_Close_Old_Connections();
+    Report_Ticker();
 
 #ifdef DEBUGFILE
     if (debugfile && (realtics || cl_need_tic>gametic))
@@ -6742,6 +6775,7 @@ void TryRunTics (tic_t realtics)
             G_Ticker ();
             ExtraDataTicker();  // execute NetXCmd
             gametic++;
+            Report_Tic();
             SV_Coop_Ticker();
             D_Coop_Autosave_Ticker();
             TestDump_Tic();  // test-only (-testdump), nothing without it

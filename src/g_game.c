@@ -155,6 +155,7 @@
 #include "f_finale.h"
 #include "p_setup.h"
 #include "p_saveg.h"
+#include "d_coop.h"
 
 #include "i_system.h"
 
@@ -2968,6 +2969,8 @@ boolean G_DoLoadGame (int slot)
 
     gameaction = ga_nothing;
     gamestate = GS_LEVEL;
+    if( ! netgame )
+        D_Coop_Load_Alone();
 
     displayplayer = consoleplayer;
     displayplayer_ptr = consoleplayer_ptr;

@@ -263,6 +263,7 @@
     netBar.textContent = text;
     netBar.className = kind === 3 ? 'ended' : '';
     netBar.hidden = !(kind > 0 && text);
+    if (window.DlReport) { if (kind === 2) { DlReport.show(); } DlReport.note('network game ' + kind + ' ' + text); }
     if (window.DlLobby) { DlLobby.netStatus(kind, text); }      // the plain line, the room panel (web/lobby.js)
   };
   // Direct connections (vnet 0.6): the game reads Module.dlDirect when it opens a room and twice a second after that, and
@@ -271,6 +272,8 @@
   Module.dlNetPaths = function (direct, trying, peers) { if (window.DlLobby) { DlLobby.netPaths(direct, trying, peers); } };
   Module.dlNetPublic = function (on) { if (window.DlLobby) { DlLobby.netPublic(!!on); } };
   Module.dlNetListing = function (asked, listing, refused) { if (window.DlLobby) { DlLobby.netListing(asked, listing, refused); } };
+  Module.dlReport = function (kind, path) { if (window.DlReport) { DlReport.game(kind, path); } };
+  Module.dlReportNotes = function () { return window.DlReport ? DlReport.page() : ''; };
   Module.dlNetRoom = function (text) { if (window.DlLobby) { DlLobby.netRoom(text); } };
   if (TEST) {
     if (params.get('fast') === '1') {
@@ -460,6 +463,7 @@
     dataInfoEl.hidden = !(show && dataInfoEl.textContent);
     if (window.DlPwads) { DlPwads.show(show); }
     if (window.DlHires) { DlHires.show(show); }
+    if (window.DlSaves) { DlSaves.show(show && st === 'ready'); }
     notesEl.hidden = !notesEl.textContent;
   }
   function setNotes(list) { notesEl.textContent = list.filter(Boolean).join('\n'); notesEl.hidden = !notesEl.textContent; }
@@ -575,6 +579,7 @@
       FS.chdir(WORK_DIR);   // writable: the join's $$$.sav goes to the working directory
       if (window.DlPwads) { DlPwads.attach(FS, WORK_DIR); }      // the kept PWADs go in /work
       if (window.DlHires) { DlHires.attach(FS, WORK_DIR); }
+      if (window.DlSaves) { DlSaves.attach(FS, HOME_DIR, syncNow); }
       // legacy.wad is part of the build, not game data: served next to the page and left to the HTTP cache (data-hosting.md).
       return fetchBytes('legacy.wad', 'legacy.wad').then(function (b) { FS.writeFile(WORK_DIR + '/legacy.wad', b); });
     }).then(function () {
@@ -591,6 +596,7 @@
         dataName = urlFileName(OVERRIDE || CONFIG.url);
         setState('ready'); progressEl.hidden = true; showStatus(storageNote); startBtn.hidden = false; startBtn.focus();
         if (window.DlLobby) { DlLobby.dataReady(FS, WORK_DIR + '/' + dataName); }
+        if (window.DlSaves) { DlSaves.show(true); }
         return;
       }
       if (TEST && params.get('raw') === '1' && OVERRIDE) {
@@ -601,6 +607,7 @@
           window.dlData = { source: 'raw', name: dataName, size: b.length };
           setState('ready'); progressEl.hidden = true; showStatus(storageNote); startBtn.hidden = false; startBtn.focus();
           if (window.DlLobby) { DlLobby.dataReady(FS, WORK_DIR + '/' + dataName); }
+          if (window.DlSaves) { DlSaves.show(true); }
         });
       }
       return loadData();
@@ -867,6 +874,11 @@
                    onChange: function (l) { if (window.DlLobby && FS) { DlLobby.pwadsChanged(FS, l.map(function (e) { return WORK_DIR + '/' + e.name; })); } } });
   }
   if (window.DlHires) { DlHires.init({ hooks: { idb: TEST ? params.get('pwadidb') || '' : '' } }); }
+  if (window.DlReport) {
+    DlReport.init({ fs: function () { return FS; }, running: function () { return window.dlState === 'running'; },
+                    command: function (t) { (Module.dlCommands || (Module.dlCommands = [])).push(t); } });
+  }
+  if (window.DlSaves) { DlSaves.init({ onChange: function () { if (window.DlLobby) { DlLobby.saveChosen(); } } }); }
   if (window.DlLobby) {
     DlLobby.init({ relay: NET.relay, note: NET.note, direct: NET.direct, forceDirect: TEST && LOOPBACK ? params.get('direct') : null,
                    publicRooms: NET.publicRooms, forcePublic: TEST && LOOPBACK ? params.get('public') : null, start: start, started: function () { return running; } });

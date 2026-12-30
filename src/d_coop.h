@@ -27,6 +27,7 @@ extern coop_seat_t  coop_seats[MAXPLAYERS];
 extern char  coop_saved_names[MAXPLAYERS][MAXPLAYERNAME];  // empty = no name in the savegame
 extern byte  coop_saved_host;     // 255 = not known
 
+extern char  savegamedir[];        // m_menu.c: the folder in the game's own, "" for that itself
 extern consvar_t  cv_autosave;
 #define AUTOSAVE_SLOT_FIRST  97   // 97, 98, 99: the oldest is written over
 #define AUTOSAVE_SLOT_LAST   99
@@ -41,6 +42,9 @@ void  SV_Coop_Player_Leaves( byte pn );     // before the player is taken out: k
 void  SV_Coop_Ticker( void );               // after each tic
 void  SV_Coop_Before_Load( void );          // G_DoLoadGame in a network game
 void  SV_Coop_After_Load( void );
+
+// A network game's savegame, loaded by somebody who plays alone
+void  D_Coop_Load_Alone( void );
 
 // Everybody, after each tic
 void  D_Coop_Autosave_Ticker( void );

@@ -74,7 +74,10 @@
 
   // ---- The game's arguments ---------------------------------------------------------------------------------
 
+  // From a saved game: co-op on its map, and the game loads it when the room is there (web/saves.js; src/d_coop.c hostload).
   function hostChoices() {
+    var s = DlSaves.get();
+    if (s) { return { dm: false, skill: 3, map: /^(E\dM\d|MAP\d\d)$/.test(s.map) ? s.map : '', load: 'hostload ' + s.value }; }
     return { dm: $('hostmode').value === '1', skill: +$('hostskill').value || 3, map: $('hostmap').value || '' };
   }
   function nameArg() {
@@ -98,6 +101,7 @@
       else if (/^MAP\d\d$/.test(h.map)) { a.push('-warp', String(+h.map.slice(3))); }
       a.push('-skill', String(h.skill));
       if (h.dm) { a.push('-deathmatch', '-nomonsters'); }
+      if (h.load) { sendCommands([h.load]); }
     }
     return a;
   }
@@ -110,8 +114,14 @@
     else {
       var h = hostChoices();
       out.push('host ' + (h.dm ? 'deathmatch' : 'coop') + ' ' + h.skill + (h.map ? ' ' + h.map : ''));
+      if (h.load) { out.push(h.load); }
     }
     return out;
+  }
+  // The save says these
+  function saveChosen() {
+    var s = !!DlSaves.get();
+    ['hostmode', 'hostskill', 'hostmap'].forEach(function (id) { $(id).disabled = s; });
   }
   function sendCommands(lines) {
     var q = window.Module.dlCommands || (window.Module.dlCommands = []);
@@ -282,7 +292,7 @@
 
   // The window's capture handler for keys in our controls: the game (SDL listens on the window) must not see what is typed
   // into the code field, and page.js's own key handler (it stops Tab and Backspace while the game runs) must not either.
-  function ours(el) { return !!(el && el.closest && el.closest('#online, #room, #netrow')); }
+  function ours(el) { return !!(el && el.closest && el.closest('#online, #room, #netrow, #savesbox')); }
   ['keydown', 'keyup', 'keypress'].forEach(function (type) {
     window.addEventListener(type, function (e) {
       if (!ours(e.target)) { return; }
@@ -304,6 +314,7 @@
     $('status').textContent = why || '';
     $('status').className = '';
     $('online').hidden = false;
+    DlSaves.show(true);
     $('onlinemsg').hidden = true;
     if (document.pointerLockElement && document.exitPointerLock) { document.exitPointerLock(); }
     $('hostbtn').focus();
@@ -313,6 +324,7 @@
     $('overlay').hidden = true;
     $('backtogame').hidden = true;
     $('online').hidden = true;
+    DlSaves.show(false);
     $('status').textContent = '';
     $('canvas').focus();
   }
@@ -520,6 +532,7 @@
     parseCode: parseCode,
     inviteLink: inviteLink,
     plain: plain,
+    saveChosen: saveChosen,
     args: function () { return args(); },
     // page.js: { relay: the relay the page offers ('' none), note: why not, start(): start the game, started(): is it running }
     init: function (c) {

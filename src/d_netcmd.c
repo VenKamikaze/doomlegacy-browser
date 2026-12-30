@@ -143,6 +143,7 @@
 #include "m_cheat.h"
 #include "d_clisrv.h"
 #include "d_coop.h"
+#include "net_report.h"
 #include "mserv.h"
 #include "v_video.h"
 
@@ -336,6 +337,7 @@ void D_Register_ClientCommands(void)
     //misc
     CV_RegisterVar(&cv_netstat);
     D_Coop_Register();
+    Report_Register();
 
     //
     //  The above commands are enough for dedicated server
@@ -999,7 +1001,7 @@ void Command_Load_f(void)
         G_Savegame_Name( savename, slot );
         if( access( savename, R_OK ) < 0 )
         {
-            GenPrintf(EMSG_warn, "There is no saved game %d\n", slot);
+            GenPrintf(EMSG_warn, "There is no saved game %d%s%s\n", slot, savegamedir[0] ? " in " : "", savegamedir );
             return;
         }
     }

@@ -80,6 +80,7 @@
 
 #include "doomincl.h"
 #include "console.h"
+#include "net_report.h"
 #include "g_game.h"
 #include "g_input.h"
   // keys.h, gc_console
@@ -1216,6 +1217,9 @@ void GenPrintf_va (const byte emsg, const char * fmt, va_list ap)
     if((ecat == EMSG_debug) && (verbose == 0) && (cv_showmessages.EV < 4))
        goto done;  // disable debug messages
 #endif
+
+    if( ecat != EMSG_console )
+        Report_Log( txt );
 
     if( (eout & EOUT_text) || (! vid.draw_ready) )
     {

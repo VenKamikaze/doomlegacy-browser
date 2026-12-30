@@ -9,6 +9,7 @@
 //              the way a client that is out of step does (CL_Repair_by_SaveGame).
 //   autosave   Each machine saves a co-op network game when the next level has begun, in one of three slots of its own.
 
+#include <ctype.h>
 #include <sys/stat.h>
 #include <time.h>
 
@@ -18,6 +19,7 @@
 #include "d_clisrv.h"
 #include "d_netcmd.h"
 #include "b_game.h"
+#include "d_main.h"
 #include "d_net.h"
 #include "g_game.h"
 #include "i_system.h"
@@ -244,9 +246,12 @@ bad:
     xc->curpos = xc->endpos;
 }
 
+static void  hostload_ticker( void );
+
 void  SV_Coop_Ticker( void )
 {
     int pn;
+    hostload_ticker();
     if( ! coop_game() || gamestate != GS_LEVEL )  return;
     for( pn = 0; pn < MAXPLAYERS; pn++ )
     {
@@ -476,6 +481,75 @@ void  SV_Coop_After_Load( void )
 }
 
 
+// In a game for one: of a network game's savegame only the player whose file it is stays (by name, or who saved it).
+// Without this the second player of the room was a split screen's.
+void  D_Coop_Load_Alone( void )
+{
+    int i, s = coop_saved_host;
+    if( s >= MAXPLAYERS || ! playeringame[s] )  return;  // not from a network game
+    for( i = 0; i < MAXPLAYERS; i++ )
+        if( playeringame[i] && ! players[i].bot && strcasecmp( coop_saved_names[i], cv_playername[0].string ) == 0 )
+            s = i;
+    Swap_Players( s, consoleplayer );
+    for( i = 0; i < MAXPLAYERS; i++ )
+    {
+        if( i == consoleplayer || ! playeringame[i] || players[i].bot )  continue;
+        Remove_Body( & players[i] );
+        playeringame[i] = false;
+    }
+    D_Coop_Reset();
+    if( testdump_active )
+    {
+        int k, n = 0, w = 0;
+        for( k = 0; k < MAXPLAYERS; k++ )  n += playeringame[k] ? 1 : 0;
+        for( k = 0; k < NUMWEAPONS; k++ )  w += players[consoleplayer].weaponowned[k];
+        GenPrintf( EMSG_warn, "TEST: alone: %s %d %d weapons, %d player\n", coop_saved_names[consoleplayer], players[consoleplayer].health, w, n );
+    }
+}
+
+
+// ---- "hostload [DIR/]SLOT": the page's "Host from a saved game" (server).  The room comes first and the game is
+// loaded when its host plays: the ones who are in by then have it too.
+
+static int    hostload_slot = -1;
+static tic_t  hostload_time;
+#define HOSTLOAD_TICS  (90*TICRATE)   // for the relay and the level
+
+static void  Command_HostLoad_f( void )
+{
+    const char * arg = (COM_Argc() > 1) ? COM_Argv(1) : "";
+    const char * num = strchr( arg, '/' );
+    const char * p;
+    int len = num ? num - arg : 0;
+
+    num = num ? num + 1 : arg;
+    for( p = arg; p < arg + len && ( isalnum( (byte) *p ) || *p == '_' || *p == '-' ); p++ )  ;
+    if( p != arg + len || len >= SAVESTRINGSIZE || ! isdigit( (byte) num[0] ) || strlen( num ) > 2 )
+    {
+        CONS_Printf( "hostload [directory/]<slot>: go on from a saved game in the room that is being made\n" );
+        return;
+    }
+    memcpy( savegamedir, arg, len );
+    savegamedir[len] = '\0';
+    hostload_slot = atoi( num );
+    hostload_time = I_GetTime();
+}
+
+static void  hostload_ticker( void )
+{
+    if( hostload_slot < 0 )  return;
+    if( I_GetTime() - hostload_time > HOSTLOAD_TICS || (netgame && ! server) )
+    {
+        hostload_slot = -1;
+        return;
+    }
+    if( ! server || ! netgame || demoplayback || gamestate != GS_LEVEL || leveltime < 10 )  return;
+    if( ! dedicated && ! playeringame[consoleplayer] )  return;
+    COM_BufAddText( va( "load %d\n", hostload_slot ) );
+    hostload_slot = -1;
+}
+
+
 // ---- Autosave
 
 static byte  autosave_due = 0;
@@ -518,6 +592,10 @@ void  D_Coop_Autosave_Ticker( void )
     tm = localtime( & now );
     strcpy( desc, "Autosave" );
     if( tm )  strftime( desc, sizeof(desc), "Autosave %d %b %H:%M", tm );
+#ifdef SAVEGAMEDIR
+    if( savegamedir[0] )
+        I_mkdir( va( "%s%s", legacyhome, savegamedir ), 0700 );  // "net" has not been made when nobody has saved there
+#endif
     slot = autosave_slot();
     if( G_Write_SaveGame( slot, desc ) )
     {
@@ -530,5 +608,6 @@ void  D_Coop_Autosave_Ticker( void )
 void  D_Coop_Register( void )
 {
     CV_RegisterVar( & cv_autosave );
+    COM_AddCommand( "hostload", Command_HostLoad_f, CC_savegame );
     Register_NetXCmd( XD_SEAT, Got_NetXCmd_Seat );
 }

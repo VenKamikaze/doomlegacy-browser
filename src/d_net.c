@@ -1085,6 +1085,7 @@ static const char *packettypename[NUMPACKETTYPE]={
     "REQ_SERVERLEVEL",
     "SERVERLEVEL",
     "REQ_CLIENTCFG",
+    "REPORT",
 };
 
 static const char * control_name[]={
@@ -1526,6 +1527,14 @@ byte  NetQueue_send( void )
 }
 #endif
 
+
+int  Net_Acks_Waiting(void)
+{
+    int  i, n = 0;
+    for( i=0; i<MAXACKPACKETS; i++ )
+        if( ackpak[i].acknum )  n++;
+    return n;
+}
 
 //
 // HSendPacket

@@ -1416,6 +1416,114 @@ SCENARIOS['stay-not'] = { desc: 'the page does not join again after a kick, afte
   await w.close();
 } };
 
+
+// ---- the problem report (brief 16, web/report.js) and the saved games (brief 17, web/saves.js) ------------------------
+
+async function downloadFrom(m, click) {
+  const [d] = await Promise.all([m.page.waitForEvent('download', { timeout: 25000 }).catch(() => null), click()]);
+  if (!d) { return null; }
+  return { name: d.suggestedFilename(), path: await d.path() };
+}
+
+SCENARIOS['report'] = { desc: 'a page goes out of step on purpose: the host\'s button gives a file with both parts and the tic; a joiner\'s has its own; after the game has ended there is one from the page', run: async () => {
+  const w = await newWorld();
+  const A = await openPage(w, 'A', { args: ['-warp', '1', '1'] });
+  await setName(A, 'Alice');
+  await A.page.click('#hostbtn');
+  const p = await waitPanel(A, 60000);
+  if (!check(!!p, 'the host has a room')) { return; }
+  const B = await openPage(w, 'B', { args: ['-testdesync', '500'] });
+  await setName(B, 'Bob');
+  check(await B.page.evaluate(() => document.getElementById('reportrow').hidden), 'no report button before there was an online game');
+  await clickStart(B);
+  await atTitle(B);
+  await B.cmd('connect ' + p.code);
+  check(!!(await waitPlayers(B, 2, 60000)), 'B joined');
+  const bad = await waitFor(async () => { const t = await A.page.evaluate(() => document.getElementById('reportsay').textContent); return /had a problem/.test(t) ? t : null; }, 60000);
+  check(!!bad, `the host's page says so beside the button: "${bad}"`);
+  await waitFor(async () => /The problem report is in/.test(A.text()), 30000);     // B's part has come by itself
+  const d = await downloadFrom(A, () => A.page.click('#reportbtn'));
+  const t = d ? fs.readFileSync(d.path, 'utf8') : '';
+  check(!!d && /^doom-problem-report-\d{8}-\d{4}\.txt$/.test(d.name), `the button gives a file: ${d && d.name}, ${t.length} bytes`);
+  const on = /out of step on purpose at gametic (\d+)/.exec(B.text()), at = /of Bob and the host's problem 1: the same until tic (\d+), different at (\d+): random numbers/.exec(t);
+  check(!!on && !!at && Math.abs(+at[2] - on[1]) <= 1, `it names the tic: ${at && at[0]}`, on && on[0]);
+  check(/=== Text \d, from Bob/.test(t) && (t.match(/^page: Mozilla/gm) || []).length >= 2 && /page event: .*network game 2/.test(t), 'it has both browsers\' parts, with the pages\' own events');
+  check(!/127\.0\.0\.1/.test(t), 'and no network address', (/.*127\.0\.0\.1.*/.exec(t) || [''])[0]);
+  const act = await A.page.evaluate(() => document.activeElement.id);
+  check(act === 'canvas', 'the game has the keys again', act);
+  const db = await downloadFrom(B, () => B.page.click('#reportbtn'));
+  const tb = db ? fs.readFileSync(db.path, 'utf8') : '';
+  check(/reason: out of step with the host/.test(tb) && /machine: client, browser/.test(tb), 'the joiner\'s button gives the joiner\'s own part');
+  await B.quit(); await B.waitEnd(15000);
+  const de = await downloadFrom(B, () => B.page.click('#reportbtn'));
+  const te = de ? fs.readFileSync(de.path, 'utf8') : '';
+  check(/From the page only/.test(te) && /page: Mozilla/.test(te) && te.length > 1500, `after the game has ended the page still makes one (${te.length} bytes)`);
+  check(!A.errors.length && !B.errors.length, 'no page error', A.errors.concat(B.errors).join('; '));
+  await w.close();
+} };
+
+SCENARIOS['saves'] = { desc: 'a co-op game is saved, downloaded, added in another browser and hosted from there: Bob, who joins, has his things; the list and the files that are refused', run: async () => {
+  const w = await newWorld();
+  const A = await openPage(w, 'A', { args: ['-testarm'] });
+  check(await A.page.evaluate(() => document.getElementById('hostsavewrap').hidden && !document.getElementById('savesbox').hidden), 'with no saved game there is no "Start from", but the box to add one');
+  await setName(A, 'Alice');
+  await A.page.click('#hostbtn');
+  const p = await waitPanel(A, 60000);
+  if (!check(!!p, 'the host has a room')) { return; }
+  const B = await openPage(w, 'B', { args: ['-testarm'] });
+  await setName(B, 'Bob');
+  await clickStart(B);
+  await atTitle(B);
+  await B.cmd('connect ' + p.code);
+  check(!!(await waitPlayers(A, 2, 60000)), 'Bob joined');
+  const t0 = await A.dumpTics();
+  await waitFor(async () => (await A.dumpTics()) > t0 + 200, 30000);
+  await A.cmd('save 5 "with Bob"');
+  await sleep(1500);
+  await A.page.evaluate(() => document.getElementById('leavebtn').click());
+  const s = await waitFor(async () => { const x = await A.page.evaluate(() => ({ list: (window.dlSaves || []).map((v) => [v.slot, v.map, v.name]), box: !document.getElementById('savesbox').hidden })); return x.box && x.list.length ? x : null; }, 10000);
+  check(!!s && JSON.stringify(s.list) === '[[5,"E1M1","with Bob"]]', 'after Leave game the start screen lists it', JSON.stringify(s));
+  await A.page.click('#savesbox summary');
+  const d = await downloadFrom(A, () => A.page.click('#savelist button'));
+  if (!check(!!d && d.name === 'doom-E1M1-with-Bob.dsg' && fs.statSync(d.path).size > 5000, `Download gives ${d && d.name}`)) { return; }
+  const file = path.join(tmpRoot, 'from-friend.dsg'), junk = path.join(tmpRoot, 'junk.dsg');
+  fs.copyFileSync(d.path, file); fs.writeFileSync(junk, Buffer.from('not a saved game'));
+  // the same page goes on from it: the game is running
+  await A.page.selectOption('#hostsave', '5');
+  await A.page.click('#hostbtn');
+  const again = await waitFor(async () => /TEST: loaded: 0 Alice \d+ 9/.test(A.text()), 60000);
+  check(!!again, 'the page that has it hosts from it again: Alice has her weapons', A.text().split('\n').slice(-8).join(' | '));
+  await A.kill(); await B.kill();
+  // another browser
+  const C = await openPage(w, 'C');
+  await C.page.click('#savesbox summary');
+  await C.page.setInputFiles('#savepick', junk);
+  const no = await waitFor(async () => C.page.evaluate(() => document.getElementById('savemsg').textContent), 5000);
+  check(/junk\.dsg is not a Doom Legacy saved game/.test(no), `a file that is none is refused: "${no}"`);
+  await C.page.setInputFiles('#savepick', file);
+  const yes = await waitFor(async () => { const x = await C.page.evaluate(() => document.getElementById('savemsg').textContent); return /Added/.test(x) ? x : null; }, 5000);
+  check(!!yes, `the downloaded one is added: "${yes}"`);
+  await C.page.selectOption('#hostsave', { index: 1 });
+  const dis = await C.page.evaluate(() => ['hostmode', 'hostskill', 'hostmap'].every((id) => document.getElementById(id).disabled));
+  check(dis, 'the saved game says the map, the skill and the mode');
+  if (process.env.LOBBY_SHOT) { await C.page.screenshot({ path: path.join(process.env.LOBBY_SHOT, 'saves.png') }); }
+  await setName(C, 'Alice');
+  await C.page.click('#hostbtn');
+  const pc = await waitPanel(C, 60000);
+  const loaded = await waitFor(async () => /TEST: loaded: 0 Alice \d+ 9/.test(C.text()), 60000);
+  check(!!pc && !!loaded, 'hosting from it: a room, and Alice has her weapons', C.text().split('\n').slice(-8).join(' | '));
+  const D = await openPage(w, 'D');
+  await setName(D, 'Bob');
+  await clickStart(D);
+  await atTitle(D);
+  await D.cmd('connect ' + pc.code);
+  const seat = await waitFor(async () => /got a seat at gametic \d+: health (\d+), (\d+) weapons/.exec(D.text()), 60000);
+  check(!!seat && +seat[2] === 9, `Bob joins without the file and has his things: ${seat && seat[0]}`);
+  await sameAfter('from the saved game', { dump: async () => { const x = await C.dump(), run = runsOfTics(x).pop(); return x.subarray(run[0] * REC, run[1] * REC); } }, D);
+  check(![A, B, C, D].some((m) => m.errors.length), 'no page error', [A, B, C, D].map((m) => m.errors.join()).join());
+  await w.close();
+} };
+
 // ---- main -------------------------------------------------------------------------------------------------------
 
 async function main() {

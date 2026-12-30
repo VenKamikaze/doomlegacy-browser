@@ -75,6 +75,7 @@ extern uint64_t  stat_sendbytes;        // realtime updated
 
 void    Net_AckTicker(void);
 boolean Net_AllAckReceived(void);
+int     Net_Acks_Waiting(void);  // reliable packets that are not acknowledged yet
 
 typedef enum {
   SP_reliable = 0x01,

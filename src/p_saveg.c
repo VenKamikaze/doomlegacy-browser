@@ -4936,7 +4936,7 @@ void P_Archive_Coop( void )
     int i, j;
 
     WRITEBYTE( save_p, SG_COOP_SEATS );
-    WRITEBYTE( save_p, (consoleplayer < MAXPLAYERS) ? consoleplayer : 0xff );  // whose file it is
+    WRITEBYTE( save_p, (netgame && consoleplayer < MAXPLAYERS) ? consoleplayer : 0xff );  // whose file it is; none: a split screen
     for( i = 0; i < MAXPLAYERS; i++ )
     {
         if( ! playeringame[i] )  continue;

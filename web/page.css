@@ -109,19 +109,26 @@ select, input[type=text] {
   #room, #netsay, #netbar { margin-left: 8px; margin-right: 8px; }
   .onlinerow { gap: 6px 8px; }
 }
-#room button.secondary, #playagain { color: var(--fg); border-color: var(--muted); }
+#room button.secondary, #netrow button.secondary { color: var(--fg); border-color: var(--muted); }
 
 /* PWADs (brief 07) */
-#pwadbox, #hiresbox { max-width: 42em; width: 100%; text-align: left; font-size: 0.9rem; }
-#pwadbox summary, #hiresbox summary { cursor: pointer; text-align: center; }
-#pwadhelp, #hireshelp { margin: 6px 0; color: #c8c2b6; font-size: 0.85rem; }
+#pwadbox, #hiresbox, #savesbox { max-width: 42em; width: 100%; text-align: left; font-size: 0.9rem; }
+#pwadbox summary, #hiresbox summary, #savesbox summary { cursor: pointer; text-align: center; }
+#pwadhelp, #hireshelp, #savehelp { margin: 6px 0; color: #c8c2b6; font-size: 0.85rem; }
 #pwadlist { margin: 6px 0; padding-left: 1.6em; }
 #pwadlist li { margin: 3px 0; }
 #pwadlist .pwname { word-break: break-all; }
 #pwadlist .pwsize { color: #c8c2b6; }
 .pwbtn { padding: 2px 10px; font-size: 0.8rem; margin-left: 4px; }
 .pwbtn:disabled, #pwadclear:disabled { opacity: 0.45; cursor: default; }
-#pwadmsg, #hiresmsg { margin-top: 4px; font-size: 0.85rem; }
+#savelist { margin: 6px 0; padding-left: 1.2em; max-height: 9em; overflow-y: auto; }
+#savelist li { margin: 3px 0; }
+.savename { word-break: break-word; }
+#hostsave { max-width: 24em; }
+#rejoin, #reportrow { margin: 8px 16px 0; text-align: center; font-size: 0.9rem; }
+#rejoinsay { font-weight: 600; }
+#reportsay { color: var(--muted); }
+#pwadmsg, #hiresmsg, #savemsg { margin-top: 4px; font-size: 0.85rem; }
 .pwmsg.bad { color: #ff7a70; }
 .pwmsg.note { color: #ffd37a; }
 .pwmsg.ok { color: #9be09b; }

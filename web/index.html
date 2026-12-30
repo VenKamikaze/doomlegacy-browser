@@ -24,6 +24,9 @@
         <label>Skill <select id="hostskill"><option value="1">1 Too young to die</option><option value="2">2 Not too rough</option><option value="3" selected>3 Hurt me plenty</option><option value="4">4 Ultra-Violence</option><option value="5">5 Nightmare!</option></select></label>
         <label>Map <select id="hostmap"><option value="E1M1">E1M1</option></select></label>
       </div>
+      <div class="onlinerow" id="hostsavewrap" hidden>
+        <label>Start from <select id="hostsave"><option value="">a new game</option></select></label>
+      </div>
       <div class="onlinerow" id="publicrow" hidden>
         <label><input id="publicbox" type="checkbox"> Show the game I host on the relay's public page (anyone can see it and join)</label>
       </div>
@@ -60,6 +63,16 @@
       </div>
       <div id="hiresmsg" role="status" aria-live="polite"></div>
     </details>
+    <details id="savesbox" hidden>
+      <summary>Saved games <span id="savecount"></span></summary>
+      <p id="savehelp">They are kept in this browser. A co-op game also saves itself at the start of each level (slots 97 to 99).
+        To go on with one online, only the host needs it: choose it at "Start from".</p>
+      <ul id="savelist"></ul>
+      <div class="onlinerow">
+        <label id="savepickwrap" class="button secondary">Add a saved game...<input id="savepick" type="file" multiple accept=".dsg,.DSG"></label>
+      </div>
+      <div id="savemsg" role="status" aria-live="polite"></div>
+    </details>
     <button id="backtogame" class="secondary" type="button" hidden>Back to the game</button>
     <div id="datactl">
       <label id="pickwrap" class="button secondary" hidden>Use your own copy...<input id="pick" type="file" accept=".wad,.WAD"></label>
@@ -90,6 +103,7 @@
   <p id="netbar" hidden role="status" aria-live="polite"></p>
   <p id="rejoin" hidden><span id="rejoinsay" role="status"></span>
     <button id="rejoinnow" class="secondary" type="button">Join now</button> <button id="rejoinstop" class="secondary" type="button">Stop</button></p>
+  <p id="reportrow" hidden><button id="reportbtn" class="secondary" type="button">Save problem report</button> <span id="reportsay" role="status"></span></p>
   <button id="playagain" class="secondary" type="button" hidden>Host or join an online game</button>
 </div>
 <p id="help" hidden>Arrows move, Ctrl fires, Space opens doors, Escape is the menu. Click the picture to capture the mouse.
@@ -100,7 +114,9 @@
 <script src="data.js"></script>
 <script src="pwads.js"></script>
 <script src="hires.js"></script>
+<script src="saves.js"></script>
 <script src="stay.js"></script>
+<script src="report.js"></script>
 <script src="lobby.js"></script>
 <script src="page.js"></script>
 </body>

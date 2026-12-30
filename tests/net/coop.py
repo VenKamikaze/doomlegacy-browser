@@ -11,6 +11,8 @@
             each has their place or their things; and a stranger is a new player
   autosave  the host leaves two levels: each machine has the game of each new level's start in slots 97 and 98, and the
             next one goes to 99, 97, ...
+  hostload  "hostload net/9" before the room is there: the host's game goes on from that file, and a player who joins has their
+            things; the same file in a game for one has one player, with the things of the one who loads it
   notthere  the host loads a slot that is not there: nothing happens to the room
 
   coop.py [scenario ...] [--bin FILE] [--iwad NAME] [--keep DIR] [--jobs N]
@@ -256,6 +258,36 @@ def scen_notthere(r):
     r.check("no client gets the game again", "has the loaded game" not in r.log("Bob") + r.log("Cat"))
     r.end()
     r.same("host", "Bob", 300)
+
+
+def scen_hostload(r):
+    """The page's "Start from": hostload is there before the room is."""
+    three(r, [(700, 'save 5 "of three"')])
+    r.until("host", 760)
+    r.end()
+    f = r.save("host", 5)
+    if not os.path.exists(f):
+        return r.check("the savegame", False)
+    r.m, r.port = {}, r.free()
+    for who, name in (("host2", ""), ("alone", ""), ("bob", "")):
+        os.makedirs(os.path.dirname(r.save(who, 5)))
+        shutil.copy(f, r.save(who, 5))
+    os.makedirs(os.path.join(os.path.dirname(r.save("host2", 5)), "net"))
+    shutil.move(r.save("host2", 5), os.path.join(os.path.dirname(r.save("host2", 5)), "net", "doomsav9.dsg"))
+    r.host(["-warp", "1", "+hostload", "net/9"], key="host2")
+    r.wait("host2", "TEST: loaded: 0 Ann \\d+ 9", 30)
+    r.join(1, "Cat", key="Cat2")
+    r.wait("host2", SEAT, 40)
+    t = r.tics("host2")
+    r.until("Cat2", t + 150)
+    r.same("host2", "Cat2", 100)
+    # Nobody else: a game for one from the room's file. Each has their own things, and there is no second player.
+    for who, name in (("alone", "Ann"), ("bob", "Bob")):
+        r.start(who, name, ["-loadgame", "5", "-testquit", "300"])
+    for who, name in (("alone", "Ann"), ("bob", "Bob")):
+        r.wait(who, "TEST: alone: %s \\d+ 9 weapons, 1 player" % name, 30)
+        r.until(who, 200)
+    r.end()
 
 
 SCENARIOS = {k[5:]: v for k, v in list(globals().items()) if k.startswith("scen_")}

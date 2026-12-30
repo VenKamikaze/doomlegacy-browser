@@ -210,6 +210,18 @@ void I_Web_Pwad_Progress( int index, int count, const char * name, unsigned int 
     dl_pwad_progress( index, count, name ? name : "", size, got );
 }
 
+// The problem report (brief 16, web/report.js)
+EM_JS(void, dl_report, (int kind, const char * path), { if (Module.dlReport) { Module.dlReport(kind, UTF8ToString(path)); } });
+EM_JS_DEPS(dl_report_deps, "$stringToNewUTF8")
+EM_JS(char *, dl_report_notes, (void), { return Module.dlReportNotes ? stringToNewUTF8(String(Module.dlReportNotes()).slice(0, 8000)) : 0; });
+void I_Web_Report( int kind, const char * path )  { dl_report( kind, path ); }
+void I_Web_Report_Notes( char * buf, unsigned int room )
+{
+    char * t = dl_report_notes();
+    if( t && room )  snprintf( buf, room, "%s", t );
+    free( t );
+}
+
 // Commands from the page (brief 05): the page's Host and Join buttons start a network game in the game that is
 // already running (after "Leave game"): Module.dlCommands holds console lines.  They are taken at the end of a pass
 // of the main loop, which is where the game can safely queue a command.

@@ -39,6 +39,10 @@ int  I_Web_Pwad_Fetch( const char * name, const char * md5hex, unsigned int size
 void I_Web_Pwad_Got( const char * path, const char * name, const char * md5hex, unsigned int size );  // the page may keep it
 void I_Web_Pwad_Progress( int index, int count, const char * name, unsigned int size, unsigned int got );  // count 0: none
 
+// The problem report (brief 16)
+void I_Web_Report( int kind, const char * path );        // 0 a problem is kept, 1 the file is there, 2 it is not
+void I_Web_Report_Notes( char * buf, unsigned int room );  // the page's own lines for it
+
 // Kinds of I_Web_NetStatus: what the page shows about the network game.
 #define NETSTAT_NONE        0   // nothing (not in a network game; the last notice is cleared)
 #define NETSTAT_CONNECTING  1   // entering a room on the relay
@@ -64,6 +68,8 @@ void I_Web_Pwad_Progress( int index, int count, const char * name, unsigned int 
 #define I_Web_Hidden_Draw() ((void)0)
 #define I_Web_Page_Hidden() 0
 #define I_Web_Room_Files(text) ((void)0)
+#define I_Web_Report(kind,path) ((void)0)
+#define I_Web_Report_Notes(buf,room) ((void)0)
 #define I_Web_Pwad_Fetch(name,md5hex,size) 0
 #define I_Web_Pwad_Got(path,name,md5hex,size) ((void)0)
 #define I_Web_Pwad_Progress(index,count,name,size,got) ((void)0)

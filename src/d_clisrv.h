@@ -74,6 +74,7 @@
 #include "d_netcmd.h"
 #include "tables.h"
 #include "d_items.h"
+#include "net_report.h"
   // NUMINVENTORYSLOTS, NUMAMMO
 
 //
@@ -136,6 +137,7 @@ typedef enum   {
     PT_REQ_SERVERLEVEL,  // request level info from server
     PT_SERVERLEVEL,   // level info from server
     PT_REQ_CLIENTCFG, // request client config (via NetXCmd)
+    PT_REPORT,        // the problem report (net_report.h)
  // count for table
     NUMPACKETTYPE
 } packettype_t;
@@ -560,6 +562,7 @@ typedef struct
       control_pak_t      control;
       playerstate_pak_t  playerstate;
       levelcfg_pak_t     levelcfg;
+      report_pak_t       report;
            } u;
 
 } netbuffer_t;
@@ -591,6 +594,12 @@ extern consvar_t cv_maxplayers;
 
 //#define PACKET_BASE_SIZE     ((int)&( ((netbuffer_t *)0)->u))
 #define PACKET_BASE_SIZE     offsetof(netbuffer_t, u)
+
+// For net_report.c
+extern const int  NETWORK_VERSION;
+boolean  CL_Playing( void );              // a client in a running game, and nothing is being loaded
+boolean  SV_Node_Playing( byte nnode );   // a client's machine in the game
+const char *  SV_Node_Name( byte nnode );
 //#define FILETX_HEADER_SIZE       ((int)   ((filetx_pak *)0)->data)
 #define FILETX_HEADER_SIZE   offsetof(filetx_pak_t, data)
 
