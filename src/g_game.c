@@ -190,6 +190,7 @@
 
 #include "keys.h"
 #include "i_joy.h"
+#include "g_pad.h"
 #include "w_wad.h"
 #include "z_zone.h"
 
@@ -1038,7 +1039,7 @@ boolean G_InventoryResponder(player_t * ply, byte pind,
   switch (ev->type)
   {
     case ev_keydown:
-      if( ev->data1 == gc[gc_invprev][0] || ev->data1 == gc[gc_invprev][1] )
+      if( ev->data1 == gc[gc_invprev][0] || ev->data1 == gc[gc_invprev][1] || G_Pad_Is( pind, ev->data1, gc_invprev ) )
       {
                 if( ply->st_inventoryTics )
                 {
@@ -1055,7 +1056,7 @@ boolean G_InventoryResponder(player_t * ply, byte pind,
                 ply->st_inventoryTics = 5*TICRATE;
                 goto used_key;
       }
-      else if( ev->data1 == gc[gc_invnext][0] || ev->data1 == gc[gc_invnext][1] )
+      else if( ev->data1 == gc[gc_invnext][0] || ev->data1 == gc[gc_invnext][1] || G_Pad_Is( pind, ev->data1, gc_invnext ) )
       {
                 if( ply->st_inventoryTics )
                 {
@@ -1076,14 +1077,14 @@ boolean G_InventoryResponder(player_t * ply, byte pind,
                 ply->st_inventoryTics = 5*TICRATE;
                 goto used_key;
       }
-      else if( ev->data1 == gc[gc_invuse ][0] || ev->data1 == gc[gc_invuse ][1] ){
+      else if( ev->data1 == gc[gc_invuse ][0] || ev->data1 == gc[gc_invuse ][1] || G_Pad_Is( pind, ev->data1, gc_invuse ) ){
                 goto arm_key;
       }
 
       break;
 
     case ev_keyup:
-      if( ev->data1 == gc[gc_invuse ][0] || ev->data1 == gc[gc_invuse ][1] )
+      if( ev->data1 == gc[gc_invuse ][0] || ev->data1 == gc[gc_invuse ][1] || G_Pad_Is( pind, ev->data1, gc_invuse ) )
       {
           if( keyup_armed[pind] )  // [WDJ] Only if the keydown was not intercepted by some other responder
           {
@@ -1129,8 +1130,8 @@ void G_BuildTiccmd(ticcmd_t* cmd, int realtics, byte pind)
     player_t * this_player;
     int (*gcc)[2];
 
-#define G_KEY_DOWN(k) (gamekeydown[gcc[(k)][0]] || gamekeydown[gcc[(k)][1]])
-#define G_KEY_PRESSED(k) (G_KEY_DOWN(k) || gamekeytapped[gcc[(k)][0]] || gamekeytapped[gcc[(k)][1]])
+#define G_KEY_DOWN(k) (gamekeydown[gcc[(k)][0]] || gamekeydown[gcc[(k)][1]] || G_Pad_Down(pind,(k)))
+#define G_KEY_PRESSED(k) (G_KEY_DOWN(k) || gamekeytapped[gcc[(k)][0]] || gamekeytapped[gcc[(k)][1]] || G_Pad_Tapped(pind,(k)))
 
     angle_t pitch;
 
@@ -1354,6 +1355,10 @@ void G_BuildTiccmd(ticcmd_t* cmd, int realtics, byte pind)
           break;
       }
     }
+#endif
+#ifdef GAMEPAD
+    if( G_Pad_Sticks( pind, cmd, forwardmove[1], sidemove[1], &forward, &side, &pitch ) )
+        keyboard_look[pind] = true;   // it stays there
 #endif
 
 
@@ -1641,7 +1646,8 @@ boolean G_Responder (event_t* ev)
     {
       case ev_keydown:
         if (ev->data1 == KEY_PAUSE  // keyboard
-            || ev->data1 == gamecontrol[gc_pause][0] || ev->data1 == gamecontrol[gc_pause][1] )  // joystick
+            || ev->data1 == gamecontrol[gc_pause][0] || ev->data1 == gamecontrol[gc_pause][1]  // joystick
+            || G_Pad_Is( 0, ev->data1, gc_pause ) || G_Pad_Is( 1, ev->data1, gc_pause ) )
         {
             COM_BufAddText("pause\n");
             goto handled;

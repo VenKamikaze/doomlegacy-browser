@@ -51,6 +51,7 @@
 #include "g_game.h"
 #include "am_map.h"
 #include "g_input.h"
+#include "g_pad.h"
 #include "m_cheat.h"
 #include "p_local.h"
 #include "p_inter.h"
@@ -709,7 +710,8 @@ boolean AM_Responder ( event_t *  ev )
     {
         if (ev->type == ev_keydown
             && (ev->data1 == AM_STARTKEY  // Keyboard
-                || ev->data1 == gamecontrol[gc_automap][0] || ev->data1 == gamecontrol[gc_automap][1]))  // Gamepad buttons
+                || ev->data1 == gamecontrol[gc_automap][0] || ev->data1 == gamecontrol[gc_automap][1]
+                || G_Pad_Is( 0, ev->data1, gc_automap )))  // Gamepad buttons
         {
             //faB: prevent alt-tab in win32 version to activate automap just before minimizing the app
             //         doesn't do any harm to the DOS version
@@ -788,7 +790,7 @@ boolean AM_Responder ( event_t *  ev )
         }
 
         // Gamepad buttons
-        if(ev->data1 == gamecontrol[gc_automap][0] || ev->data1 == gamecontrol[gc_automap][1])
+        if(ev->data1 == gamecontrol[gc_automap][0] || ev->data1 == gamecontrol[gc_automap][1] || G_Pad_Is( 0, ev->data1, gc_automap ))
         {
             AM_Stop ();
         }

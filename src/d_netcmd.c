@@ -130,6 +130,7 @@
 // cv_ vars and settings from many sources, needed by Command_ functions
 #include "hu_stuff.h"
 #include "g_input.h"
+#include "g_pad.h"
 #include "r_local.h"
 #include "r_things.h"
 #include "p_inter.h"
@@ -297,6 +298,9 @@ void D_Register_ClientCommands(void)
     COM_AddCommand("setcontrol", Command_Setcontrol_f, CC_control);
     COM_AddCommand("setcontrol2", Command_Setcontrol2_f, CC_control);
     COM_AddCommand("bindjoyaxis", Command_BindJoyaxis_f, CC_control);
+#ifdef GAMEPAD
+    COM_AddCommand("setpad", Command_Setpad_f, CC_control);
+#endif
 
     COM_AddCommand("version", Command_Version_f, CC_info);
     COM_AddCommand("frags", Command_Frags_f, CC_info);

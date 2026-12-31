@@ -31,6 +31,7 @@
 #include "p_tick.h"
 #include "g_game.h"
 #include "g_input.h"
+#include "g_pad.h"
 #include "d_main.h"
 #include "d_event.h"
 #include "d_clisrv.h"
@@ -223,7 +224,7 @@ void  R_Smooth_After_Tics( tic_t count )
 
 static boolean  control_down( gamecontrols_e k )
 {
-    return gamekeydown[ gamecontrol[k][0] ] || gamekeydown[ gamecontrol[k][1] ];
+    return gamekeydown[ gamecontrol[k][0] ] || gamekeydown[ gamecontrol[k][1] ] || G_Pad_Down( 0, k );
 }
 
 // How the mouse is going to turn player 1's view, as G_BuildTiccmd does it.

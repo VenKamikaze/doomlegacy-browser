@@ -7,6 +7,7 @@ set(SRC_sdl
   filesrch.c
   hwsym_sdl.c
   i_cdmus.c
+  i_gamepad.c
   i_main.c
   i_net.c
   i_sound.c

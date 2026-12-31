@@ -115,7 +115,8 @@ async function menu(env) {
 
 async function floors(env) {
   const one = async (walk) => {
-    const args = ['-file', 'ff.wad', '-warp', '1', '-skill', '3'].concat(walk ? ['-testwalk', '40', String(walk)] : []);
+    // both stand still at the same tic: the water is animated, and two pictures of different moments are less alike
+    const args = ['-file', 'ff.wad', '-warp', '1', '-skill', '3', '-testpause', '300'].concat(walk ? ['-testwalk', '40', String(walk)] : []);
     const both = await Promise.all([[], OPENGL].map((r) => t.open(env, query(r.concat(args), '/freedoom2.wad', '&persist=0&files=/ff.wad'))));
     const pics = await Promise.all(both.map(async (o) => { await play(o.page); await o.page.waitForTimeout(6000); return { png: await shot(o.page), g: await gpu(o.page) }; }));
     const c = await t.analysePng(both[0].page, pics[1].png);

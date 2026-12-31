@@ -100,6 +100,10 @@
 
 #include "keys.h"
 #include "i_joy.h"
+#include "g_pad.h"
+#ifdef GAMEPAD
+#include "i_gamepad.h"
+#endif
 #include "m_argv.h"
 #include "i_web.h"
 
@@ -368,7 +372,7 @@ static int Translate_Xbox_controller_Trigger(Uint8 which, Uint8 axis)
 #ifdef JOYSTICK_SUPPORT
 int I_JoystickNumAxes(int joynum)
 {
-  if (joynum < num_joysticks)
+  if (joynum < num_joysticks && joysticks[joynum])
     return SDL_JoystickNumAxes(joysticks[joynum]);
   else
     return 0;
@@ -376,7 +380,7 @@ int I_JoystickNumAxes(int joynum)
 
 int I_JoystickGetAxis(int joynum, int axisnum)
 {
-  if (joynum < num_joysticks)
+  if (joynum < num_joysticks && joysticks[joynum])
     return SDL_JoystickGetAxis(joysticks[joynum], axisnum);
   else
     return 0;
@@ -460,8 +464,15 @@ void I_GetEvent(void)
       I_GetMouse2Event();
 #endif
 
+#ifdef GAMEPAD
+  I_Pad_Poll();
+#endif
+
   while (SDL_PollEvent(&inputEvent))
   {
+#ifdef GAMEPAD
+      if( I_Pad_Event( &inputEvent ) )  continue;
+#endif
       switch (inputEvent.type)
       {
         case SDL_KEYDOWN:
@@ -895,6 +906,7 @@ void I_StartupMouse( boolean play_mode )
 }
 
 
+#ifndef GAMEPAD   // else i_gamepad.c
 #ifdef JOYSTICK_SUPPORT
 // Initialize joysticks and print information.
 static void I_JoystickInit(void)
@@ -957,6 +969,7 @@ static void I_ShutdownJoystick(void)
   
   CONS_Printf("Joystick subsystem closed cleanly.\n");
 }
+#endif
 
 
 /// initialize SDL
@@ -966,7 +979,11 @@ void I_SysInit(void)
   I_Web_Init();  // browser build: before SDL_Init
 
   // Initialize Audio as well, otherwise DirectX can not use audio
+#ifdef GAMEPAD
+  if( SDL_Init(SDL_INIT_AUDIO | SDL_INIT_VIDEO) != 0 )  // joysticks: I_Pad_Init
+#else
   if( SDL_Init(SDL_INIT_AUDIO | SDL_INIT_VIDEO | SDL_INIT_JOYSTICK) != 0 )
+#endif
   {
       CONS_Printf(" Couldn't initialize SDL: %s\n", SDL_GetError());
       D_Quit_Save( QUIT_shutdown );
@@ -985,7 +1002,11 @@ void I_SysInit(void)
 
 #ifdef JOYSTICK_SUPPORT
   // Initialize the joystick subsystem.
+#ifdef GAMEPAD
+  I_Pad_Init();
+#else
   I_JoystickInit();
+#endif
 #endif
 }
 
@@ -1695,7 +1716,11 @@ void I_RemoveExitFunc(void (*func)(void))
 // Shutdown joystick and other interfaces, before I_ShutdownGraphics.
 void I_Shutdown_IO(void)
 {
+#ifdef GAMEPAD
+    I_Pad_Shutdown();
+#else
     I_ShutdownJoystick();
+#endif
 }
 
 //

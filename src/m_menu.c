@@ -182,6 +182,7 @@
 #include "hu_stuff.h"
 #include "g_game.h"
 #include "g_input.h"
+#include "g_pad.h"
 
 #include "m_argv.h"
 
@@ -581,6 +582,9 @@ menu_t MainDef, SoundDef, EpiDef, NewDef,
   ControlDef, ControlDef2, ControlDef3, MControlDef,
 #ifdef JOYSTICK_SUPPORT
   JoystickOptionsDef,
+#endif
+#ifdef GAMEPAD
+  PadOptionsDef,
 #endif
   OptionsDef, EffectsOption1Def, EffectsOption2Def, AdvOption1Def, AdvOption2Def,
   GameOptionDef, MenuOptionsDef, LightingDef, BotDef,
@@ -2478,6 +2482,50 @@ menu_t  MouseOptionsDef =
 };
 
 #ifdef JOYSTICK_SUPPORT
+#ifdef GAMEPAD
+// Gamepads (g_pad.c)
+static void  M_Setup_Pad_Controls( int choice );
+static void  M_DrawPadOptions( void );
+
+static void  M_Pad_Defaults( int choice )
+{
+    G_Pad_Defaults();
+    M_SimpleMessage( "The gamepad's buttons are\nas they were at first.\n\nPress a key\n" );
+}
+
+menuitem_t PadOptionsMenu[]=
+{
+    {IT_STRING | IT_CVAR, 0, "Use Gamepads"     , &cv_gamepad       , 0},
+    {IT_STRING | IT_CVAR
+     | IT_CV_SLIDER     , 0, "Turn Speed"       , &cv_padturn       , 0},
+    {IT_STRING | IT_CVAR, 0, "Look Up and Down" , &cv_padlook       , 0},
+    {IT_STRING | IT_CVAR
+     | IT_CV_SLIDER     , 0, "Dead Zone"        , &cv_paddeadzone   , 0},
+    {IT_STRING | IT_CVAR, 0, "Swap Sticks"      , &cv_padswap       , 0},
+    {IT_STRING | IT_CVAR, 0, "First Pad Plays", &cv_padplayer     , 0},
+    {IT_CALL | IT_WHITESTRING, 0, "Buttons >>"  , M_Setup_Pad_Controls, 'b'},
+    {IT_CALL | IT_WHITESTRING, 0, "Default Buttons", M_Pad_Defaults , 'd'},
+};
+
+menu_t  PadOptionsDef =
+{
+    "M_OPTTTL",
+    "Gamepad Options",
+    PadOptionsMenu,
+    M_DrawPadOptions,
+    NULL,
+    sizeof(PadOptionsMenu)/sizeof(menuitem_t),
+    60,52,
+    0
+};
+
+static void  M_DrawPadOptions( void )
+{
+    M_DrawGenericMenu();
+    V_DrawString( PadOptionsDef.x, PadOptionsDef.y - 14, V_WHITEMAP, I_Pad_Status() );
+}
+#endif
+
 //===========================================================================
 //                        Joystick OPTIONS MENU
 //===========================================================================
@@ -3048,6 +3096,9 @@ menuitem_t MControlMenu[]=
     {IT_SUBMENU | IT_WHITESTRING, 0,"Second Mouse config >>", &SecondMouseCfgdef, 0},
     {IT_CALL | IT_WHITESTRING, 0,"Player1 Controls >>", M_Setup_P1_Controls, '1'},
     {IT_CALL | IT_WHITESTRING, 0,"Player2 Controls >>", M_Setup_P2_Controls, '2'},
+#ifdef GAMEPAD
+    {IT_SUBMENU | IT_WHITESTRING, 0,"Gamepad Options >>" ,&PadOptionsDef   , 'g'},
+#endif
 #ifdef JOYSTICK_SUPPORT   
     {IT_SUBMENU | IT_WHITESTRING, 0,"Joystick Options >>" ,&JoystickOptionsDef   , 'j'},
 #endif
@@ -3196,6 +3247,17 @@ void M_Setup_P2_Controls(int choice)
     Push_Setup_Menu(&ControlDef);
 }
 
+#ifdef GAMEPAD
+#define CONTROLS_PAD  2   // controls_player: the gamepads' buttons, for both players
+static void  M_Setup_Pad_Controls( int choice )
+{
+    controls_player = CONTROLS_PAD;
+    setupcontrols = padcontrol;
+    currentMenu->lastOn = itemOn;
+    Push_Setup_Menu( &ControlDef );
+}
+#endif
+
 
 //
 //  Draws the Customized Controls menu
@@ -3211,6 +3273,9 @@ void M_DrawControl(void)
     M_DrawGenericMenu();
 
     M_CentreText (ControlDef.y-12,
+#ifdef GAMEPAD
+        (controls_player == CONTROLS_PAD) ? "GAMEPAD: A TO CHANGE, X TO CLEAR" :
+#endif
         (controls_player ? "PLAYER2: ENTER TO CHANGE, BACKSPACE TO CLEAR" :
                            "PLAYER1: ENTER TO CHANGE, BACKSPACE TO CLEAR") );
 
@@ -3254,6 +3319,21 @@ void M_ChangecontrolResponse(event_t* ev)
     int        control;
     int        found;
     int        ch=ev->data1;
+
+#ifdef GAMEPAD
+    // A gamepad's button is for the gamepad's controls, and nothing else is.
+    if( controls_player == CONTROLS_PAD || (ev->type == ev_keydown && G_Pad_Button( ch ) >= 0) )
+    {
+        if( ev->type != ev_keydown )  return;
+        if( ch != KEY_ESCAPE )
+        {
+            if( controls_player != CONTROLS_PAD || G_Pad_Button( ch ) < 0 )  return;  // wait for one that fits
+            G_Pad_Assign( controltochange, G_Pad_Button( ch ) );
+        }
+        M_StopMessage(0);
+        return;
+    }
+#endif
 
     // The new key for a control function.
     // ESCAPE cancels assignment.
@@ -3362,6 +3442,9 @@ void M_ChangeControl(int choice)
 {
     controltochange = currentMenu->menuitems[choice].alphaKey;
     snprintf (msgtmp, MSGTMP_LEN,
+#ifdef GAMEPAD
+              (controls_player == CONTROLS_PAD) ? "Press the gamepad's button for\n%s\nESC on the keyboard for Cancel" :
+#endif
               "Hit the new key for\n%s\nESC for Cancel", currentMenu->menuitems[choice].text);
     msgtmp[MSGTMP_LEN-1] = '\0';
 
@@ -5558,6 +5641,31 @@ boolean M_Change_cvar_string(int key, char ch)
 
 
 
+#ifdef GAMEPAD
+// What a button of a gamepad is in the menu, whatever it does in the game.
+static uint16_t  M_Pad_Key( uint16_t key )
+{
+    int  button = G_Pad_Button( key );
+    if( button < 0 )  return key;
+    if( ! menuactive )
+        return (G_Pad_Is( 0, key, gc_menuesc ) || G_Pad_Is( 1, key, gc_menuesc )) ? KEY_ESCAPE : key;
+    switch( button )
+    {
+     case PAD_A:      return KEY_ENTER;
+     case PAD_B:
+     case PAD_START:  return KEY_ESCAPE;     // back, and out of the menu
+     case PAD_X:      return KEY_BACKSPACE;
+     case PAD_UP:     return KEY_UPARROW;
+     case PAD_DOWN:   return KEY_DOWNARROW;
+     case PAD_LEFT:   return KEY_LEFTARROW;
+     case PAD_RIGHT:  return KEY_RIGHTARROW;
+     case PAD_LB:     return KEY_PGUP;       // the lists of saved games
+     case PAD_RB:     return KEY_PGDN;
+     default:         return KEY_NULL;
+    }
+}
+#endif
+
 //
 // M_Responder
 //
@@ -5594,6 +5702,9 @@ boolean M_Responder (event_t* ev)
         {
             button_key = key;  // mouse or joystick
 
+#ifdef GAMEPAD
+            key = M_Pad_Key( key );
+#endif
             // Menu slider, all buttons of mouse1, 1st button of mouse2 ???
             if( key <= KEY_MOUSE2 )
                 button_down = 1;
@@ -5724,6 +5835,11 @@ boolean M_Responder (event_t* ev)
 
           case KEY_ENTER:
             edit_enable = 0;
+#ifdef GAMEPAD
+            // It has no letters: the map's name will do.
+            if( ! edit_buffer[0] && G_Pad_Button( button_key ) >= 0 )
+                snprintf( edit_buffer, SAVESTRINGSIZE, "%s", G_BuildMapName( gameepisode, gamemap ) );
+#endif
             if (edit_buffer[0])
             {
                 strcpy(&savegamedisp[slotindex].desc[0], edit_buffer);
@@ -6098,6 +6214,11 @@ boolean M_Responder (event_t* ev)
         {
             S_StartSound(menu_sfx_val);
             // detach any keys associated to the game control
+#ifdef GAMEPAD
+            if( controls_player == CONTROLS_PAD )
+                G_Pad_Clear( currentMenu->menuitems[itemOn].alphaKey );
+            else
+#endif
             G_Clear_ControlKeys (setupcontrols, currentMenu->menuitems[itemOn].alphaKey);
             goto ret_true;
         }
@@ -7088,6 +7209,14 @@ consvar_t * menu_command_cvar_list[] =
   &cv_joy_double,
 #endif
   &cv_joy_deadzone,
+#ifdef GAMEPAD
+  &cv_gamepad,
+  &cv_padturn,
+  &cv_padlook,
+  &cv_paddeadzone,
+  &cv_padswap,
+  &cv_padplayer,
+#endif
 
 #ifdef SDL2
   &cv_sdl2_textchar,

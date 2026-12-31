@@ -60,6 +60,7 @@
 #include "d_net.h"
 #include "console.h"
 #include "i_joy.h"
+#include "g_pad.h"
 #include "i_system.h"
 
 
@@ -575,6 +576,11 @@ static char keynamestr[8];
         return keynamestr;
     }
 
+#ifdef GAMEPAD
+    if( G_Pad_KeyName( keynum ) )
+        return (char*) G_Pad_KeyName( keynum );
+#endif
+
     // find a description for special keys
     for (j=0;j<NUMKEYNAMES;j++)
     {
@@ -597,6 +603,11 @@ int G_KeyStringtoNum(char *keystr)
 
     if(keystr[1]==0 && keystr[0]>' ' && keystr[0]<='z')
         return keystr[0];
+
+#ifdef GAMEPAD
+    if( G_Pad_KeyNum( keystr ) )
+        return G_Pad_KeyNum( keystr );
+#endif
 
   retry_search:
     // caseless comparison, uppercase or lowercase input will work
@@ -691,6 +702,9 @@ void G_Controldefault(void)
     gamecontrol[gc_menuesc    ][0]=KEY_JOY0BUT7; // Start button on Xbox360 controllers
     gamecontrol[gc_pause      ][0]=KEY_JOY0BUT6; // Back button on Xbox360 controllers
     gamecontrol[gc_automap    ][0]=KEY_JOY0BUT8;
+#ifdef GAMEPAD
+    G_Pad_Defaults();
+#endif
 }
 
 void G_SaveKeySetting(FILE *f)
@@ -731,6 +745,9 @@ void G_SaveKeySetting(FILE *f)
         fprintf(f, "bindjoyaxis %d %d %d %d %f\n",
                 jb.joynum, jb.axisnum, jb.playnum, (int)(jb.action), jb.scale);
     }
+#endif
+#ifdef GAMEPAD
+    G_Pad_SaveSettings( f );
 #endif
 }
 
@@ -836,14 +853,23 @@ void Command_BindJoyaxis_f()
   }
 
   jb.joynum  = atoi( carg.arg[1] );
+#ifdef GAMEPAD
+  // It can come later, and the config file must not lose its bindings when it is not there.
+  if(jb.joynum < 0 || jb.joynum >= MAX_JOYSTICKS)
+#else
   if(jb.joynum < 0 || jb.joynum >= num_joysticks)
+#endif
   {
     CONS_Printf("Attempting to bind/release non-existent joystick %d.\n", jb.joynum);
     return;
   }
 
   jb.axisnum = (carg.num >= 3) ? atoi( carg.arg[2] ) : -1;
-  if(jb.axisnum < -1 || jb.axisnum >= I_JoystickNumAxes(jb.joynum))
+  int num_axes = I_JoystickNumAxes(jb.joynum);
+#ifdef GAMEPAD
+  if(num_axes <= 0)  num_axes = 256;  // it is not there (yet)
+#endif
+  if(jb.axisnum < -1 || jb.axisnum >= num_axes)
   {
     CONS_Printf("Attempting to bind/release non-existent axis %d.\n", jb.axisnum);
     return;

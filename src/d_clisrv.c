@@ -164,6 +164,7 @@
 #include "r_things.h"
   // skins
 #include "g_input.h"
+#include "g_pad.h"
   // gamecontrol
 #include "s_sound.h"
   // StartSound
@@ -3217,6 +3218,10 @@ boolean  D_WaitPlayer_Response( int key )
     if( key == gamecontrol[gc_pause][0] || key == gamecontrol[gc_pause][1]
         || (key >= KEY_JOY0BUT2 && key <= KEY_JOY0BUT5 ) )
         key = 's';
+#ifdef GAMEPAD
+    if( G_Pad_Button( key ) == PAD_X || G_Pad_Button( key ) == PAD_Y )
+        key = 's';
+#endif
    
     // User response handler
     switch( key )

@@ -76,6 +76,7 @@
 
 #include "g_game.h"
 #include "g_input.h"
+#include "g_pad.h"
 
 #include "i_video.h"
 
@@ -444,7 +445,7 @@ void HU_Ticker(void)
     if( deathmatch )
     {
         if (gamekeydown[gamecontrol[gc_scores][0]] ||
-            gamekeydown[gamecontrol[gc_scores][1]] )
+            gamekeydown[gamecontrol[gc_scores][1]] || G_Pad_Down( 0, gc_scores ) || G_Pad_Down( 1, gc_scores ) )
             hu_showscores = !chat_on;
         else
             hu_showscores = playerdeadview; //hack from P_DeathThink()
@@ -544,7 +545,7 @@ boolean HU_Responder (event_t *ev)
   if (!chat_on)
   {
       // enter chat mode
-      if (key == gamecontrol[gc_talkkey][0] || key == gamecontrol[gc_talkkey][1])
+      if (key == gamecontrol[gc_talkkey][0] || key == gamecontrol[gc_talkkey][1] || G_Pad_Is( 0, key, gc_talkkey ))
       {
 #ifdef SDL2
           // [WDJ] Beware that another event with the ev_textchar translation of the key

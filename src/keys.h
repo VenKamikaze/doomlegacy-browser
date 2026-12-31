@@ -20,6 +20,14 @@
 #ifndef KEYS_H
 #define KEYS_H
 
+// The buttons of a gamepad, named by their place on an Xbox one.  In SDL's order, up to PAD_TOUCH.
+enum {
+  PAD_A, PAD_B, PAD_X, PAD_Y, PAD_BACK, PAD_GUIDE, PAD_START, PAD_LS, PAD_RS, PAD_LB, PAD_RB,
+  PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT, PAD_MISC, PAD_P1, PAD_P2, PAD_P3, PAD_P4, PAD_TOUCH,
+  PAD_LT, PAD_RT,
+  NUM_PAD_BUTTONS
+};
+
 enum aux_controller_e
 {
   MOUSEBUTTONS =  8,
@@ -239,6 +247,11 @@ enum key_input_e
   KEY_JOY3BUT0DBL = KEY_JOY0BUT0DBL + JOYBUTTONS,
   KEY_JOYLASTDBL  = KEY_JOY0BUT0DBL + JOYBUTTONS - 1,
 #endif
+
+  // Gamepads (g_pad.c): the buttons of player 1's, then of player 2's in split screen
+  KEY_PAD0,
+  KEY_PAD1 = KEY_PAD0 + NUM_PAD_BUTTONS,
+  KEY_PADLAST = KEY_PAD1 + NUM_PAD_BUTTONS - 1,
 
   // number of total 'button' inputs, includes keyboard keys, plus virtual
   // keys (mousebuttons and joybuttons become keys)

@@ -56,6 +56,10 @@ doomlegacy -iwad doom1.wad -relay relay.example.org:7777                        
 - **Hosting.** Host as usual: **Room** says which PWADs the room uses, in order, with their sizes, so you can tell the others. The host sends each file to a joiner that lacks it (about 370 KB/s through the relay: 5 MB in 14 s, 20 MB in under a minute), and sends nothing that does not start with `PWAD`.
 - **Failures** (on the joiner's page): "The host's file X is 40.0 MB, more than this page takes (64.0 MB in all)", "The host does not send X: it is an IWAD", "The file X from the host did not arrive intact", "you have X loaded and the host does not", "The host left, or can no longer be reached".
 
+## A gamepad
+
+Plug it in and press a button on it: that is when a browser shows it to the page. The left stick moves (all the way is running), the right one turns and looks. As on an Xbox gamepad: right trigger fires, A or X opens doors, B or the left trigger jumps, the shoulder buttons change the weapon, Y takes the best one, Back is the map, Start the menu. In the menu, A chooses and B goes back. **Options > Setup Controls > Gamepad Options** changes all of it.
+
 ## The picture
 
 The game draws a frame for each one that your display shows. On a slow computer, or to spare a battery, turn it off: **Options > Video Options > Smooth Motion** (35 frames a second). Each player chooses for themselves.

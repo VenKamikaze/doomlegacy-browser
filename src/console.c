@@ -83,6 +83,7 @@
 #include "net_report.h"
 #include "g_game.h"
 #include "g_input.h"
+#include "g_pad.h"
   // keys.h, gc_console
 #include "hu_stuff.h"
 #include "s_sound.h"
@@ -717,7 +718,7 @@ static int     comskips,varskips;
 
     // Detect console activate key (user definable).
     if (key == gamecontrol[gc_console][0] ||
-        key == gamecontrol[gc_console][1] )   goto toggle_console;
+        key == gamecontrol[gc_console][1] || G_Pad_Is( 0, key, gc_console ) )   goto toggle_console;
 
     if (! console_ready)
     {

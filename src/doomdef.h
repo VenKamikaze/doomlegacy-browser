@@ -227,6 +227,11 @@
 // XBOX controller
 #define XBOX_CONTROLLER
 
+// Gamepads that come and go, with a layout of their own (g_pad.c)
+#if defined(JOYSTICK_SUPPORT) && defined(SMIF_SDL) && defined(SDL2)
+#define GAMEPAD
+#endif
+
 // Second mouse
 #define MOUSE2
 

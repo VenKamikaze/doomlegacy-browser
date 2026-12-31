@@ -33,7 +33,7 @@ OPTLEV   ?= -O2
 CC       := emcc
 
 SRC_MAIN := screen v_video r_draw r_plane r_segs r_sky r_things r_splats \
-  r_model r_modelfile r_modelsw r_hires r_hiressw r_light32 r_smooth w_pk3 r_bsp r_data r_main z_zone p_sight p_mobj p_enemy p_user p_inter p_pspr \
+  r_model r_modelfile r_modelsw r_hires r_hiressw r_light32 r_smooth g_pad w_pk3 r_bsp r_data r_main z_zone p_sight p_mobj p_enemy p_user p_inter p_pspr \
   p_lights p_ceilng p_doors p_plats p_floor p_spec p_switch p_genlin p_telept \
   p_tick p_fab p_info p_setup p_blockmap p_extnodes p_map p_maputl p_heretic \
   p_hsight p_chex umapinfo sb_bar hu_stuff st_lib st_stuff t_array t_func \
@@ -42,7 +42,7 @@ SRC_MAIN := screen v_video r_draw r_plane r_segs r_sky r_things r_splats \
   am_map md5 m_menu m_misc m_argv m_bbox m_fixed m_swap m_cheat m_random \
   console command p_saveg tables info infoext dstrings dehacked w_wad w_zip \
   d_netcmd d_clisrv d_net d_netfil i_tcp d_items d_main test_dump d_coop net_report
-SRC_SDL  := i_system i_video i_sound i_net filesrch endtxt i_main i_web
+SRC_SDL  := i_system i_video i_sound i_net filesrch endtxt i_main i_web i_gamepad
 SRC_UMI  := doom_umi_api doom_umi_parser doom_umi_lexer doom_umi_keywords
 # OPL music (brief M1): Chocolate Doom's OPL player and Nuked OPL3, in src/opl/.
 SRC_OPL  := opl opl_sdl opl_queue opl3 midifile memio mus2mid i_oplmusic opl_test

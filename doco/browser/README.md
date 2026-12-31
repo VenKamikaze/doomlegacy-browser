@@ -47,9 +47,10 @@ The goal is Doom Legacy playable in a browser (Emscripten/WASM), **with its musi
 | 17 | [Co-op saves](17-coop-saves.md): the host's saved game for the whole room, an autosave at each level, Download and Add on the page | done (30 Dec 2026); play-test pending |
 | 18 | [The page's look](18-page-look.md): one Doom menu as the start screen, dressed from the visitor's own game file; one bar under the picture | done (30 Dec 2026) |
 | 19 | [Smooth motion](19-smooth-motion.md): a frame for each of the display's, between the game's 35 tics a second; in Video Options, on by default | done (31 Dec 2026) |
+| 20 | [Gamepads](20-gamepads.md): plugged in at any time, a layout to start with, and a menu for it; in the browser and natively | done (31 Dec 2026); play-test with a real gamepad pending |
 | — | Join links name the host's IWAD ([14](14-public-rooms.md), L159); Escape in full screen is the game's (L160) | done (30 Dec 2026) |
 
-**Next, to talk about first** (the user, 31 Dec 2026): the room stays alive when the host's connection drops, and another player takes over; gamepads; newer mods (DSDHacked's larger limits).
+**Next, to talk about first** (the user, 31 Dec 2026): the room stays alive when the host's connection drops, and another player takes over; newer mods (DSDHacked's larger limits). `myhouse.pk3` was looked at and is not one of them: it is made for GZDoom alone (UDMF maps, line portals, ZScript), none of which this engine has.
 
 ## Settled decisions
 
