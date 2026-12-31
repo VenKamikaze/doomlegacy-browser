@@ -724,6 +724,73 @@ SCENARIOS['room'] = { desc: 'AC2: a browser host with PWADs; a browser joiner wi
   await w.close();
 } };
 
+// The game cannot put a host's PWADs away (bugs.md L127): the way back to the start screen is a new page.
+SCENARIOS['back'] = { desc: 'after a room with PWADs, Leave game and "Start screen" give a page without them, with the same game file; not while a problem report is unsaved', run: async () => {
+  makePwads([]);
+  const w = await newWorld();
+  const h = await hostWithList(w, ['res.wad'], { args: LUMPS });
+  if (!h) { return; }
+  const { A, code } = h;
+  const join = async (name, o) => {
+    const m = await openPage(w, name, Object.assign({ query: 'join=' + code, args: LUMPS }, o || {}));
+    if (o && o.pick) { await m.page.setInputFiles('#pick', o.pick); await L.waitState(m.page, ['ready'], 30000); }
+    await clickStart(m);
+    check(!!(await waitPlayers(m, 2, 90000)), name + ' is in the room', JSON.stringify(await m.panel()));
+    return m;
+  };
+  const fresh = (m) => waitFor(async () => { try { return await m.page.evaluate(() => (window.dlState === 'ready' && !window.dlStarts ? { url: location.search, msg: document.getElementById('onlinemsg').textContent,
+    msgShown: document.getElementById('onlinemsg').checkVisibility(), start: document.getElementById('start').textContent, data: window.dlData && window.dlData.name, host: document.getElementById('hostbox').checkVisibility() } : null)); } catch (e) { return null; } }, 20000);
+  const files = (t) => testLines(t).filter((l) => /wadfile/.test(l)).map((l) => l.split(' ')[3]);
+
+  const B = await join('B');
+  await L.click(B.page, '#leavebtn');
+  let s = await fresh(B);
+  check(!!s && !/join=/.test(s.url) && /test=1/.test(s.url) && s.start === 'Single player' && s.host && s.msgShown && s.msg === 'You left the game.', 'Leave game: a new page at its start screen, which says "You left the game."', JSON.stringify(s));
+  check(!!(await waitPlayers(A, 1, 15000)), 'the host sees at once that B left', JSON.stringify(await A.panel()));
+  await B.page.click('#start');
+  check(!!(await waitFor(async () => files(await B.out()).length, 30000)) && files(await B.out()).join() === 'doom1.wad,legacy.wad', 'a game for one there has none of the host\'s files', files(await B.out()).join());
+  await B.kill();
+
+  // a problem report that is not saved keeps the page; the next game that is chosen loads it anew
+  const C = await join('C');
+  await C.page.evaluate(() => window.DlReport.game(0));
+  await L.click(C.page, '#leavebtn');
+  await sleep(1500);
+  check(await C.page.evaluate(() => window.dlState === 'running' && !document.getElementById('overlay').hidden && window.DlReport.unsaved()), 'with an unsaved problem report the page stays');
+  await L.reveal(C.page, '#hostskill');
+  await C.page.selectOption('#hostskill', '4'); await C.page.selectOption('#hostmode', '1');
+  await C.page.click('#hostbtn');
+  s = await fresh(C);
+  check(!!s && /[?&]host/.test(s.url) && s.start === 'Host a game', 'then Host game loads the page anew, with hosting first', JSON.stringify(s));
+  check(await C.page.evaluate(() => document.getElementById('hostskill').value + document.getElementById('hostmode').value) === '41', 'and the choices are still there');
+  await C.kill();
+
+  // the host ends the game
+  const D = await join('D');
+  await A.quit(); await A.waitEnd(15000);
+  const n = await waitFor(async () => { const x = await D.net(); return x && x.kind === 3 && x.say ? x : null; }, 40000);
+  check(!!n && /mods stay loaded until you go back to the start screen/.test(n.say), 'when the host ends the game the page says that its mods stay: "' + (n && n.say) + '"');
+  check((await D.page.textContent('#playagain')) === 'Start screen', 'and the button is "Start screen"');
+  await D.page.click('#playagain');
+  s = await fresh(D);
+  check(!!s && !/join=/.test(s.url) && s.start === 'Single player' && !s.msgShown, 'which gives the new page', JSON.stringify(s));
+  await D.kill(); await A.kill();
+
+  // the game file of the link stays, though the site's own is another
+  const FD1 = path.join(root, 'testdata', 'freedoom1.wad');
+  const h2 = await hostWithList(w, ['map-a.wad'], { iwad: '/freedoom1.wad' });      // (res.wad has Doom's texture names)
+  if (!h2) { return; }
+  const E = await openPage(w, 'E', { query: 'game=freedoom1.wad&join=' + h2.code, params: { iwad: '', raw: '' } });
+  await E.page.setInputFiles('#pick', FD1); await L.waitState(E.page, ['ready'], 30000);
+  await clickStart(E);
+  check(!!(await waitPlayers(E, 2, 90000)), 'E joins a Freedoom room with its own copy', JSON.stringify(await E.panel()));
+  await L.click(E.page, '#leavebtn');
+  s = await fresh(E);
+  check(!!s && s.data === 'freedoom1.wad' && s.start === 'Single player', 'and after Leave game the page still has that game', JSON.stringify(s));
+  check([B, C, D, E].every((m) => !m.errors.length), 'no page error', JSON.stringify([B, C, D, E].map((m) => m.errors)));
+  await w.close();
+} };
+
 SCENARIOS['mixed'] = { desc: 'fix round 1: a joiner whose store has one of the host\'s three files gets the other two from the host: the page counts "1 of 2", "2 of 2"', run: async () => {
   makePwads([]);
   const w = await newWorld();

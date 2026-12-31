@@ -658,7 +658,9 @@
   }
 
   // The game holds a file it checked (its MD5 is the host's): keep it for the next join.
+  var hosts = false;            // the running game has loaded files of a host, and cannot put them away (bugs.md L127)
   function keepForLater(path, name, md5hex, size) {
+    hosts = true;
     var p = getIndex(md5hex).then(function (r) {
       if (r) { r.used = Date.now(); return putIndex(r); }
       var bytes;
@@ -723,6 +725,7 @@
       return ['-file'].concat(list.map(function (e) { return dir + '/' + e.name; }));
     },
     list: function () { return list.slice(); },
+    hosts: function () { return hosts; },
     maps: function () {
       return [];   // the lobby reads the maps of each file itself (it has the file system)
     },

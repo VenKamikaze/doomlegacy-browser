@@ -426,6 +426,7 @@
   var loadCtl = null;
   var lastRequest = {};
   var wantGame = '', wantRoom = '';             // the IWAD (its name) of the room that is to be joined, from the link
+  var lastWant = '';                            // the loaded file was asked for by name: a page without a link would load another
 
   function bytesText(n) { return (n / 1048576).toFixed(1) + ' MB'; }
 
@@ -509,6 +510,8 @@
     if (dataName && dataName !== r.name && exists(WORK_DIR + '/' + dataName)) { FS.unlink(WORK_DIR + '/' + dataName); }
     FS.writeFile(WORK_DIR + '/' + r.name, r.bytes);
     dataName = r.name;
+    lastWant = wantGame;
+    if (!wantRoom) { wantGame = ''; }          // a page that came back to its start screen (lobby.js): any other file may follow
     window.dlData = { source: r.source, from: r.from, name: r.name, game: r.game, size: r.size, sha256: r.sha256, cached: r.cached,
                       notes: r.notes.slice(), hashMs: r.hashMs, hashHow: r.hashHow, downloadMs: r.downloadMs, url: r.url, fileName: r.fileName,
                       persistent: window.dlPersistent };
@@ -533,7 +536,7 @@
     setState('nodata');
     window.dlData = { error: e && e.kind ? e.kind : 'unknown', message: msg };
     if (window.dlData.error === 'want') {
-      showStatus(msg + '\nTo join room ' + wantRoom + ', choose your own copy of it. It stays in this browser.', true);
+      showStatus(!wantRoom ? 'This browser no longer has the game file ' + wantGame + '. Choose your own copy of it.' : msg + '\nTo join room ' + wantRoom + ', choose your own copy of it. It stays in this browser.', true);
       dataUi();
       document.getElementById('plainlink').hidden = false;
       return;
@@ -937,7 +940,8 @@
   if (window.DlLobby) {
     DlLobby.init({ relay: NET.relay, note: NET.note, direct: NET.direct, forceDirect: TEST && LOOPBACK ? params.get('direct') : null,
                    publicRooms: NET.publicRooms, forcePublic: TEST && LOOPBACK ? params.get('public') : null, start: start, started: function () { return running; },
-                   want: function (game, code) { wantGame = game; wantRoom = code; }, reload: function () { loadData(); } });
+                   want: function (game, code) { wantGame = game; wantRoom = code; }, reload: function () { loadData(); },
+                   wanted: function () { return !!lastWant; }, flush: syncNow });
   }
 
   // ---- Load the game ----------------------------------------------------------------------------------

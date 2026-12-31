@@ -12,6 +12,7 @@
   var notes = [];
   var getFs = null, running = null, command = null;
   var waiting = 0;
+  var unsaved = false;          // the game had a problem, and its report is not saved yet
 
   function note(text) {
     notes.push(new Date().toTimeString().slice(0, 8) + ' ' + text);
@@ -38,6 +39,7 @@
     a.click();
     a.remove();
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 60000);
+    unsaved = false;
     say('Saved as ' + name + '.');
   }
 
@@ -59,6 +61,7 @@
   // From the game: 0 something went wrong and is kept, 1 the file is there, 2 it could not be made
   function game(kind, path) {
     if (kind === 0) {
+      unsaved = true;
       show();
       $('netrow').appendChild($('reportrow'));       // out of the drawer, so that it is seen
       say('The game had a problem. This file helps to find out why; the host\'s has everybody\'s part.');
@@ -85,6 +88,7 @@
       window.addEventListener('offline', function () { note('offline'); });
     },
     note: note,
+    unsaved: function () { return unsaved; },
     page: page,
     game: game,
     show: show,                   // there has been a network game in this page

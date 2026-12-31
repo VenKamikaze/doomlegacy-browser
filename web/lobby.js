@@ -66,9 +66,50 @@
   }
   function startPageLink() { return location.origin + location.pathname; }
 
+  // ---- A fresh page -----------------------------------------------------------------------------------------
+  //
+  // A game that joined a host with PWADs keeps them until the page is loaded again: the game cannot put a file away (bugs.md
+  // L127). So the way back to the start screen is a new page then, without ?host and ?join. What it should say, and the game
+  // that was loaded, go through the tab's own storage. Not while a problem report waits to be saved, and not with a game file
+  // that this browser could not keep: then the next game that is chosen does it, or nothing does.
+
+  var AGAIN_KEY = 'dlAgain';
+  function mustReload() {
+    var d = window.dlData || {};
+    return !!(cfg && cfg.started() && DlPwads.hosts() && !(d.source === 'picked' && !d.cached));
+  }
+  function reloadPage(query, keep) {
+    var g = DlData.gameParam(iwadPath.split('/').pop());
+    if (cfg.wanted() && g) { keep.game = g; }
+    try { sessionStorage.setItem(AGAIN_KEY, JSON.stringify(keep)); } catch (e) { /* it only says less */ }
+    var q = new URLSearchParams(location.search);
+    ['host', 'join', 'game', 'map'].forEach(function (k) { q.delete(k); });
+    var s = [query, q.toString()].filter(Boolean).join('&');
+    var go = function () { location.replace(location.pathname + (s ? '?' + s : '')); };
+    var flushed = Promise.race([cfg.flush(), new Promise(function (r) { setTimeout(r, 3000); })]);
+    flushed.then(go, go);
+  }
+  // Back to the start screen as a new page. When the game is still in a room, it leaves first and tells the others.
+  function freshStart(say) {
+    openOverlay(say);
+    $('menu').hidden = $('namerow').hidden = true;
+    var since = performance.now();
+    (function wait() {
+      if (net.kind === 2 && performance.now() - since < 3000) { setTimeout(wait, 100); return; }
+      setTimeout(function () { reloadPage('', { say: say }); }, 300);
+    })();
+  }
+  function takeAgain() {
+    var a = null;
+    try { a = JSON.parse(sessionStorage.getItem(AGAIN_KEY)); sessionStorage.removeItem(AGAIN_KEY); } catch (e) { a = null; }
+    return a || {};
+  }
+
   // ---- What the address asks for ----------------------------------------------------------------------------
 
   function readAddress() {
+    again = takeAgain();
+    if (again.game) { cfg.want(DlData.gameParam(again.game), ''); }
     var hasHost = params.has('host');
     var hasJoin = params.has('join');
     if (!hasHost && !hasJoin) { return; }
@@ -182,6 +223,7 @@
     if (/room is full/i.test(t)) { return 'The room is full: no more players can join.'; }
     if (/Incompatible client/i.test(t)) { return 'Different game version: your game and the host\'s are not the same version, so they cannot play together. Ask for the same version.'; }
     if ((m = /Different game data: the host plays (.+?) and you have (.+?)\.\s+Both players/i.exec(t))) { return 'You cannot join this game: the host plays ' + m[1] + ' and you have ' + m[2] + '. Both players need the same game file.'; }
+    if (/you have another version of .+ than the host\./i.test(t)) { return t + ' To choose another copy, load this page again and open Settings.'; }
     // the words of the game's own PWAD notices (src/d_netfil.c) are already plain: shown as they are
     if (/^Different game data: (you have|the host has PWADs)|^Different game version: the host's legacy|^The host's (file|PWADs)|^The host has stopped sending|^The file .* from the host did not|^The file .* from the host is not a PWAD|^The host's file .* is not one this page takes/i.test(t)) { return t; }
     if ((m = /The host does not send (.+?): (it is an IWAD|it is not a PWAD)/i.exec(t))) { return 'The host does not send ' + m[1] + ': ' + m[2] + '. Only PWADs are sent, never game data.'; }
@@ -226,7 +268,7 @@
   }
 
   // The start screen, before the game runs, once the game data is there. page.js calls it from accept().
-  var iwadPath = '', pwadPaths = [], theFS = null;
+  var iwadPath = '', pwadPaths = [], theFS = null, again = {};
   function allMaps() {
     var all = readMaps(theFS, iwadPath);
     pwadPaths.forEach(function (p) {
@@ -251,7 +293,13 @@
     fillMaps();
     var h = $('hostmap');
     if (params.get('map') && maps.indexOf(String(params.get('map')).toUpperCase()) >= 0) { h.value = String(params.get('map')).toUpperCase(); }
+    if (again.host) {
+      $('hostmode').value = again.host.mode; $('hostskill').value = again.host.skill;
+      if (maps.indexOf(again.host.map) >= 0) { h.value = again.host.map; }
+    }
     updateStart();
+    if (again.say) { message(again.say, false); }
+    again = {};
   }
 
   // What the start screen offers, from the relay and the address.
@@ -290,6 +338,11 @@
     DlStay.forget();
     intent = { kind: kind, code: code || '', error: '' };
     message('', false);
+    if (mustReload()) {
+      reloadPage(kind === 'host' ? 'host' : 'join=' + code,
+        kind === 'host' ? { host: { mode: $('hostmode').value, skill: $('hostskill').value, map: $('hostmap').value } } : {});
+      return;
+    }
     if (cfg.started()) {
       // the game is running (we left a game, or came from "Online game..."): send it the lines
       sendCommands(commandsFor(kind, code));
@@ -362,6 +415,7 @@
   function leave() {
     if (!cfg || !cfg.started()) { return; }
     sendCommands(['exitgame']);
+    if (mustReload() && !DlReport.unsaved()) { freshStart('You left the game.'); return; }
     openOverlay('You left the game.');
     renderRoom();
   }
@@ -470,6 +524,7 @@
     setText('morebtn', inRoom ? 'Room' : 'Controls');
     var again = $('playagain');
     again.hidden = !(cfg && cfg.relay && cfg.started() && !overlayOpen && !inRoom && net.kind !== 1);
+    setText('playagain', mustReload() ? 'Start screen' : 'Online game');
     if (!inRoom) { return; }
     setText('roomcode', room.code);
     var link = inviteLink(room.code);
@@ -502,10 +557,11 @@
     net = { kind: kind, text: text };
     var say = $('netsay');
     var p = kind === 3 ? plain(text) : '';
-    DlStay.status(kind, text);
+    var again = DlStay.status(kind, text);
     window.dlNetPlain = p;
     // Under the picture: what a player needs to know. The game's own line is in the drawer.
     say.textContent = p || (kind === 1 || kind === 3 ? text : '');
+    if (kind === 3 && !again && mustReload()) { say.textContent += ' The host\'s mods stay loaded until you go back to the start screen.'; }
     say.hidden = !say.textContent;
     say.className = kind === 3 ? 'bad' : '';
     if (kind !== 2) { room = null; window.dlRoom = null; netPaths(0, 0, 0); netListing(0, 0, 0); }
@@ -544,7 +600,10 @@
       });
     });
     $('leavebtn').addEventListener('click', function () { leave(); });
-    $('playagain').addEventListener('click', function () { openOverlay(''); renderRoom(); });
+    $('playagain').addEventListener('click', function () {
+      if (mustReload() && !DlReport.unsaved()) { freshStart(''); return; }
+      openOverlay(''); renderRoom();
+    });
     $('backtogame').addEventListener('click', closeOverlay);
     var name = $('playername');
     try {

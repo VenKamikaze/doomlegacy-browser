@@ -7,7 +7,7 @@ How to host and join an online game of Doom Legacy in a browser, and with a nati
 1. Open the page and wait for its menu. **Host a game** opens three choices: the mode (co-op or deathmatch), the skill (1 to 5; 3 is the default) and the map. The maps are the ones in the game data you have: no more are offered. You can type **Your name** under the menu: it is what the others see (it is kept in this browser).
 2. Press **Host game** (Tab to it, then Enter, works too). The game starts at once and you play. Others can join while you play: you do not wait for them.
 3. The bar under the picture shows the **room code** (six letters and digits, such as `ABC234`), **Copy invite link** and "Players: 2 of 8". Send the link to your friends. **Room** opens the rest below it: who is in, the game's settings, the link itself, the boxes for the public page and direct connections.
-4. **Leave game** (under **Room**) ends the game for you and takes you back to the start screen, where you can host or join another one without reloading the page. If you were the host, the others are told that the host ended the game.
+4. **Leave game** (under **Room**) ends the game for you and takes you back to the start screen, where you can host or join another one without reloading the page. If you were the host, the others are told that the host ended the game. After a room with the host's PWADs the page loads itself anew for that, so that they are gone.
 
 A link to host: `https://SITE/?host` (the same start screen, and its first line is "Host a game"). A page cannot start by itself: the browser only lets a page play sound after a click.
 
@@ -44,6 +44,7 @@ doomlegacy -iwad doom1.wad -relay relay.example.org:7777                        
 ## Both players need the same game
 
 - **The same game file.** The game is chosen by the IWAD's file name (`doom1.wad`, `freedoom1.wad`, `doom2.wad`...). A joiner whose file is another one is refused: "You cannot join this game: the host plays doom1.wad and you have freedoom1.wad. Both players need the same game file."
+  The version counts too: `doom2.wad` of Doom II 1.666 and of 1.9 are two games. "You have another version of doom2.wad than the host": load the page again and choose the right copy in **Settings**.
 - **The same extra files (PWADs).** The host's PWADs come to you through the room: the game asks the host for each one you do not have and the page shows the download ("Getting the host's PWADs: map-a.wad (1 of 2), 1.2 of 5.0 MB (24%), 360 KB/s"). A file you have already (this page keeps what it downloaded, by its MD5) is not downloaded again. You play with the host's PWADs, in the host's order, not with the list on your own start screen. See [PWADs](#pwads-map-packs-and-mods).
 - **The same game version.** "Different game version: your game and the host's are not the same version". Use the same release of the page and the native game (`NETWORK_VERSION`, in `src/d_clisrv.c`, is the protocol's number).
 

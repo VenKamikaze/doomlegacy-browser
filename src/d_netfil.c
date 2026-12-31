@@ -825,6 +825,18 @@ checkfiles_e  CL_CheckFiles(void)
         GenPrintf( EMSG_warn, "%s\n", net_end_notice );
         return CFR_iwad_error;
     }
+    // The same name is not the same file: Doom II 1.666 and 1.9 have other maps, a modified IWAD has anything.  They would go
+    // out of step (bugs.md L95).
+    if( memcmp( wadfiles[0]->md5sum, cl_fileneed[0].md5sum, 16 ) != 0 )
+    {
+        M_SimpleMessage(va("You cannot connect to this server\n"
+                          "since its %.50s\n"
+                          "is another version than yours\n", wadfilename));
+        snprintf( net_end_notice, sizeof(net_end_notice),
+                  "Different game data: you have another version of %.50s than the host. Both players need the same file.", wadfilename );
+        GenPrintf( EMSG_warn, "%s\n", net_end_notice );
+        return CFR_iwad_error;
+    }
     cl_fileneed[0].status=FS_OPEN;
     // A listed size no file can have (the bitmap of a download, the disk check and the progress all trust it)
     for (i=0; i<cl_num_fileneed; i++)

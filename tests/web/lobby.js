@@ -913,6 +913,18 @@ SCENARIOS['failures'] = { desc: 'every failure of section D: its game line and i
     check(/You cannot connect to this server|Different game data/.test(F.text()), 'other game data: the joiner\'s log says which file differs');
     check(!/TEST: file sent|Requested file/.test(F.text() + A.text()), 'other game data: no file was requested or sent (neither log has a "TEST: file sent" line)');
     check(((await A.panel()) || {}).shown && (await A.panel()).room.names.length === 1, 'and the game in the room is not disturbed');
+    // another file of the same name (bugs.md L95): one byte of a demo differs
+    const other = Buffer.from(fs.readFileSync(DOOM1));
+    other[other.length >> 1] ^= 1;
+    w.ds.set('/v2/doom1.wad', () => ({ body: other, type: 'application/octet-stream' }));
+    const G = await openAt(w, 'G', linkWithPlumbing(w, p.link, 'G').replace('iwad=%2Fdoom1.wad', 'iwad=%2Fv2%2Fdoom1.wad'));
+    await clickStart(G);
+    await expectEnd(G, 'another version of the same game file', /Different game data: you have another version of doom1\.wad than the host\. Both players need the same file/, /another version of doom1\.wad than the host.*open Settings/, 20);
+    const dir = path.join(tmpRoot, 'v2'); fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'doom1.wad'), other);
+    const N = startNative(w, 'Nv2', { iwad: path.join(dir, 'doom1.wad'), args: ['-connect', p.code] });
+    check(!!(await waitFor(async () => /another version of doom1\.wad than the host/.test(N.text()), 30000)), 'and a native joiner is told the same', N.text().split('\n').slice(-4).join(' | '));
+    check((await A.panel()).room.names.length === 1, 'neither got into the room');
     await w.close();
   }
   {
