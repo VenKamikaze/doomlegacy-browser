@@ -96,6 +96,7 @@
 #include "r_hires.h"
 #include "r_hiressw.h"
 #include "r_light32.h"
+#include "r_smooth.h"
 #include "r_model.h"
 #include "r_splats.h"   //faB(21jan):testing
 #include "r_sky.h"
@@ -1348,6 +1349,7 @@ void R_SetupFrame( byte pind, player_t* player )
         {
             viewangle = localangle[pind]; // WARNING : camera use this
             aimingangle=localaiming[pind];
+            R_Smooth_View( pind, player, &viewangle, &aimingangle );  // between two tics, and the mouse's last movement
         }
 
 #ifdef ENABLE_TIRED_RUN
@@ -1380,6 +1382,8 @@ void R_SetupFrame( byte pind, player_t* player )
     // Before R_RenderBSPNode or R_Draw_Masked or R_ProjectSprite
     // Can be camera.mo, viewplayer->mo, or fragglescript script_camera.mo
     viewer_sector = viewmobj->subsector->sector;
+    if( smooth_active )  // the view can be on its way from another sector
+        viewer_sector = R_PointInSubsector( viewx, viewy )->sector;
     viewer_modelsec = viewer_sector->modelsec;
     // [WDJ] modelsec used for more than water, do proper test
     // Use of modelsec is protected by model field, do not test for -1.
@@ -1676,7 +1680,7 @@ void R_RenderPlayerView( byte pind, player_t* player )
     // it uses player->mo (brief 05, bugs.md L104).
     {
         static boolean  test_done = false;
-        if( netgame && ! test_done && gametic > 140 )
+        if( netgame && ! test_done && gametic > 140 && ! smooth_active )  // (as NetUpdate)
         {
             test_done = true;
             printf("vnet: test: ending the network game from the poll\n");  fflush(stdout);
@@ -1719,6 +1723,7 @@ consvar_t * engine_ded_cvar_list[] =
    &cv_models,
    &cv_hires,
    &cv_softcolor,
+   &cv_smooth,
 
     // Default viewheight is changeable,
     // initialized to standard rdraw_viewheight

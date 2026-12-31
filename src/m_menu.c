@@ -177,6 +177,7 @@
 #include "r_local.h"
 #include "r_hires.h"
 #include "r_light32.h"
+#include "r_smooth.h"
 #include "r_model.h"
 #include "hu_stuff.h"
 #include "g_game.h"
@@ -2384,6 +2385,7 @@ menuitem_t VideoOptionsMenu[]=
     {IT_STRING | IT_CVAR
      | IT_CV_SLIDER     ,0,    "Brightness"       , &cv_bright        , 0},
     {IT_STRING | IT_CVAR,0,    "Wait Retrace"     , &cv_vidwait       , 0},
+    {IT_STRING | IT_CVAR,0,    "Smooth Motion"    , &cv_smooth        , 0},
     {IT_STRING | IT_CVAR
      | IT_CV_SLIDER     ,0,    "Screen Size"      , &cv_viewsize      , 0},
 #ifdef FIT_RATIO
@@ -2410,7 +2412,7 @@ menu_t  VideoOptionsDef =
     M_DrawGenericMenu,
     NULL,
     sizeof(VideoOptionsMenu)/sizeof(menuitem_t),
-    60,40,
+    60,32,
     0
 };
 

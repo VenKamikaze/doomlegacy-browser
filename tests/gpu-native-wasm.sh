@@ -9,7 +9,7 @@
 # Each case runs the same command line in the native game (Mesa's software OpenGL, in a virtual X server) and in the wasm
 # game (headless Chromium), takes the game's own screenshot at the same tics, and compares: at most LIMIT % of the pixels may
 # have a colour channel off by more than 32 of 255. Two renderings of the same scene give 0.0 to 0.2 %; the rasterizers
-# differ by a pixel at edges. A screenshot now and then catches the neighbouring frame, so the view stands still at the tics
+# differ by a pixel at edges. The picture is the tic's own (smooth motion off: brief 19 has its own test). A screenshot now and then catches the neighbouring frame, so the view stands still at the tics
 # compared, and the water is in the middle of a step of its animation (8 tics each: tic % 8 = 5). The cases with "ff" use a map with every kind of Legacy 3D floor (tests/tools/make-3dfloor-map.py): it is walked
 # through, and looked at from several places. The cases with "model" have 3D models in place of the sprites
 # (tests/tools/make-model-wad.py), in the GPU renderer and in the software one (-software); the game is paused for the picture, as
@@ -89,7 +89,7 @@ one()     # name, IWAD, tics, arguments
     for t in $3; do
         cmds+=(-testcmd "$t" screenshot); gets+=(--get "$(printf 'DOOM%04d.tga=%s/w%d.tga' $i "$d" $i)"); i=$((i+1)); last=$t
     done
-    local common=($renderer -window -width 640 -height 480 "${args[@]}" "${cmds[@]}" -testquit $((last+3)))
+    local common=(+smoothmotion 0 $renderer -window -width 640 -height 480 "${args[@]}" "${cmds[@]}" -testquit $((last+3)))
     ( cd "$d/n" && LIBGL_ALWAYS_SOFTWARE=1 timeout 90 xvfb-run -a -s "-screen 0 1280x1024x24" "$NATIVE/doomlegacy" -home "$d/n" \
         -iwad "$DATA/$iwad" -nosound -nomusic -noendtext "${common[@]}" ) > "$d/n.log" 2>&1 < /dev/null &
     timeout 100 node tests/tools/run-wasm.js --timeout 90 --wasm "$WASM" --iwad "$DATA/$iwad" "${put[@]}" "${gets[@]}" -- "${common[@]}" > "$d/w.log" 2>&1

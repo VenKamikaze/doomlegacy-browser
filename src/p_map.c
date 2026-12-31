@@ -508,6 +508,7 @@ boolean P_TeleportMove( mobj_t* thing, fixed_t x, fixed_t y, byte stomp )
     thing->dropoffz = tmr_dropoffz;  // MBF
     thing->x = x;
     thing->y = y;
+    thing->smooth_tic = 0;  // it did not move there (r_smooth.c)
 
     P_SetThingPosition (thing);
 

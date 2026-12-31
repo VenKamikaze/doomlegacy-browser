@@ -19,6 +19,7 @@
 #include "m_misc.h"
 #include "r_local.h"
 #include "r_model.h"
+#include "r_smooth.h"
 #include "r_modelfile.h"
 #include "tables.h"
 #include "w_wad.h"
@@ -837,7 +838,7 @@ boolean  R_Model_Find( const mobj_t * mo, model_pose_t * pose )
             if( n && n->def == d && n != e )
             {
                 pose->next = n;
-                pose->lerp = (float) (st->tics - mo->tics) / st->tics;
+                pose->lerp = (float) (st->tics - mo->tics + smooth_anim) / st->tics;
             }
         }
     }
@@ -935,7 +936,7 @@ int  R_Model_Pose( const mobj_t * mo, const model_pose_t * pose, const model_mes
         float  mx = FIXED_TO_FLOAT( mo->momx ), my = FIXED_TO_FLOAT( mo->momy );
         pitch = atan2f( FIXED_TO_FLOAT( mo->momz ), sqrtf( mx*mx + my*my ) );
     }
-    if( d->spin != 0 )  spin = fmodf( leveltime * (d->spin / 200), 1.0f ) * (float) (2 * M_PI);
+    if( d->spin != 0 )  spin = fmodf( (leveltime + smooth_anim) * (d->spin / 200), 1.0f ) * (float) (2 * M_PI);
     mat_angles( mo->angle * (float) (M_PI / 2147483648.0), pitch, 0, world );
     if( spin != 0 )
     {

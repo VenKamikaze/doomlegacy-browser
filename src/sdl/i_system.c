@@ -1555,11 +1555,11 @@ ticcmd_t*       I_BaseTiccmd(void)
 // I_GetTime
 // returns time in 1/TICRATE second tics
 //
+static Uint32 basetime=0;
+
 tic_t I_GetTime(void)
 {
     Uint32        ticks;
-    static Uint32 basetime=0;
-
     // milliseconds since SDL initialization
     ticks = SDL_GetTicks();
 
@@ -1567,6 +1567,29 @@ tic_t I_GetTime(void)
         basetime = ticks;
 
     return (ticks - basetime)*TICRATE/1000;
+}
+
+// The same clock, finer: I_GetTime() is its whole part.
+double I_GetTimeF( void )
+{
+    static double  offset = -1e300;   // from the fine clock to SDL_GetTicks, in ms
+    tic_t   tic, tic2;
+    double  fine, ms, t;
+
+    do
+    {
+        tic = I_GetTime();
+        ms = SDL_GetTicks();
+        fine = SDL_GetPerformanceCounter() * 1000.0 / SDL_GetPerformanceFrequency();
+        tic2 = I_GetTime();
+    } while( tic != tic2 );
+    // SDL_GetTicks has lost the part after the point: the largest difference is the nearest to the true one.
+    if( ms - fine > offset )  offset = ms - fine;
+    if( fine + offset < ms + 1 )  ms = fine + offset;
+    t = (ms - basetime) * TICRATE / 1000.0;
+    if( t < tic )  t = tic;
+    if( t >= tic + 1.0 )  t = tic + 0.999;
+    return t;
 }
 
 // sleeps for a while, giving CPU time to other processes

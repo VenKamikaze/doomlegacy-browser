@@ -141,6 +141,7 @@
 #include "d_netfil.h"
 #include "d_main.h"
 #include "g_game.h"
+#include "r_smooth.h"
 #include "hu_stuff.h"
 #include "keys.h"
 #include "m_argv.h"
@@ -6544,11 +6545,13 @@ static int16_t Consistency(void)
 static void Local_Maketic(int realtics)
 {
     rendergametic=gametic;
+    R_Smooth_Before_Controls();
     // translate inputs (keyboard/mouse/joystick) into game controls
     G_BuildTiccmd(&localcmds[0], realtics, 0);
     // [WDJ] requires splitscreen and player2 present
     if (cv_splitscreen.value && displayplayer2_ptr )
       G_BuildTiccmd(&localcmds[1], realtics, 1);
+    R_Smooth_After_Controls();
 
 #ifdef CLIENTPREDICTION2
     if( !paused && localgametic<gametic+BACKUPTICS)
@@ -6757,8 +6760,10 @@ void TryRunTics (tic_t realtics)
         }
 
         // Run the count * tics
+        tic_t  first_tic = gametic;
         while( cl_need_tic > gametic )
         {
+            if( gametic + 1 >= cl_need_tic )  R_Smooth_Before_Tic();
 #ifdef CLIENTPREDICTION2
             DEBFILE(va("==== Run tic %u (local %d)\n",gametic, localgametic));
 #else
@@ -6793,6 +6798,7 @@ void TryRunTics (tic_t realtics)
             }
             if( cl_repair_pending == 2 )  break;  // the tics after it are of the game that was loaded
         }
+        R_Smooth_After_Tics( gametic - first_tic );
     }
     return;
 
@@ -6872,6 +6878,9 @@ void NetUpdate(void)
     static tic_t prev_netupdate_time=0;
     tic_t        nowtime;
     int          realtics;	// time is actually long [WDJ]
+
+    // The view is being drawn, with things between two tics (r_smooth.c).  D_Display calls again after it.
+    if( smooth_active )  return;
 
     nowtime  = I_GetTime();
     realtics = nowtime - prev_netupdate_time;

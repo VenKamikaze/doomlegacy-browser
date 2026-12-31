@@ -586,6 +586,11 @@ typedef struct mobj_s
     uint16_t thing_id;          // Thing id
 #endif
 
+    // Smooth motion (r_smooth.c): where it was before the last tic.  For the drawing only: not in savegames.
+    fixed_t  smooth_x, smooth_y, smooth_z;
+    angle_t  smooth_angle;
+    tic_t    smooth_tic;     // 0: it has not come from anywhere
+
     // WARNING : new field are not automaticely added to save game 
 } mobj_t;
 

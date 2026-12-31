@@ -420,6 +420,28 @@ void I_FinishUpdate(void)
 }
 
 
+// Frames a second for the frames between the tics (r_smooth.c).
+int I_RefreshRate( void )
+{
+#ifdef __EMSCRIPTEN__
+    return I_Web_RefreshRate();
+#else
+    static int  rate = 0;
+    static SDL_Window *  of_window = NULL;
+    if( of_window != sdl_window || rate == 0 )
+    {
+        SDL_DisplayMode  mode;
+        int  display = sdl_window ? SDL_GetWindowDisplayIndex( sdl_window ) : -1;
+        of_window = sdl_window;
+        rate = 60;
+        if( display >= 0 && SDL_GetCurrentDisplayMode( display, &mode ) == 0 && mode.refresh_rate >= 30 )
+            rate = mode.refresh_rate;
+    }
+    return rate;
+#endif
+}
+
+
 //
 // I_ReadScreen
 //

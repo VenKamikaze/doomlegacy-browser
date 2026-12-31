@@ -120,6 +120,11 @@ extern consvar_t cv_grgammablue;
 // wait for page flipping to end or not
 extern consvar_t cv_vidwait;
 
+#ifdef SMIF_SDL
+// Frames a second that r_smooth.c may draw; 0: I_FinishUpdate waits for the display.
+int I_RefreshRate( void );
+#endif
+
 extern consvar_t cv_fullscreen; // for fullscreen support
 
 // Return true if engine can draw using the bitpp

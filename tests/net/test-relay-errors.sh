@@ -286,7 +286,8 @@ exit_in_poll_case() {
     game_bin="$root/build/native-exitpoll-asan/bin/doomlegacy"
     export ASAN_OPTIONS=halt_on_error=0:detect_leaks=0
     t_start_relay; local R="127.0.0.1:$relay_port"
-    started_room ep-server "$R" -server 1 -warp 1 1 -testdump "$t_tmp/ep-server/s.bin" || { game_bin="$saved"; return; }
+    # (with smooth motion nothing polls the network while a view is drawn: brief 19)
+    started_room ep-server "$R" -server 1 -warp 1 1 +smoothmotion 0 -testdump "$t_tmp/ep-server/s.bin" || { game_bin="$saved"; return; }
     local sp=$srv_pid sd="$srv_dir"
     t_game ep-a -relay "$R" -connect "$code" -testdump "$t_tmp/ep-a/a.bin"; local ap=$game_pid ad="$game_dir"
     t_wait_for "$ad/out.txt" 'vnet: joined room' 15

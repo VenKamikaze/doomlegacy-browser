@@ -173,6 +173,7 @@
 #include "r_hiressw.h"
 #include "r_things.h"
 #include "r_sky.h"
+#include "r_smooth.h"
 
 #include "s_sound.h"
 #include "st_stuff.h"
@@ -2204,6 +2205,7 @@ boolean P_SetupLevel (int      to_episode,
 
     GenPrintf( (verbose? (EMSG_ver|EMSG_now) : (EMSG_console|EMSG_now)),
                "Setup Level\n" );
+    R_Smooth_Reset();
 
     //Initialize Boom sector node list.
     P_Init_Secnode();

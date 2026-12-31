@@ -17,6 +17,7 @@
 void I_Web_Init( void );        // before SDL_Init: SDL's own yields off, reads the page's switches
 void I_Web_Frame( void );       // a frame was presented: wait for the next display frame
 void I_Web_Poll( void );        // from the event pump: yield if the game has not for a few ms
+int  I_Web_RefreshRate( void );  // r_smooth.c: 0, a frame waits for the display; the test mode has a rate
 void I_Web_PassEnd( void );     // end of a pass of D_DoomLoop: wait for a frame unless one was just waited for
 void I_Web_Idle( void );        // inside a loop that waits for the clock: let the page run for a moment
 void I_Web_Sleep( unsigned int ms );  // I_Sleep

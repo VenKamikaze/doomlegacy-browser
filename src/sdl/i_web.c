@@ -259,6 +259,7 @@ void I_Web_Init( void ) { SDL_SetHint( SDL_HINT_EMSCRIPTEN_ASYNCIFY, "0" ); }
 void I_Web_Frame( void ) {}
 void I_Web_Poll( void ) {}
 void I_Web_PassEnd( void ) {}
+int  I_Web_RefreshRate( void ) { return 60; }
 void I_Web_Idle( void ) {}
 void I_Web_Sleep( unsigned int ms ) { SDL_Delay( ms ); }
 void I_Web_Wake( void * user ) { (void) user; }
@@ -444,6 +445,12 @@ void I_Web_Frame( void )
     }
     else
         web_wait_frame();
+}
+
+// The test mode does not wait for the display: a frame between the tics now and then is enough.
+int  I_Web_RefreshRate( void )
+{
+    return web_fast ? 60 : 0;
 }
 
 void I_Web_Poll( void )

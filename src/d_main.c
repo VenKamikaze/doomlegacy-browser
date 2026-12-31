@@ -244,6 +244,7 @@
 #include "p_extnodes.h"
 
 #include "r_main.h"
+#include "r_smooth.h"
 #include "r_local.h"
 
 #include "s_sound.h"
@@ -843,6 +844,7 @@ void D_Display(void)
                 }
             }
 
+            R_Smooth_Begin();  // things and floors, between the last two tics
             if (displayplayer_ptr->mo)
             {
 #ifdef CLIENTPREDICTION2
@@ -886,6 +888,8 @@ void D_Display(void)
                 displayplayer2_ptr->mo->flags2 &= ~MF2_DONTDRAW;
 #endif
             }
+            TestDump_View();  // test-only (-testview)
+            R_Smooth_End();  // and back
         }
 
         HU_Drawer();
@@ -1158,6 +1162,10 @@ void D_DoomLoop(void)
 #ifdef CLIENTPREDICTION2
             spirit_update = false;
 #endif
+        }
+        else if( ! dedicated && R_Smooth_Frame_Due() )
+        {
+            D_Display();   // one more frame of the same tic
         }
         else if (rendertimeout < entertic)      // in case the server hang or netsplit
         {

@@ -59,6 +59,7 @@ void TestDump_SlowTic( void );          // call after each game tic
 int  TestDump_NoReady( void );
 unsigned int TestDump_JoinWaitTics( void );   // tics, 0 = none given
 int  TestDump_NoDisplay( void );
+void TestDump_View( void );            // -testview
 
 // True if -testdump is active.
 extern int  testdump_active;

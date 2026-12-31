@@ -33,7 +33,7 @@ OPTLEV   ?= -O2
 CC       := emcc
 
 SRC_MAIN := screen v_video r_draw r_plane r_segs r_sky r_things r_splats \
-  r_model r_modelfile r_modelsw r_hires r_hiressw r_light32 w_pk3 r_bsp r_data r_main z_zone p_sight p_mobj p_enemy p_user p_inter p_pspr \
+  r_model r_modelfile r_modelsw r_hires r_hiressw r_light32 r_smooth w_pk3 r_bsp r_data r_main z_zone p_sight p_mobj p_enemy p_user p_inter p_pspr \
   p_lights p_ceilng p_doors p_plats p_floor p_spec p_switch p_genlin p_telept \
   p_tick p_fab p_info p_setup p_blockmap p_extnodes p_map p_maputl p_heretic \
   p_hsight p_chex umapinfo sb_bar hu_stuff st_lib st_stuff t_array t_func \

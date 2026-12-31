@@ -227,6 +227,14 @@ static  int fuzzoffset[FUZZTABLE] =
 
 static  int fuzzpos = 0;     // move through the fuzz table
 
+// Smooth motion: the frames of one tic have the same shimmer, so it is not faster than it was.
+void R_Fuzz_Frame( boolean same_tic )
+{
+    static int  start = 0;
+    if( same_tic )  fuzzpos = start;
+    else  start = fuzzpos;
+}
+
 
 //  fuzzoffsets are dependent upon vid width, for optimising purpose
 //  this is called by SCR_Recalc() whenever the screen size changes

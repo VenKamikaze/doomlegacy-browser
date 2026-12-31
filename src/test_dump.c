@@ -29,6 +29,10 @@
 //   -testpause TIC        (brief 10) from game tic TIC on the level stands still, at exactly that tic (the console
 //                         command "pause" goes through the tic stream and takes effect a tic or more later), for a
 //                         picture that another run can be compared with. Only in a game with one machine.
+//   -testview FILE        (brief 19) one line for each view that is drawn, as it is drawn: the clock (tics), gametic,
+//                         the viewer's x y z angle and pitch, then the sum of all floor and ceiling heights, of the
+//                         things' places, and of the scrolled textures, and the weapon's x (map units), how many things, and
+//                         the part of the way from the tic before to this one (0: not between two)
 //   -testwalk FROM TO     the local player (the first one) walks forward, running, with
 //                         this machine's ticcmds built for game tics FROM to TO: a human
 //                         who is moving at the join, with no input device
@@ -117,6 +121,15 @@
 #define TESTQUIT_ASKED()  I_Web_TestQuitAsked()
 #else
 #define TESTQUIT_ASKED()  0
+#endif
+// (nor r_smooth.h, brief 19)
+#if __has_include("r_smooth.h")
+#include "r_smooth.h"
+#else
+#define I_GetTimeF()  ((double) I_GetTime())
+#define smooth_anim   0.0f
+#define smooth_active  false
+#define smooth_drawn_at  0
 #endif
 #include "r_main.h"
 #include "r_draw.h"
@@ -1670,6 +1683,41 @@ unsigned int TestDump_JoinWaitTics( void )
         if( v < 0 )  v = 0;
     }
     return (unsigned int) v;
+}
+
+// -testview FILE: called by D_Display while the things and floors are where the view shows them (r_smooth.c).
+void TestDump_View( void )
+{
+    static FILE *  f = NULL;
+    static int     asked = 0;
+    const thinker_t *  th;
+    double  heights = 0, things = 0, scroll = 0;
+    int     i, count = 0;
+
+    if( ! asked )
+    {
+        asked = 1;
+        i = M_CheckParm( "-testview" );
+        if( i && i + 1 < myargc )  f = fopen( myargv[i + 1], "w" );
+    }
+    if( ! f )  return;
+    for( i=0; i<numsectors; i++ )
+    {
+        heights += (double) sectors[i].floorheight + sectors[i].ceilingheight;
+        scroll += (double) sectors[i].floor_xoffs + sectors[i].floor_yoffs;
+    }
+    for( i=0; i<numsides; i++ )  scroll += sides[i].textureoffset;
+    for( th = thinkercap.next; th != &thinkercap; th = th->next )
+        if( th->function == TFI_MobjThinker )
+        {
+            things += (double) ((const mobj_t *) th)->x + ((const mobj_t *) th)->y;
+            count++;
+        }
+    fprintf( f, "%.4f %u %.4f %.4f %.4f %.4f %.4f %.4f %.4f %.4f %.4f %d %.4f\n", smooth_active ? smooth_drawn_at : I_GetTimeF(), (unsigned) gametic,
+             viewx / 65536.0, viewy / 65536.0, viewz / 65536.0, viewangle * (360.0 / 4294967296.0),
+             (int) aimingangle * (360.0 / 4294967296.0), heights / 65536, things / 65536, scroll / 65536,
+             displayplayer_ptr->psprites[PS_weapon].sx / 65536.0, count, smooth_anim );
+    if( fflush( f ) != 0 )  { fclose( f );  f = NULL; }
 }
 
 // -testnodisplay: this machine never draws (D_DoomLoop does not call D_Display), as a hidden tab does

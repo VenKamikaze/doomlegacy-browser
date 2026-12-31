@@ -177,6 +177,7 @@ extern lumpnum_t  st_borderflat_num;  // st_stuff.c
 
 //added:26-01-98: called by SCR_Recalc() when video mode changes
 void    R_RecalcFuzzOffsets (void);
+void    R_Fuzz_Frame( boolean same_tic );   // r_smooth.c
 // Initialize color translation tables, for player rendering etc.
 void    R_Init_TranslationTables (void);
 

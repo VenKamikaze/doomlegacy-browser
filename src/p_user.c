@@ -797,6 +797,7 @@ void P_ResetCamera (player_t *player)
     }
 
     camera.mo->angle = player->mo->angle;
+    camera.mo->smooth_tic = 0;  // it did not move there
     camera.aiming = 0;
 }
 

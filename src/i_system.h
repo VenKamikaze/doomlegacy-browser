@@ -68,6 +68,11 @@ uint64_t I_GetFreeMem(uint64_t *total);
 // returns current time in tics.
 tic_t I_GetTime (void);
 
+#ifdef SMIF_SDL
+// The same clock with its fraction of a tic (r_smooth.c).
+double I_GetTimeF( void );
+#endif
+
 // replace getchar() once the keyboard has been appropriated
 int I_GetKey (void);
 
