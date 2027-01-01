@@ -49,8 +49,9 @@
 //                 'off'    the box is there, not ticked (also when this property is missing)
 //                 'never'  no box, and no direct connections
 //   stun        The STUN server that tells a browser its public address, as 'stun:HOST:PORT'. It sees the player's IP address and
-//               nothing of the game. '' (the default) is vnet's, stun.cloudflare.com:3478; 'none' uses no server, and then only
-//               players on one network find each other.
+//               nothing of the game. '' (the default) is vnet's, stun.cloudflare.com:3478; 'none' uses no server of this page's.
+//               A relay with a STUN server of its own (-stun, vnet 0.8) is asked as well, always: with 'none' and no such relay
+//               only players on one network find each other. doco/browser/deploy.md, "Direct connections at home".
 //
 // The relay's public page (vnet 0.7): the property "publicRooms" of DL_CONFIG, below.
 //

@@ -4,7 +4,7 @@
 
 ## What it does
 
-- `ext/vnet` is vnet's `claude` branch at `5e57c8e` (0.7.0, untagged). How a game uses the room list is in its `doco/integration.md`, "Showing your room on the relay's page".
+- `ext/vnet` was vnet's `claude` branch at `5e57c8e` (0.7.0, untagged); it is 0.8.0 since ([08](08-direct-connections.md)). How a game uses the room list is in its `doco/integration.md`, "Showing your room on the relay's page".
 - **The host decides, because a game on that page is open to everyone.** One setting, `sv_public` ("Internet Server" in Start Server and the server options; saved):
   - in the browser two boxes show it, on the start screen and in the room panel. They set it with a console command and follow it when it is changed in the game. The choice is kept in `localStorage` (`dlPublic`) and acts at once;
   - a desktop host sets it in the menu, or with `+sv_public 1`. It is off until then.

@@ -1210,7 +1210,7 @@ static boolean open_socket(void)
         if( cert && cert[0] )  cfg.relay_cert_sha256 = cert;
     }
     // Direct connections: only when the player allows them on the page (they show the players each other's IP address).
-    // The STUN server is config.js's: none given, vnet's default; "none", no server.
+    // The STUN server is config.js's: none given, vnet's default; "none", no server.  vnet adds the relay's own, if it has one.
     direct_on = I_Web_NetDirect()? VNET_DIRECT_AUTO : VNET_DIRECT_OFF;
     cfg.direct = direct_on;
     {

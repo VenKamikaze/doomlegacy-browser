@@ -40,7 +40,7 @@ async function main() {
       const p = await page(cfg, query);
       const b = await p.box();
       check(b.shown === shown && b.ticked === on && b.room === on && b.game === on, `${what}: the box is ${shown ? (on ? 'ticked' : 'not ticked') : 'not there'}, and the game is told ${on ? 'yes' : 'no'}`, JSON.stringify(b));
-      if (shown) { check(/IP address/.test(b.words), '  and the box says that it shares the IP address'); }
+      if (shown) { check(/IP address/.test(b.words) && /local one/.test(b.words), '  and the box says that it shares the IP address, and the local one'); }
       if (on && process.env.DIRECTBOX_SHOT) { await p.screenshot({ path: process.env.DIRECTBOX_SHOT }); }
       await p.context().close();
     }

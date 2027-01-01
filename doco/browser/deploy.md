@@ -36,6 +36,7 @@ On the machine's firewall, and forwarded from the router if the machine is behin
 | 80 | TCP | Apache: Let's Encrypt's HTTP challenge and the redirect to HTTPS | yes, if you use certbot's HTTP challenge |
 | 7777 | UDP | the relay: desktop players | yes, for desktop players |
 | 443 | UDP | the relay: WebTransport (HTTP/3) for browsers | no: without it browsers use the WebSocket (see [Without WebTransport](#without-webtransport)) |
+| 3478 | UDP | the relay's STUN server | no: only with `-stun` ([Direct connections at home](#direct-connections-at-home)) |
 
 Do **not** open 8080 or 8081: the relay's HTTP and stats listeners stay on `127.0.0.1`, and only Apache talks to them. The relay makes no outbound connections.
 
@@ -133,8 +134,8 @@ window.DL_CONFIG = {
 (The file as shipped builds this object from named parts, `doom1` and `freedoom1`; the block above is the same thing written out. Either works.)
 
 - `relay`: the relay's WebSocket URL, as the browser reaches it. Empty means no network games: the page offers none, and the game refuses them with a message.
-- `direct`: whether two browsers in a room may send the game's data **straight to each other** (WebRTC) and not through the relay. It is faster, and **it shows the players each other's IP address**, so the page asks: a box on the start screen and in the room panel. `'on'` ticks the box for a player who has not chosen yet, `'off'` (also when the field is missing) leaves it to them, `'never'` removes it. A connection is direct only if both players allow it and their networks let it through; native players, and everybody else, stay on the relay. The relay needs no change, and its `-direct=off` forbids direct connections for all its rooms.
-- `stun`: the server that tells a browser its public address: `'stun:HOST:PORT'`. `''` is Cloudflare's (`stun.cloudflare.com:3478`); it learns the player's IP address and nothing of the game, and is asked only when both players allow direct connections. If your site has a privacy notice, name it there. `'none'` uses no server: then only players on one network connect directly.
+- `direct`: whether two browsers in a room may send the game's data **straight to each other** (WebRTC) and not through the relay. It is faster, and **it shows the players each other's IP address** (with [a STUN server at home](#direct-connections-at-home) also the one in their own network), so the page asks: a box on the start screen and in the room panel. `'on'` ticks the box for a player who has not chosen yet, `'off'` (also when the field is missing) leaves it to them, `'never'` removes it. A connection is direct only if both players allow it and their networks let it through; native players, and everybody else, stay on the relay. The relay needs no change, and its `-direct=off` forbids direct connections for all its rooms.
+- `stun`: the server that tells a browser its public address: `'stun:HOST:PORT'`. `''` is Cloudflare's (`stun.cloudflare.com:3478`); it learns the player's IP address and nothing of the game, and is asked only when both players allow direct connections. If your site has a privacy notice, name it there. `'none'` uses no server of the page's. The relay's own, if it has one ([below](#direct-connections-at-home)), is used in any case; without either, only players on one network connect directly.
 - `publicRooms`: whether a game hosted from the page is shown on the **relay's public page of games** (`https://game.example.org/rooms`), with a link that joins it. **Anyone who sees that page can join**, so the page asks the host: a box on the start screen and in the room panel. `'on'` ticks the box for a player who has not chosen yet, `'off'` (also when the field is missing: a `config.js` from before vnet 0.7) leaves it to them, `'never'` removes it. The relay must have its page on, see [The public page of games](#the-public-page-of-games).
 - `testMode` **must stay `false`**. With `true`, a link with `?test=1` turns on the page's test hooks on your site, among them `?args=`, which hands the visitor's game any command-line argument (`-warp`, `-server`, `-connect`, `-file`, `-testdump`, other game files from the browser's storage and so on). With `false`, `?test=1` does nothing on a deployed page: the page behaves as without it, and the browser console says once that it was ignored. (`?test=1` still acts on a page served from the machine itself, `localhost` or `127.x.x.x`, so `scripts/serve-wasm.sh` and the tests work; `relay=`, `relay_wt=` and `relay_cert=` never act on a deployed page, with or without `testMode`.)
 - `data`: the IWAD's URL (relative to the page), name, size and SHA-256 (`data-hosting.md`). Changing any of them makes every visitor download the file again.
@@ -390,7 +391,7 @@ The unit's last lines keep the relay to itself: its own user, one capability (bi
 
 **Memory.** A WebTransport member is a QUIC connection: plan on 250 to 300 KB each in normal play, and up to about 3.5 MB each in the worst case, when every queue is full (`ext/vnet/relay/README.md`, "Sizing WebTransport"). `-max-wt` (4000 by default) caps the number of them; for a home server with a few rooms nothing needs changing, and a small machine can lower it (`-max-wt 200`: at most about 700 MB even in the worst case; browsers over the cap use the WebSocket).
 
-Build both the page and the relay from `ext/vnet` **0.7.0 or later**. (An older relay still works, without the public page: games are played as before, and the room panel says that the relay has not confirmed it.)
+Build both the page and the relay from `ext/vnet` **0.8.0 or later**. (An older relay still works; 0.7.0 has no STUN server, and one before that no public page either: games are played as before, and the room panel says that the relay has not confirmed it.)
 
 ### The public page of games
 
@@ -405,6 +406,22 @@ Everything on the page comes from players, and it is open to everyone. The game 
 ```bash
 curl -s https://game.example.org/rooms.json
 ```
+
+### Direct connections at home
+
+Two browsers on one network find each other by themselves. Two in **different subnets of your network** (a wired and a wireless one, say) usually do not, and stay on the relay: a browser does not tell a page its local address. A STUN server inside your network sees it, and the relay can be that server. If the relay stands in your network, at `192.168.1.10`, add two flags to its `ExecStart` (in the WebSocket-only drop-in, if you use that):
+
+```
+    -stun :3478 -stun-lan 192.168.1.10 \
+```
+
+Then `sudo systemctl daemon-reload && sudo systemctl restart vnet-relay`. The page needs no setting: it asks the relay. UDP 3478 to the relay must be open from every subnet with players, and UDP between the subnets.
+
+- **The players' local addresses become visible** to the other players of the room who allow direct connections. The page's boxes say so.
+- **If it does not help:** many routers show the relay your *public* address for players at home who use the public name. The relay then takes them for players from the internet and does not tell them `192.168.1.10`. Add that address: `-stun-lan-for private,203.0.113.1/32`, or `-stun-lan-for all` if it changes (players from the internet then learn the relay's local address too). In Chrome, `chrome://webrtc-internals` in a second tab lists the servers of a connection.
+- **Without Cloudflare:** with `-stun :3478` alone, and UDP 3478 open to the internet, a relay on any machine can do for all players what Cloudflare's server does. Set `stun: 'none'` in `config.js`, and no third party learns a player's address. Keep to port 3478: browsers block some others.
+
+`/stats` counts `stun_requests` and `stun_replies`. `ext/vnet/relay/README.md`, "Direct paths inside your network", has more (Docker, several addresses, a relay elsewhere).
 
 ### Without WebTransport
 
@@ -638,6 +655,7 @@ The page's line under the picture (`window.dlNet`) and the game's own message bo
 | "Server has Shutdown: the host ended the game" | the host left the game |
 | "the relay session ended: session closed by the relay" | this machine was silent for 15 s, or the relay restarted or closed the room |
 | a player who joins late sees "The server waited 20 s for your game to load..." | the joiner was too slow to load the savegame (the host refused it and the room goes on) |
+| two players at home never connect directly, others do | they are in different subnets: [Direct connections at home](#direct-connections-at-home). A firewall between them that blocks UDP has the same effect |
 | browsers always say `relay-ws`, never `relay-wt` | UDP 443 is closed or not forwarded, the WebSocket-only drop-in is loaded (`systemctl cat vnet-relay`), or the relay cannot read its certificate copy (see its log) |
 | joining takes about 3 s longer than it should | the game tries WebTransport first; with UDP 443 closed and silently dropped (or the relay without WebTransport) it waits for that try to time out. Harmless |
 | `?test=1` seems to do nothing on the site | as designed: `testMode` is `false` (section 2) |

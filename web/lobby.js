@@ -423,7 +423,7 @@
   // ---- Direct connections (vnet 0.6) -----------------------------------------------------------------------
   //
   // The player's choice, in two boxes (the start screen and the room panel) that always say the same. It acts at once, also in
-  // the middle of a game: the game reads Module.dlDirect. The words must keep saying that it shares the IP address.
+  // the middle of a game: the game reads Module.dlDirect. The words must keep saying that it shares the IP address, also the local one (vnet 0.8).
 
   function setDirect(on, remember) {
     on = !!on && cfg.direct !== 'never';

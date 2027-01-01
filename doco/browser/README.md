@@ -1,6 +1,6 @@
 # Doom Legacy in the browser: work notes
 
-The goal is Doom Legacy playable in a browser (Emscripten/WASM), **with its music**, and with multiplayer over [vnet](https://github.com/VenKamikaze/vnet) 0.7.0. Players host or join by room code (joining a game in progress included), and native players can join the same rooms. This is the same result [jfsw-browser](https://github.com/VenKamikaze/jfsw-browser) reached for Shadow Warrior; its `doco/browser/` is the model for these notes and briefs.
+The goal is Doom Legacy playable in a browser (Emscripten/WASM), **with its music**, and with multiplayer over [vnet](https://github.com/VenKamikaze/vnet) 0.8.0. Players host or join by room code (joining a game in progress included), and native players can join the same rooms. This is the same result [jfsw-browser](https://github.com/VenKamikaze/jfsw-browser) reached for Shadow Warrior; its `doco/browser/` is the model for these notes and briefs.
 
 **Starting a fresh coordinator session?** Point it at [`PROMPT.md`](PROMPT.md). Its §0 is the hand-off.
 
@@ -58,7 +58,7 @@ Don't reopen these inside a brief. If one proves wrong, stop and ask the user.
 
 - **D1. The browser is the end goal.** The native Linux build keeps working, and native players can join browser rooms.
 - **D2. Joining a game in progress is in scope.** It is Doom Legacy's savegame-based join (`d_clisrv.c:2348`, `2570-2600`); the survey chose this port for it.
-- **D3. The transport is vnet** (`v0.5.0`; 0.6.0 since brief 08, 0.7.0 since 14), a submodule at `ext/vnet`, with `VNET_BACKEND_RELAY_AUTO`. A new `i_vnet.c` fills Doom Legacy's network driver table (`d_net.c:107-113`); plain UDP (`i_tcp.c`) stays for native builds.
+- **D3. The transport is vnet** (`v0.5.0`; 0.6.0 since brief 08, 0.7.0 since 14, 0.8.0 since 1 Jan 2027), a submodule at `ext/vnet`, with `VNET_BACKEND_RELAY_AUTO`. A new `i_vnet.c` fills Doom Legacy's network driver table (`d_net.c:107-113`); plain UDP (`i_tcp.c`) stays for native builds.
 - **D4. The room creator is the server.** Doom Legacy's listen server runs inside the host's game.
 - **D5. The software renderer comes first.** Build without `HWRENDER` for wasm. (Lifted by 09: the wasm build has the OpenGL renderer too, on WebGL 2; software stays the default, and `NOGPU=1` builds without the other.)
 - **D6. The blocking loops stay**, with ASYNCIFY yields (`survey.md` lists them).

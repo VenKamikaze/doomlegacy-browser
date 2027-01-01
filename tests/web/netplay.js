@@ -102,6 +102,8 @@ async function startRelay(origin, extra) {
     ws: 'ws://127.0.0.1:' + port('http') + '/vnet',
     wt: 'https://127.0.0.1:' + port('wt') + '/vnet',
     cert: (/wt_cert_sha256=(\S+)/.exec(line) || [])[1] || '',
+    stun: port('stun'),
+    stats: async () => (await fetch('http://127.0.0.1:' + port('stats') + '/stats')).json(),     // only with -stats
     stopped: false,
   };
   relay.stop = async () => {
@@ -177,7 +179,7 @@ async function startBrowser(name, o) {
   else if (o.transport === 'wt' && SABOTAGE !== 'nowt') { q.set('relay_wt', o.relay.wt); q.set('relay_cert', o.relay.cert); }
   if (o.impair) { q.set('impair', o.impair); }
   // Direct connections (vnet 0.6): only where a scenario is about them (the web/config.js of a build may allow them by default), and
-  // with no STUN server, so that nothing outside this machine is contacted.
+  // with no STUN server of the page's, so that nothing outside this machine is contacted.
   q.set('direct', o.direct ? '1' : '0');
   if (!SITE) { q.set('stun', 'none'); }
   for (const k of Object.keys(o.query || {})) { q.set(k, o.query[k]); }
@@ -334,7 +336,10 @@ const SCENARIOS = {
   'direct': { desc: 'direct connections: browser host, browser and native joiner at the start; the browsers talk directly', transport: 'ws', direct: true, machines: [B(), B(), N()] },
   'direct-hot-join': { desc: 'direct connections: browser host, a browser joins in progress (its savegame may come directly), ' + IMPAIR, transport: 'wt', direct: true, impair: IMPAIR, machines: [B(), B({ late: true })] },
   'direct-toggle': { desc: 'direct connections turned off and on again on the joiner in the middle of a game', transport: 'wt', direct: true, toggle: true, machines: [B(), B()] },
-  'direct-one-sided': { desc: 'the joiner does not allow direct connections: everything stays on the relay', transport: 'ws', direct: true, machines: [B(), B({ nodirect: true })] },
+  'direct-one-sided': { desc: 'the joiner does not allow direct connections: everything stays on the relay', transport: 'ws', direct: true, stun: true, machines: [B(), B({ nodirect: true })] },
+  // vnet 0.8: the relay is a STUN server too, and the pages (which have none of their own here) learn of it from the relay
+  'direct-stun': { desc: 'direct connections with the STUN server of the relay, WebTransport', transport: 'wt', direct: true, stun: true, machines: [B(), B()] },
+  'direct-stun-ws': { desc: 'the same over the WebSocket', transport: 'ws', direct: true, stun: true, machines: [B(), B()] },
   'bots': { desc: 'browser host with two bots, a browser joins in progress, WebTransport', transport: 'wt', bots: true, machines: [B(), B({ late: true })] },
 };
 
@@ -343,7 +348,7 @@ async function playGame(name, sc, run) {
   const e = await env();
   const t0 = now();
   console.log(`== ${name} run ${run}: ${sc.desc}`);
-  const relay = SITE ? { udp: process.env.NETPLAY_SITE_UDP || '', ws: '', wt: '', cert: '', log: () => '', stop: async () => {} } : await startRelay(e.origin);
+  const relay = SITE ? { udp: process.env.NETPLAY_SITE_UDP || '', ws: '', wt: '', cert: '', log: () => '', stop: async () => {} } : await startRelay(e.origin, sc.stun ? ['-stun', '127.0.0.1:0', '-stats', '127.0.0.1:0'] : []);
   const machines = [];
   const labels = ['host', 'A', 'B'];
   const startAt = {};
@@ -432,6 +437,7 @@ async function playGame(name, sc, run) {
     }
     await sleep(300);
     if (process.env.NETPLAY_KEEP_DUMPS) { for (const m of machines) { fs.writeFileSync(path.join(process.env.NETPLAY_KEEP_DUMPS, m.name + '.log'), m.text()); } }
+    const rstats = sc.stun && !SITE ? await relay.stats() : null;
     await relay.stop();
     const secs = Math.round((now() - t0) / 1000);
 
@@ -485,6 +491,11 @@ async function playGame(name, sc, run) {
     console.log('  polls: ' + machines.map((m, i) => `${m.label} longest gap ${stats[i].gap} ms (state ${stats[i].gapFrom} to ${stats[i].gapTo}), ${stats[i].gaps100} gaps over 100 ms, ${stats[i].gaps1000} over 1 s`).join('; '));
     check(machines.every((m, i) => stats[i].closed && stats[i].gap >= 0 && stats[i].gap < GAPMAX), `every machine left the room and polled vnet at least every ${GAPMAX / 1000} s (the relay's keepalive is 5 s)`,
       machines.map((m, i) => `${m.label} ${stats[i].closed ? stats[i].gap + ' ms' : 'no "vnet: closed" line'}`).join(', '));
+    if (rstats) {       // it is asked when both players allow direct connections, and never otherwise
+      const s = rstats, both = !sc.machines.some((d) => d.nodirect);
+      check(!!relay.stun && (both ? s.stun_requests >= 2 && s.stun_replies >= 2 : s.stun_requests === 0), both ? "the browsers asked the relay's STUN server" : "nobody asked the relay's STUN server",
+        JSON.stringify([relay.stun, s.stun_requests, s.stun_replies]));
+    }
     // Direct connections: the counters of vnet itself, on every page
     const dstats = machines.map((m) => { const d = /vnet: direct paths: sent (\d+) datagrams, received (\d+); (\d+) came into use/.exec(m.text()); return d ? { tx: +d[1], rx: +d[2], up: +d[3] } : { tx: 0, rx: 0, up: 0 }; });
     if (sc.direct && !sc.machines.some((d) => d.nodirect)) {
