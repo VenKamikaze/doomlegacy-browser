@@ -685,8 +685,26 @@ static void Got_AcksPacket(void)
 }
 
 
+// Packets to self are waiting: they are read before any from the network.
+boolean Net_Self_Waiting( void )
+{
+    return rebound_tail != rebound_head;
+}
+
+// The network driver knows that a machine has left (i_vnet.c): the connection ends as one that timed out, now.
+//   nnode:  1..(MAXNETNODES-1)
+//   why:  NODE_LEFT, NODE_LOST
+// Return false when there is no room for it: try again.
+boolean Net_Node_Left( byte nnode, byte why )
+{
+    if( (rebound_head+1)%MAXREBOUND == rebound_tail )  return false;
+    Net_ConnectionTimeout( nnode, why );
+    return true;
+}
+
 // nnode:  1..(MAXNETNODES-1)
-void Net_ConnectionTimeout( byte nnode )
+//   why:  NODE_SILENT, NODE_LEFT, NODE_LOST
+void Net_ConnectionTimeout( byte nnode, byte why )
 {
     netbuffer_t * rebp = & reboundstore[rebound_head];
     // Send a very special packet to self (hack the reboundstore queu).
@@ -695,8 +713,9 @@ void Net_ConnectionTimeout( byte nnode )
     rebp->ack_req = 0;
     rebp->ack_return = 0;
     rebp->u.bytepak.b[0] = nnode;
+    rebp->u.bytepak.b[1] = why;
 
-    reboundsize[rebound_head] = PACKET_BASE_SIZE+1;
+    reboundsize[rebound_head] = PACKET_BASE_SIZE+2;
     rebound_head=(rebound_head+1)%MAXREBOUND;
 
     // do not redo it quickly (if we do not close connection is for a good reason !)
@@ -759,7 +778,7 @@ void Net_AckTicker(void)
             if( (np->lasttime_packet_received + CONNECTION_TIMEOUT) < curtime
                 && (np->flags & NODE_CLOSE) == 0 )
             {
-                Net_ConnectionTimeout( nn );
+                Net_ConnectionTimeout( nn, NODE_SILENT );
             }
         }
     }

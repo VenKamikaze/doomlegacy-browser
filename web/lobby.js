@@ -236,6 +236,9 @@
     if (/host lost the connection to you/i.test(t)) { return 'The host lost the connection to you.'; }
     if (/kicked/i.test(t)) { return 'The host removed you from the game.'; }
     if (/Server has Shutdown|host ended the game/i.test(t)) { return 'The host ended the game.'; }
+    if (/host has left th(e game|is room)/i.test(t)) { return 'The host left, so the game is over.'; }
+    if (/host lost its connection/i.test(t)) { return 'The host lost the connection, so the game is over.'; }
+    if (/put this page away/i.test(t)) { return 'The browser had put this page away, so it left the game.'; }
     if (/Server Timeout|host stopped answering|host did not answer/i.test(t)) { return 'The host left, or can no longer be reached: it stopped answering.'; }
     if (/relay session ended|went silent|session closed|relay went/i.test(t)) { return 'The connection to the relay was lost, so the game ended.'; }
     if (/cannot create a room|cannot join room.*relay|relay unreachable|did not answer|could not be reached|ECONNREFUSED|timed out/i.test(t)) {
@@ -455,6 +458,23 @@
     window.dlPaths = paths;
     renderPaths();
   }
+  // Who this game is connected to (net_info.c): a joiner to the host, the host to everybody.
+  var peers = [];
+  function netPeers(text) {
+    peers = String(text || '').split('\n').filter(Boolean).map(function (l) {
+      var f = l.split('\t');
+      return { name: f[0], rtt: +f[1], direct: f[2] === '1', why: +f[3] || 0, text: f[4] || '' };
+    });
+    window.dlPeers = peers;
+    renderRoom();
+    renderPaths();
+  }
+  // Why a connection is not direct, a best guess. Not when direct connections are off here (WHY_OFF_HERE): that is the player's choice.
+  function whyNot() {
+    var said = {};
+    peers.forEach(function (p) { if (!p.direct && p.why > 1 && p.text) { (said[p.text] = said[p.text] || []).push(p.name); } });
+    return Object.keys(said).map(function (t) { return said[t].join(', ') + ': ' + t + '.'; }).join(' ');
+  }
   function renderPaths() {
     var t = '';
     if (paths.peers && window.Module.dlDirect) {
@@ -462,6 +482,7 @@
       else { t = 'Direct to ' + paths.direct + ' of ' + paths.peers + (paths.direct < paths.peers ? ', the rest through the relay' : '') + (paths.trying ? ' (trying...)' : '') + '.'; }
     }
     setText('roompath', t);
+    setText('roomwhy', t ? whyNot() : '');
   }
 
   // ---- The relay's public page (vnet 0.7) ------------------------------------------------------------------
@@ -534,7 +555,12 @@
     var count = room.names.length;
     var most = room.max || '?';
     setText('roomcount', 'Players: ' + count + ' of ' + most);
-    var list = room.names.map(function (n) { return n + (n === room.host ? ' (host)' : ''); }).join(', ');
+    var left = peers.slice();
+    var list = room.names.map(function (n) {
+      var i = left.findIndex(function (p) { return p.name === n; });     // (two players may have one name)
+      var p = i < 0 ? null : left.splice(i, 1)[0];
+      return n + (n === room.host ? ' (host)' : '') + (p && p.rtt >= 0 ? ' ' + p.rtt + ' ms' : '');
+    }).join(', ');
     setText('roomnames', list);
     setText('copylink', room.joining ? 'Copy room code' : 'Copy invite link');
     var what = [];
@@ -564,7 +590,7 @@
     if (kind === 3 && !again && mustReload()) { say.textContent += ' The host\'s mods stay loaded until you go back to the start screen.'; }
     say.hidden = !say.textContent;
     say.className = kind === 3 ? 'bad' : '';
-    if (kind !== 2) { room = null; window.dlRoom = null; netPaths(0, 0, 0); netListing(0, 0, 0); }
+    if (kind !== 2) { room = null; window.dlRoom = null; netPeers(''); netPaths(0, 0, 0); netListing(0, 0, 0); }
     renderRoom();
   }
 
@@ -640,6 +666,7 @@
     netStatus: netStatus,
     netRoom: netRoom,
     netPaths: netPaths,
+    netPeers: netPeers,
     netPublic: netPublic,
     netListing: netListing,
     // the game ended (the page's end state): nothing of the network game is left on the page

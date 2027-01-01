@@ -41,6 +41,7 @@
 #include "doomstat.h"
 #include "i_web.h"
 #include "m_menu.h"
+#include "net_info.h"
 #include "mserv.h"
 #include "w_wad.h"
 
@@ -81,6 +82,9 @@ const char * I_VNet_Error_Text(void) { return ""; }
 int  I_VNet_Error_Code(void) { return 0; }
 const char * I_VNet_Transport(void) { return ""; }
 int  I_VNet_Relay_Rtt_Ms(void) { return -1; }
+int  I_VNet_Node_Same( byte nnode ) { (void) nnode; return -1; }
+boolean I_VNet_Peer_Info( byte nnode, ivn_peer_t * out ) { (void) nnode; (void) out; return false; }
+void I_VNet_Page_Leaves(void) {}
 boolean I_VNet_Join_Room(const char * code, char * err, size_t err_size)
 {
     (void) code;
@@ -144,6 +148,18 @@ static boolean   nodeused[MAX_CON_NETNODE];
 static byte      nodepath[MAX_CON_NETNODE];
 static int       direct_on = 0;          // VNET_DIRECT_*, as given to the context
 static uint64_t  direct_time = 0;        // the last look at the setting and the paths
+
+// Who is in the room (vnet 0.9, a relay of 0.9): the id of each stay by the last byte of its address, 0 nobody; and for each
+// node the stay it was made for (0 not known), when it was made, and that its machine has left (NODE_LEFT, NODE_LOST).
+#define YOUNG_NODE_MS  3000
+#define LATE_DATAGRAM_MS  2000
+static uint32_t  member_id[256];
+static uint64_t  member_left[256];               // when somebody last left from this address
+static uint32_t  nodemember[MAX_CON_NETNODE];
+static uint64_t  nodemade[MAX_CON_NETNODE];
+static byte      nodegone[MAX_CON_NETNODE];
+static boolean   nodetold[MAX_CON_NETNODE];      // the game has been told
+static boolean   page_left = false;              // I_VNet_Page_Leaves
 
 // The relay's public page of rooms (vnet 0.7): the last look, and what was last told of it.
 static uint64_t  listing_time = 0;
@@ -473,6 +489,11 @@ static void vn_reset_nodes(void)
     memset(nodeaddr, 0, sizeof(nodeaddr));
     memset(nodeused, 0, sizeof(nodeused));
     memset(nodepath, 0, sizeof(nodepath));   // VNET_PATH_RELAY
+    memset(member_id, 0, sizeof(member_id));
+    memset(member_left, 0, sizeof(member_left));
+    memset(nodemember, 0, sizeof(nodemember));
+    memset(nodegone, 0, sizeof(nodegone));
+    memset(nodetold, 0, sizeof(nodetold));
     nodeused[0] = true;        // always connected to self
     pending_count = 0;
 }
@@ -489,6 +510,18 @@ static byte vn_find_node(const vnet_addr * a)
     return 255;
 }
 
+// The node of the room's host, 10.0.0.1.
+static byte vn_host_node(void)
+{
+    int n;
+    for( n=1; n<MAXNETNODES; n++ )
+    {
+        if( nodeused[n] && nodeaddr[n].bytes[3] == 1 )
+            return n;
+    }
+    return 255;
+}
+
 // Like i_tcp.c: only this range is dynamically allocated.
 static byte vn_get_freenode(void)
 {
@@ -499,6 +532,17 @@ static byte vn_get_freenode(void)
             return n;
     }
     return 255;
+}
+
+// A node for an address that has none.
+static void vn_use_node(byte nnode, const vnet_addr * a)
+{
+    nodeaddr[nnode] = *a;
+    nodeused[nnode] = true;
+    nodemember[nnode] = member_id[a->bytes[3]];
+    nodemade[nnode] = vnet_time(ctx);
+    nodegone[nnode] = 0;
+    nodetold[nnode] = false;
 }
 
 static boolean is_player_address(const vnet_addr * a)
@@ -593,6 +637,15 @@ static void vn_close(void)
         state = selected? IVN_IDLE : IVN_OFF;
         I_Web_NetStatus(NETSTAT_NONE, "");
     }
+}
+
+// From the page's pagehide handler, while the game waits in one of its yields (none is inside vnet or inside this file).
+void I_VNet_Page_Leaves(void)
+{
+    if( ! ctx )  return;
+    vn_print_stats();
+    vn_discard_context();
+    page_left = true;
 }
 
 static void vn_shutdown(void)
@@ -778,6 +831,83 @@ static void vn_look_at_paths(void)
         }
     }
     I_Web_NetPaths(direct, trying, peers);
+    Net_Info_Page();
+}
+
+boolean I_VNet_Peer_Info( byte nnode, ivn_peer_t * out )
+{
+    vnet_peer_info  pi;
+
+    if( ! ctx || state != IVN_READY || nnode < 1 || nnode >= MAXNETNODES || ! nodeused[nnode] || nodegone[nnode] )  return false;
+    if( vnet_get_peer_info(ctx, &nodeaddr[nnode], &pi) != VNET_OK )  return false;
+    out->rtt_ms = pi.rtt_ms;
+    out->direct = (pi.path == VNET_PATH_DIRECT);
+    out->why = pi.why;
+    out->why_text = pi.why? vnet_why_string(pi.why) : "";
+    return true;
+}
+
+// Who came and who left (vnet 0.9).  A relay before 0.9 tells nothing, and then the game's own timeouts do it all, as they
+// still do for a machine that only went silent: the relay knows no sooner.
+static void vn_look_at_members(void)
+{
+    static const char * const  how[4] = { "left the room", "left the room", "is gone: its connection was closed", "is gone: the relay lost it" };
+    vnet_member_event  e;
+    byte  now_gone[MAX_CON_NETNODE];
+    int   n;
+
+    memset(now_gone, 0, sizeof(now_gone));
+    while( vnet_next_member_event(ctx, &e) )
+    {
+        byte  host = e.member.addr.bytes[3];
+        if( e.type == VNET_MEMBER_JOINED )
+        {
+            member_id[host] = e.member.id;
+            if( ! e.before )
+            {
+                printf("vnet: 10.0.0.%d came into the room (%u)\n", (int) host, (unsigned) e.member.id);
+                fflush(stdout);
+            }
+        }
+        else
+        {
+            member_id[host] = 0;
+            member_left[host] = vnet_time(ctx);
+            printf("vnet: 10.0.0.%d %s (%u)\n", (int) host, how[(e.why >= 0 && e.why <= 3)? e.why : 0], (unsigned) e.member.id);
+            fflush(stdout);
+        }
+        for( n=1; n<MAXNETNODES; n++ )
+        {
+            if( ! nodeused[n] || nodeaddr[n].bytes[3] != host )  continue;
+            if( e.type == VNET_MEMBER_LEFT )
+            {
+                if( ! nodegone[n] && ( ! nodemember[n] || nodemember[n] == e.member.id ) )
+                    now_gone[n] = (e.why == VNET_LEFT_TIMED_OUT)? NODE_LOST : NODE_LEFT;
+            }
+            else if( now_gone[n] && vnet_time(ctx) - nodemade[n] < YOUNG_NODE_MS )
+            {
+                // A new player with the address of one who left just now.  This node is so young that it may be the new one's: a
+                // datagram can overtake the notice.  Not known, so the game's own guess decides (server_askinfo_handler).
+                now_gone[n] = 0;
+                nodemember[n] = 0;
+            }
+            else if( ! now_gone[n] && ! nodegone[n] && ! nodemember[n] )
+                nodemember[n] = e.member.id;
+        }
+    }
+    for( n=1; n<MAXNETNODES; n++ )
+    {
+        if( now_gone[n] )  nodegone[n] = now_gone[n];
+        if( nodegone[n] && ! nodetold[n] )  nodetold[n] = Net_Node_Left(n, nodegone[n]);
+    }
+}
+
+int I_VNet_Node_Same( byte nnode )
+{
+    if( ! ctx || state != IVN_READY || nnode < 1 || nnode >= MAXNETNODES || ! nodeused[nnode] )  return -1;
+    if( nodegone[nnode] )  return 0;
+    if( ! nodemember[nnode] || vnet_members(ctx, NULL, 0) < 0 )  return -1;
+    return nodemember[nnode] == member_id[nodeaddr[nnode].bytes[3]];
 }
 
 // The relay's public page (vnet 0.7): a relay started with -rooms shows the rooms that ask for it, with a link that joins,
@@ -900,6 +1030,14 @@ void I_VNet_Poll(void)
         vn_end_game();
         return;
     }
+    if( page_left && ! ctx )
+    {
+        // The browser had put this page away, and shows it again: its place in the room is gone
+        page_left = false;
+        if( state == IVN_CONNECTING || state == IVN_READY )
+            vn_failed(VNET_ECLOSED, "the browser had put this page away", false);
+        return;
+    }
     if( ! ctx || ending )  return;
 
     note_poll_gap();
@@ -921,10 +1059,23 @@ void I_VNet_Poll(void)
         int most = max_members;
         if( cv_maxplayers.value < most )  most = cv_maxplayers.value;
         I_Web_NetRoom(room_code, joining, most);
+        vn_look_at_members();
         vn_look_at_paths();
         vn_look_at_listing(&st);
     }
 
+    if( state == IVN_READY && joining )
+    {
+        // The host is 10.0.0.1, and nobody else ever gets that address: a room without it is over.  A player who is
+        // connected to it hears that from the game (server_timeout_handler): here only one who is not there yet.
+        vnet_member  first;
+        if( vnet_members(ctx, &first, 1) > 0 && first.addr.bytes[3] != 1
+            && ( ! host_heard || vn_host_node() == 255 ) )
+        {
+            vn_failed(VNET_ENOROOM, "the host has left this room", true);
+            return;
+        }
+    }
     if( state == IVN_READY && joining && ! host_heard
         && (vnet_time(ctx) - open_time) > HOST_ANSWER_LIMIT_MS )
     {
@@ -982,6 +1133,12 @@ static byte vn_send(void)
         net_error = NE_node_unconnected;
         return net_error;
     }
+    if( nodegone[nnode] )
+    {
+        // It has left, and the next player who joins may get its address: nothing of this connection is for them
+        net_error = NE_success;
+        return net_error;
+    }
 
     if( len > max_send_len )
     {
@@ -1037,6 +1194,12 @@ static byte vn_get(void)
         net_error = NE_empty;
         return net_error;
     }
+    if( Net_Self_Waiting() )
+    {
+        // The notice that somebody left comes before what a new player at that address sends
+        net_error = NE_empty;
+        return net_error;
+    }
 
     for( tries=0; tries<64; tries++ )
     {
@@ -1053,6 +1216,10 @@ static byte vn_get(void)
         nnode = vn_find_node(&from);
         if( nnode == 255 )
         {
+            byte  host = from.bytes[3];
+            // (But not one from a player who just left: it was overtaken by the notice, and would be a player that is not there.)
+            if( member_left[host] && ! member_id[host] && vnet_time(ctx) - member_left[host] < LATE_DATAGRAM_MS )
+                continue;
             // A packet from an unknown address gets a new node, as with UDP.
             nnode = vn_get_freenode();
             if( nnode >= MAXNETNODES )
@@ -1060,8 +1227,7 @@ static byte vn_get(void)
                 net_error = NE_nodes_exhausted;
                 return net_error;
             }
-            nodeaddr[nnode] = from;
-            nodeused[nnode] = true;
+            vn_use_node(nnode, &from);
         }
         if( nnode != 0 )
             host_heard = true;
@@ -1081,6 +1247,9 @@ static void vn_free_node(byte nnode)
         return;
     nodeused[nnode] = false;
     nodepath[nnode] = VNET_PATH_RELAY;
+    nodemember[nnode] = 0;
+    nodegone[nnode] = 0;
+    nodetold[nnode] = false;
     memset(&nodeaddr[nnode], 0, sizeof(nodeaddr[nnode]));
 }
 
@@ -1119,8 +1288,7 @@ static byte vn_make_node(char * hostname)
     nnode = vn_get_freenode();
     if( nnode >= MAXNETNODES )
         return NE_nodes_exhausted;
-    nodeaddr[nnode] = a;
-    nodeused[nnode] = true;
+    vn_use_node(nnode, &a);
     return nnode;
 
 bad_address:
@@ -1176,6 +1344,7 @@ static boolean open_socket(void)
     vn_reset_nodes();
     ending = false;           // never stale: a failure of this context must end this game
     end_pending = false;
+    page_left = false;
     direct_on = 0;
     direct_time = 0;
     listing_time = 0;
@@ -1226,6 +1395,8 @@ static boolean open_socket(void)
     cfg.relay_udp = relay_numeric;
 #endif
     cfg.room = joining? room_request : NULL;   // cfg.listing: vn_look_at_listing, once in the room
+    cfg.members = 1;              // vn_look_at_members
+    cfg.peer_rtt = 1;             // I_VNet_Peer_Info
     cfg.rx_queue_len = 512;       // a long frame (a level load) must not drop datagrams
     cfg.log = vn_log;
 

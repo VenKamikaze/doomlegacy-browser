@@ -26,6 +26,7 @@ void I_Web_NetStatus( int kind, const char * text );  // tell the page about the
 void I_Web_NetRoom( const char * code, int joining, int max_players );  // the room panel's data (brief 05)
 int  I_Web_NetDirect( void );    // the player's choice on the page: direct connections (WebRTC) between browsers allowed
 void I_Web_NetPaths( int direct, int trying, int peers );  // how many of the machines this one talks to are reached directly
+void I_Web_NetPeers( const char * text );  // net_info.c: a line for each connection
 void I_Web_NetPublic( int on );  // sv_public changed: the page's box follows
 void I_Web_NetListing( int asked, int listing, int refused );  // the relay's public page: asked 0 no, 1 yes, 2 not while nobody may join; VNET_LISTING_*
 int  I_Web_TestQuitAsked( void );  // test hook: the page asked the game to quit (brief 04)

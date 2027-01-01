@@ -119,4 +119,21 @@ const char * I_VNet_Transport(void);
 // Latest round trip to the relay in ms, -1 if not known.
 int      I_VNet_Relay_Rtt_Ms(void);
 
+// vnet 0.9, with a relay of 0.9 (else "not known"):
+// Is the machine at this node the one the node was made for?  1 yes, 0 no (it left, or another has its address), -1 not known.
+int      I_VNet_Node_Same( byte nnode );
+
+// What is known about the connection to the machine at this node, to show: false when there is nothing.
+typedef struct {
+    int           rtt_ms;   // the round trip to its game, -1 not known
+    boolean       direct;   // else through the relay
+    int           why;      // VNET_WHY_*: a best guess why it is not direct, 0 nothing to say
+    const char *  why_text; // the same in English, "" when 0
+} ivn_peer_t;
+boolean  I_VNet_Peer_Info( byte nnode, ivn_peer_t * out );
+
+// The page is closed or put away (the browser's pagehide): leave the room now, so that the others are told at once.
+// If the page runs on after all, the network game ends as one whose relay session was lost.
+void     I_VNet_Page_Leaves(void);
+
 #endif

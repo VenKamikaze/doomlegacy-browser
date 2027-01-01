@@ -270,6 +270,7 @@
   // Direct connections (vnet 0.6): the game reads Module.dlDirect when it opens a room and twice a second after that, and
   // reports how many of the machines it talks to it reaches directly.
   Module.dlDirect = false;
+  Module.dlNetPeers = function (text) { if (window.DlLobby) { DlLobby.netPeers(text); } };
   Module.dlNetPaths = function (direct, trying, peers) { if (window.DlLobby) { DlLobby.netPaths(direct, trying, peers); } };
   Module.dlNetPublic = function (on) { if (window.DlLobby) { DlLobby.netPublic(!!on); } };
   Module.dlNetListing = function (asked, listing, refused) { if (window.DlLobby) { DlLobby.netListing(asked, listing, refused); } };
@@ -385,6 +386,13 @@
     document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') { syncIfChanged(); } });
     window.addEventListener('pagehide', syncIfChanged);
   }
+
+  // The page is closed, loaded again or left: the others in the room are told at once, not when they have waited in vain.
+  // Also when the browser only puts the page away (persisted), because its connection ends there too. When it comes back from
+  // there, the game finds that it is out of the room, and a joiner's page joins it again by itself (stay.js).
+  window.addEventListener('pagehide', function () {
+    if (Module._dl_page_leaves) { try { Module._dl_page_leaves(); } catch (e) { console.warn('leaving the room:', e && e.message); } }
+  });
   function stopSyncing() { clearInterval(syncTimer); }
 
   function fetchBytes(url, label) {

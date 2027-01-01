@@ -175,6 +175,7 @@
 #include "i_vnet.h"
 #include "d_coop.h"
 #include "net_report.h"
+#include "net_info.h"
 
 
 //
@@ -4203,6 +4204,7 @@ void D_Init_ClientServer (void)
 //    debug_Printf( "viewangleoffset=%i\n", viewangleoffset );
 
     COM_AddCommand("playerinfo",Command_PlayerInfo, CC_info);
+    Net_Info_Init();
     COM_AddCommand("kick",Command_Kick, CC_net);
     COM_AddCommand("connect",Command_connect, CC_net);
     COM_AddCommand("rejoin",Command_rejoin, CC_net);
@@ -5029,6 +5031,7 @@ static void SV_Close_Old_Connections( void )
                 || strcasecmp( player_names[pn], node_joiner[nn] ) != 0 )  continue;
             GenPrintf( EMSG_warn, "Player %d is back on another connection: the old one, node %d, is closed\n", pn+1, old );
             netbuffer->packettype = PT_NODE_TIMEOUT;  // the reason that is told
+            netbuffer->u.bytepak.b[1] = NODE_SILENT;
             client_quit_handler( old, pn );
             Net_CloseConnection( old, 1 );  // nobody will ack
         }
@@ -5050,13 +5053,17 @@ static void server_askinfo_handler( byte nnode )
     {
         if( nnode_state[nnode] >= NOS_recognized )
         {
-            if( (int32_t)(I_GetTime() - node_heard[nnode]) > NODE_REPLACED_TICS )
+            // The relay may know who has the address (vnet 0.9); without that, a guess.
+            int  same = I_VNet_Node_Same( nnode );
+            if( same == 0
+                || ( same < 0 && (int32_t)(I_GetTime() - node_heard[nnode]) > NODE_REPLACED_TICS ) )
             {
                 // Its game is silent and somebody asks from its address: another game has the address
                 // now (a page that was loaded again, whose address the relay has given out again).  That
                 // one's packets keep the connection from timing out, so the old player goes now.
                 GenPrintf( EMSG_info, "Node %i: a new game at the address of a player who is gone\n", nnode );
                 netbuffer->packettype = PT_NODE_TIMEOUT;  // the reason that is told
+                netbuffer->u.bytepak.b[1] = NODE_SILENT;
                 client_quit_handler( nnode, nnode_to_player[0][nnode] );
                 Net_CloseConnection( nnode, 1 );  // nobody will ack
             }
@@ -5238,13 +5245,15 @@ kill_node:
 //   client_pn : the client player num that sent the quit
 static void client_quit_handler( byte nnode, byte client_pn )
 {
+    byte  gone = (netbuffer->packettype == PT_NODE_TIMEOUT)? netbuffer->u.bytepak.b[1] : NODE_SILENT;
+
     // Set nnode_state to NOS_shutdown at the end of the kick command.
     // This allows the sending of some packets to the quiting client
     // and to have them ack back.
     join_waiting[nnode]= 0;
     if( (client_pn < MAXPLAYERS) && playeringame[client_pn])
     {
-        byte reason = (netbuffer->packettype == PT_NODE_TIMEOUT) ?
+        byte reason = (netbuffer->packettype == PT_NODE_TIMEOUT && gone != NODE_LEFT) ?
            KICK_MSG_TIMEOUT : KICK_MSG_PLAYER_QUIT;
         // Update other players by kicking nnode.
         SV_Send_NetXCmd_p2(XD_KICK, client_pn, reason);  // kick player
@@ -5261,7 +5270,7 @@ static void client_quit_handler( byte nnode, byte client_pn )
             nnode_to_player[1][nnode] = 255;
         }
     }
-    Net_CloseConnection(nnode, 0);
+    Net_CloseConnection(nnode, (gone != NODE_SILENT));  // one who is gone acknowledges nothing
     nnode_state[nnode] = NOS_shutdown;
 }
 
@@ -5419,13 +5428,20 @@ static void server_shutdown_handler()
 // PT_NODE_TIMEOUT
 static void server_timeout_handler()
 {
+    byte  gone = netbuffer->u.bytepak.b[1];
+
     network_state = NETS_no_server;
     if( cl_mode != CLM_searching )
     {
-        M_SimpleMessage("Server Timeout\n\nPress Esc");
+        // NODE_LEFT, NODE_LOST: the relay says so, and a room without its host is over (the page does not join it again)
+        M_SimpleMessage( (gone == NODE_LEFT)? "The host has left\n\nPress Esc"
+                       : (gone == NODE_LOST)? "The host lost its connection\n\nPress Esc"
+                       : "Server Timeout\n\nPress Esc" );
         CL_Reset();
         D_StartTitle();
-        I_Web_NetStatus( NETSTAT_ENDED, "Server Timeout: the host stopped answering" );
+        I_Web_NetStatus( NETSTAT_ENDED, (gone == NODE_LEFT)? "The host has left the game"
+                       : (gone == NODE_LOST)? "The host lost its connection, so the game is over"
+                       : "Server Timeout: the host stopped answering" );
     }
 }
 
@@ -6418,6 +6434,8 @@ static void Net_Packet_Handler(void)
                     Report_Got_Packet( nnode );
                 continue;
              case PT_NODE_TIMEOUT:  // from unknown client
+                Net_CloseConnection(nnode, (netbuffer->u.bytepak.b[1] != NODE_SILENT));
+                continue;
              case PT_CLIENTQUIT:  // when unknown client
                 Net_CloseConnection(nnode, 0);  // normal closing
                 continue;
@@ -6462,8 +6480,11 @@ static void Net_Packet_Handler(void)
         {
          case PT_ASKINFO:  // broadcast, non-servers should ignore it
          case PT_SERVERCFG :  // server cfg at wrong time
-         case PT_NODE_TIMEOUT:  // errant
             continue;  // ignore
+         case PT_NODE_TIMEOUT:  // errant, or a host that left before this client knew what to do with it
+            if( netbuffer->u.bytepak.b[1] != NODE_SILENT )
+                Net_CloseConnection( nnode, 1 );
+            continue;
          case PT_REQUESTFILE :
             if( ! server )  goto server_only;
             continue;

@@ -4,12 +4,12 @@
 
 ## What it does
 
-- `ext/vnet` was vnet's `claude` branch at `6f89282` (0.6.0, untagged); it was 0.7.0 from [14](14-public-rooms.md) on, and is 0.8.0 (`4db2b9e` on `main`) since 1 Jan 2027, see below. The build needed no change: both makefiles take every `ext/vnet/src/*.c`.
+- `ext/vnet` was vnet's `claude` branch at `6f89282` (0.6.0, untagged); it was 0.7.0 from [14](14-public-rooms.md) on, 0.8.0 (`4db2b9e`) for the STUN server below, and 0.9.0 since [21](21-who-is-here.md). The build needed no change: both makefiles take every `ext/vnet/src/*.c`.
 - **The player decides.** A direct connection shows the players each other's IP address, which the relay hides. The start screen and the room panel have a box that says so. The choice is kept in `localStorage` (`dlDirect`) and acts at once, also in the middle of a game (`vnet_set_direct`).
 - **`config.js`**: `direct` is what a player who has not chosen gets: `'on'`, `'off'` (also when missing, or anything unknown) or `'never'`. `stun` is the STUN server (`''`: vnet's default, Cloudflare's; `'none'`). **The file as shipped says `'on'` for this test**; decide what a public site should have before the merge. A site keeps its own `config.js` (`deploy.md` section 2), so it needs the field added.
 - **The relay's STUN server (vnet 0.8.0).** A browser does not tell a page its address in the local network, so two players at home in different subnets found no direct way. A relay there with `-stun` and `-stun-lan` is a STUN server that sees those addresses; the pages ask the relay for it by themselves, and use it besides `config.js`'s `stun`, also with `'none'`. The other players with direct connections on then learn the local address too: the boxes say so. The game needed no change; [`deploy.md`](deploy.md#direct-connections-at-home) has the relay's settings.
 - **Doom Legacy is a star**: a joiner talks only to the host. So each joiner has one path that can be direct, and the host has one for each joiner. Native players stay on the relay.
-- The room panel says which path is in use ("Connected directly.", "Direct to 1 of 2, the rest through the relay."), and the log has `vnet: path to 10.0.0.2:5029: direct` and, when the room is left, a line with the counters of direct datagrams.
+- The room panel says which path is in use ("Connected directly.", "Direct to 1 of 2, the rest through the relay.") and, if it is not direct, the likely reason ([21](21-who-is-here.md)), and the log has `vnet: path to 10.0.0.2:5029: direct` and, when the room is left, a line with the counters of direct datagrams.
 - The game needs nothing for it: vnet picks the path and falls back to the relay by itself.
 
 ## Tests

@@ -93,6 +93,16 @@ boolean D_Startup_NetGame(void);
 void    D_CloseConnection( void );
 void    Net_Cancel_Packet_Ack(int nnode);
 void    Net_CloseConnection(byte nnode, byte forceclose);
+
+// PT_NODE_TIMEOUT, from this machine to itself: byte 0 the node, byte 1 what is known
+enum {
+  NODE_SILENT = 0,  // nothing came for CONNECTION_TIMEOUT
+  NODE_LEFT,        // it left, or its page was closed (the relay says so)
+  NODE_LOST         // the relay has lost it
+};
+void    Net_ConnectionTimeout( byte nnode, byte why );
+boolean Net_Node_Left( byte nnode, byte why );
+boolean Net_Self_Waiting( void );
 void    Net_AbortPacketType(byte packettype);
 void    Net_Send_AcksPacket(int to_node);
 void    Net_Wait_AllAckReceived( uint32_t timeout );

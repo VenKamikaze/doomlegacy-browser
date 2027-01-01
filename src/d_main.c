@@ -215,6 +215,7 @@
 
 #include "am_map.h"
 #include "d_net.h"
+#include "net_info.h"
 #include "d_netcmd.h"
 #include "dehacked.h"
 #include "dstrings.h"
@@ -959,6 +960,8 @@ void D_Display(void)
         {
             char s[50];
             Net_GetNetStat();
+            V_SetupDraw( 0 | V_SCALEPATCH | V_SCALESTART );  // not what was drawn last: the lines were on top of each other
+            Net_Info_Draw();
             sprintf(s, "recv %d b/s", netstat_recv_bps);
             V_DrawString(BASEVIDWIDTH - V_StringWidth(s), BASEVIDHEIGHT - ST_HEIGHT - 40, V_WHITEMAP, s);
             sprintf(s, "send %d b/s", netstat_send_bps);

@@ -78,12 +78,13 @@ EM_JS(void, dl_net_status, (int kind, const char * text), { if (Module.dlNetStat
 
 EM_JS(void, dl_room_files, (const char * text), { if (Module.dlRoomFiles) { Module.dlRoomFiles(UTF8ToString(text)); } });
 static char  net_room_last[1200];   // the room panel's last line (I_Web_NetRoom)
+static char  net_peers_last[6000];  // the last lines of I_Web_NetPeers
 
 void I_Web_NetStatus( int kind, const char * text )
 {
     // Out of a room: the next room's first line must be sent even if it equals this one's (a rejoin of the same room)
     if( kind != NETSTAT_READY )
-        net_room_last[0] = '\0';
+        net_room_last[0] = net_peers_last[0] = '\0';
     dl_net_status( kind, text ? text : "" );
 }
 
@@ -98,6 +99,23 @@ EM_JS(void, dl_net_room, (const char * text), { if (Module.dlNetRoom) { Module.d
 // players each other's IP address and the page is where that is said.  The driver asks now and then (src/i_vnet.c).
 EM_JS(int, dl_net_direct, (void), { return Module.dlDirect ? 1 : 0; });
 EM_JS(void, dl_net_paths, (int direct, int trying, int peers), { if (Module.dlNetPaths) { Module.dlNetPaths(direct, trying, peers); } });
+// The connections, when one has changed (net_info.c): a line each, name, ms (-1 not known), direct 0 or 1, VNET_WHY_*, the same in words.
+EM_JS(void, dl_net_peers, (const char * text), { if (Module.dlNetPeers) { Module.dlNetPeers(UTF8ToString(text)); } });
+void I_Web_NetPeers( const char * text )
+{
+    if( strncmp( text, net_peers_last, sizeof(net_peers_last) - 1 ) == 0 )  return;
+    snprintf( net_peers_last, sizeof(net_peers_last), "%s", text );
+    dl_net_peers( text );
+}
+
+// The page is closed, loaded again or put away (its pagehide): the others in the room are told at once (brief 21).
+// The game waits in a yield then; this returns to the page without one.
+EMSCRIPTEN_KEEPALIVE
+void dl_page_leaves( void )
+{
+    I_VNet_Page_Leaves();
+}
+
 int  I_Web_NetDirect( void ) { return dl_net_direct(); }
 void I_Web_NetPaths( int direct, int trying, int peers ) { dl_net_paths( direct, trying, peers ); }
 

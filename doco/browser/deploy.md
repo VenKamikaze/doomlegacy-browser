@@ -391,7 +391,7 @@ The unit's last lines keep the relay to itself: its own user, one capability (bi
 
 **Memory.** A WebTransport member is a QUIC connection: plan on 250 to 300 KB each in normal play, and up to about 3.5 MB each in the worst case, when every queue is full (`ext/vnet/relay/README.md`, "Sizing WebTransport"). `-max-wt` (4000 by default) caps the number of them; for a home server with a few rooms nothing needs changing, and a small machine can lower it (`-max-wt 200`: at most about 700 MB even in the worst case; browsers over the cap use the WebSocket).
 
-Build both the page and the relay from `ext/vnet` **0.8.0 or later**. (An older relay still works; 0.7.0 has no STUN server, and one before that no public page either: games are played as before, and the room panel says that the relay has not confirmed it.)
+Build both the page and the relay from the same `ext/vnet` (0.9.0). (An older relay still works. Before 0.9.0 it does not tell the players who has left, so a closed tab is noticed after 15 seconds instead of at once, and there are no pings; 0.7.0 has no STUN server, and one before that no public page either: games are played as before, and the room panel says that the relay has not confirmed it.)
 
 ### The public page of games
 

@@ -29,6 +29,10 @@ You can join a game that is already running. You play on when you are in.
 
 **When your connection breaks** (a phone that changes from WiFi to mobile data), the page joins the same room again by itself, and in co-op you get your things back. The line under the picture says so, with **Join now** and **Stop**. It gives up after 3 minutes, and does not try after you were kicked or left. The screen stays on while you play.
 
+**How good is the connection?** Under **Room** the names have the ping to that player's game after them, and below "Direct connections" is the likely reason when one is not direct. In the console, `netinfo` prints the same, and `netstat 1` shows the pings in the picture.
+
+**When a player closes the tab** the others play on at once. One whose WiFi is gone is waited for, for about 15 seconds.
+
 **When the game went out of step**, the host's page shows **Save problem report** (at any other time it is under **Room**): a text file that says what each machine did. It has the players' names and the chat in it, no IP addresses; it goes only where you send it.
 
 ## With a native game
@@ -77,7 +81,8 @@ Each is shown on the page under the picture in plain words, with the game's own 
 | The relay cannot be reached | Check your connection; the relay may be down. About 5 s. |
 | The connection to the relay was lost, so the game ended | The relay went away or ended your session, or your device changed its network (a phone that goes from mobile data to WiFi). The page joins again by itself. |
 | The host ended the game | The host left (Leave game, quit). |
-| The host left, or can no longer be reached | The host's tab closed or its computer stopped answering: after about 15 s. |
+| The host left, or can no longer be reached | The host's computer stopped answering: after about 15 s. |
+| The host left, so the game is over | The host closed the tab or loaded the page again. A room ends with its host: ask for a new code. |
 | The host removed you from the game | You were kicked. |
 | The game is full: it allows at most N players | The host's player limit (`sv_maxplayers`). |
 | Different game version / You cannot join this game | Above. |
