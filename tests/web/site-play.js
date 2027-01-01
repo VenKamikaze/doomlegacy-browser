@@ -184,7 +184,8 @@ async function game(run) {
   check(Array.isArray(three), `${label}: both pages list three players after the native player joined with the code`, 'A ' + JSON.stringify(await A.panel()) + ' B ' + JSON.stringify(await B.panel()) + ' | C: ' + C.text().split('\n').slice(-5).join(' | '));
   check(C.text().includes('vnet: joined room ' + nativeCode + ' '), `${label}: the native player's log says it joined room ${nativeCode}`, C.text().split('\n').slice(-5).join(' | '));
   if (Array.isArray(three)) {
-    const set = (t) => t.split(', ').map((x) => x.replace(/ \(host\)$/, '')).sort().join(',');
+    // (without the pings, brief 21: a joiner has the host's only)
+    const set = (t) => t.split(', ').map((x) => x.replace(/ \d+ ms$/, '').replace(/ \(host\)$/, '')).sort().join(',');
     check(set(three[0].names).split(',').length === 3 && set(three[0].names) === set(three[1].names), `${label}: the two pages list the same three players (${three[0].names})`, three[0].names + ' / ' + three[1].names);
   }
 

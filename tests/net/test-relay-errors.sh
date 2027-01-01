@@ -261,18 +261,26 @@ host_lost_case() {
         bash -c '! grep -q "vnet: the relay session ended\|vnet: cannot" "$1/out.txt"' _ "$ad"
 }
 
-host_silent_case() {
-    t_note "host-silent: the room exists but the host never answers (the host is stopped)"
-    t_start_relay; local R="127.0.0.1:$relay_port"
-    started_room hs-server "$R" -server 1 -warp 1 1 || return
+# host_silent TAG WORDS LIMIT [RELAY OPTIONS...]
+host_silent() {
+    local tag="$1" words="$2" limit="$3"; shift 3
+    t_start_relay "$@"; local R="127.0.0.1:$relay_port"
+    started_room $tag-server "$R" -server 1 -warp 1 1 || return
     kill -STOP "$srv_pid"
     local t0=$SECONDS
-    t_game hs-a -relay "$R" -connect "$code" -testdump "$t_tmp/hs-a/a.bin"; local ap=$game_pid ad="$game_dir"
+    t_game $tag-a -relay "$R" -connect "$code" -testdump "$t_tmp/$tag-a/a.bin"; local ap=$game_pid ad="$game_dir"
     wait_msg "$ad" 'vnet: closed' 40; local took=$((SECONDS - t0))
-    t_check "the joiner says the host did not answer" has "$ad" 'vnet: cannot join room .*: the host did not answer within 20 s'
-    t_check "and leaves the network game and keeps running, within 30 s ($took s)" \
-        bash -c 'grep -q "vnet: closed" "$1/out.txt" && kill -0 "$2" && [ "$3" -le 30 ]' _ "$ad" "$ap" "$took"
+    t_check "the joiner says: $words" has "$ad" "vnet: cannot join room .*: $words"
+    t_check "and leaves the network game and keeps running, within $limit s ($took s)" \
+        bash -c 'grep -q "vnet: closed" "$1/out.txt" && kill -0 "$2" && [ "$3" -le "$4" ]' _ "$ad" "$ap" "$took" "$limit"
     t_check "the joiner is back at the title screen (its tics go on)" title_screen "$ad/a.bin" "$ap"
+}
+
+host_silent_case() {
+    t_note "host-silent: the room exists but the host never answers (the host is stopped), and the relay drops the host (brief 21)"
+    host_silent hg "the host has left this room" 20
+    t_note "host-silent: the same with a relay that keeps the host (-session-timeout 60s): the joiner's own limit"
+    host_silent hs "the host did not answer within 20 s" 30 -session-timeout 60s
 }
 
 # exit-in-poll: the network game ends from the driver's poll, between tics, while a level is on the screen (as a relay's
