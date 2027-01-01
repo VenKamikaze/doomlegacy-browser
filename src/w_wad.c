@@ -433,6 +433,11 @@ int W_Load_WadFile ( const char * filename )
     if( fc == FC_zip )
     {
 #ifdef ZIPWAD
+        if( archive_open )
+        {
+            msg = "a zip file in a zip file is not read";
+            goto return_fail_msg;
+        }
 # ifdef OPT_LIBZIP
         if( ! libzip_present )
         {
@@ -617,6 +622,9 @@ int W_Load_WadFile ( const char * filename )
 # endif
     // Immediately after the archive wadfile_t are the wadfile_t for files within the archive.
     wadfile->archive_num_wadfile = 0;  // number of wadfile in this archive
+    wadfile->unpacked = NULL;
+    wadfile->keep_checked = 0;
+    wadfile->keep_here = NULL;
     wadfile->archive_parent = 0xFF;  // contained in archive wadfile index,  0xFF= normal file
 
     if( fc == FC_zip )
@@ -625,7 +633,12 @@ int W_Load_WadFile ( const char * filename )
         // This is indirect recursive call, that alters this wadfile (by filenum), so it must be setup first.
         int numfile = WZ_Load_zip_archive( filenamebuf, filenum );
         if( numfile <= 0 )
-            goto return_fail;  // no files
+        {
+            // no files
+            wadfiles[filenum] = NULL;
+            numwadfiles = filenum;
+            goto return_fail;
+        }
        
         return filenum;
     }

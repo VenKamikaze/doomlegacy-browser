@@ -38,12 +38,9 @@
 // Use ziplib to access zip archives (xx.zip).
 // It uses zlib to expand the compressed files.
 
-// Check for libzip_ver >= 1.2 which has zip_fseek.
-// A loaded libzip may not have zip_fseek.
-#if ((LIBZIP_VERSION_MAJOR < 1) || (LIBZIP_VERSION_MAJOR == 1 && LIBZIP_VERSION_MINOR < 2)) || defined(OPT_LIBZIP)
-// Generate WZ_zip_fseek.
-# define GEN_ZIP_SEEK
-#endif
+// Generate WZ_zip_fseek.  (libzip has a zip_fseek since 1.2, but it only works in a file that is stored and not compressed:
+// no usual zip could be loaded with it, bugs.md L164.)
+#define GEN_ZIP_SEEK
 
 
 #ifdef OPT_LIBZIP
@@ -274,10 +271,10 @@ int  WZ_zip_fseek( uint32_t offset )
         zip_uint64_t read_count = ((zip_uint64_t) offset) - position_z;
         if( read_count > sizeof(bb) )  read_count = sizeof(bb);  // buf size
         int rs = zip_fread( file_z, bb, read_count );  // discard
-        if( rs < 0 )
+        if( rs <= 0 )   // (0: the file ends before offset)
         {
             position_z = (zip_uint64_t) -1;
-            return rs;
+            return -1;
         }
 
         position_z += rs;
@@ -576,9 +573,15 @@ int WZ_read_archive_file( uint32_t offset, uint32_t read_size, /*OUT*/ byte * de
 
     if( read_size )
     {
-        num_read = zip_fread( file_z, dest, read_size );
-        if( num_read < 0 )
-            goto file_err;
+        int  n;
+        num_read = 0;
+        do  // it may give less than asked for
+        {
+            n = zip_fread( file_z, dest + num_read, read_size - num_read );
+            if( n < 0 )
+                goto file_err;
+            num_read += n;
+        } while( n && num_read < (int) read_size );
 
 #ifdef GEN_ZIP_SEEK
         // Tracking for WZ_zip_fseek
@@ -599,7 +602,7 @@ file_err:
     goto print_err;
    
 print_err:
-    GenPrintf(EMSG_warn, "WZ_Read %s error: offset=%i, size=%i, %s\n", wadfiles[file_filenum]->filename, offset, read_size, msg );
+    GenPrintf(EMSG_warn, "WZ_Read %s error: offset=%i, size=%i, %s\n", filename_z ? filename_z : "file", offset, read_size, msg );
     return -1;
 }
 
@@ -609,6 +612,7 @@ print_err:
 //  read_size : in bytes
 //  dest : dest buffer
 // return bytes read
+// The whole file is unpacked at its first read and kept: to read a lump further back, it would be unpacked from the start again.
 int WZ_read_wadfile_from_archive_file_offset( byte fn, wadfile_t * wf, uint32_t offset, uint32_t read_size, /*OUT*/ byte * dest )
 {
     wadfile_t * archive_wf = wadfiles[ wf->archive_parent ];
@@ -618,6 +622,9 @@ int WZ_read_wadfile_from_archive_file_offset( byte fn, wadfile_t * wf, uint32_t 
         return 0;
 #endif
 
+    if( wf->unpacked )
+        goto have_file;
+
     if( (archive_z == NULL) || (wf->archive_parent != archive_filenum) )
     {
         // Close any current archive, and open the correct one.
@@ -625,6 +632,7 @@ int WZ_read_wadfile_from_archive_file_offset( byte fn, wadfile_t * wf, uint32_t 
         WZ_open_archive( archive_wf->filename );  // archive_z
         if( archive_z == NULL )
             return 0;
+        archive_filenum = wf->archive_parent;
     }
    
     if( (file_z == NULL) || (file_filenum != fn) )
@@ -636,11 +644,26 @@ int WZ_read_wadfile_from_archive_file_offset( byte fn, wadfile_t * wf, uint32_t 
         file_filenum = fn;
     }
 
-    int br = WZ_read_archive_file( offset, read_size, /*OUT*/ dest );
-//    int br = WZ_read_archive_file( WZC_OPEN | WZC_SEEK | WZC_CLOSE, wf->filename, offset, read_size, /*OUT*/ dest );
+    wf->unpacked = malloc( wf->filesize + 1 );
+    if( wf->unpacked == NULL )
+        return WZ_read_archive_file( offset, read_size, /*OUT*/ dest );
 
-//    WZ_close_archive();
-    return br;
+    WZ_open_file_z( wf->filename );  // from its start
+    if( file_z == NULL || WZ_read_archive_file( 0, wf->filesize, wf->unpacked ) != (int) wf->filesize )
+    {
+        free( wf->unpacked );
+        wf->unpacked = NULL;
+        return 0;
+    }
+    WZ_close_file_z();
+
+have_file:
+    if( offset >= wf->filesize )
+        return 0;
+    if( read_size > wf->filesize - offset )
+        read_size = wf->filesize - offset;
+    memcpy( dest, wf->unpacked + offset, read_size );
+    return read_size;
 }
 
 

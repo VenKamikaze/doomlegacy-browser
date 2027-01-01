@@ -188,6 +188,9 @@ typedef struct wadfile_s
     byte             classify;   // file_classify_e
     byte             archive_parent;    // archive wadfile index,  0xFF= unused
     byte             archive_num_wadfile; // number of wadfile in this archive, 0= unused
+    byte *           unpacked;       // a file in an archive: all of it (WZ_read_wadfile_from_archive_file_offset), NULL= not yet
+    byte             keep_checked;   // 1= keep_here is known
+    const char *     keep_here;      // an archive: why it is not sent to other players (PK3_Keep_Here), NULL= it may be
 #endif
     int              numlumps;   // this wad's number of resources
     int              handle;     // from system

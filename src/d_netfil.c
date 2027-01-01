@@ -123,6 +123,7 @@
 #include "i_system.h"
 #include "m_argv.h"
 #include "w_wad.h"
+#include "w_pk3.h"
 #include "z_zone.h"
 #include "byteptr.h"
 #include "p_setup.h"
@@ -423,12 +424,18 @@ byte * Put_Server_FileNeed(void)
     int   i;
     byte *p;  // macros want byte*
     char  wadfilename[MAX_WADPATH];
+    int   num = 0;
 
     // Format: Series of file descriptor, number of file in packet field.
     // Dest buff length: fileneed[FILENEED_BUFF_LEN]
     p=(byte *)&netbuffer->u.serverinfo.fileneed;
     for(i=0;i<numwadfiles;i++)
     {
+#ifdef ZIPWAD
+        // What is in a zip comes with the zip: nobody can ask for it by itself (bugs.md L131).
+        if( wadfiles[i]->archive_parent != 0xFF )  continue;
+#endif
+        num++;
         // Format: filesize uint32, filename str0, md5sum 16byte
         WRITEU32(p, wadfiles[i]->filesize);
 #ifdef DL_TEST_BAD_FRAGMENT
@@ -446,7 +453,7 @@ byte * Put_Server_FileNeed(void)
         // char array, is endian safe
         WRITEMEM(p,wadfiles[i]->md5sum,16);
     }
-    netbuffer->u.serverinfo.num_fileneed = i;  // numwadfiles
+    netbuffer->u.serverinfo.num_fileneed = num;
     return p;
 }
 
@@ -921,7 +928,13 @@ boolean  CL_Load_ServerFiles(void)
         else
         if( fnp->status == FS_FOUND )
         {
-            P_AddWadFile(fnp->filename,NULL);
+            if( ! P_AddWadFile(fnp->filename,NULL) )
+            {
+                // Without it this would be another game than the host's.
+                snprintf( net_end_notice, sizeof(net_end_notice), "Cannot load %.100s, which the host plays with.", fnp->filename );
+                I_SoftError( "%s\n", net_end_notice );
+                return false;
+            }
             fnp->status = FS_OPEN;
 #ifdef __EMSCRIPTEN__
             {
@@ -999,6 +1012,9 @@ static boolean SV_SendFile(byte to_node, char *filename, char fileid)
     // Find the requested file in loaded files.
     for(i=0; wadfiles[i]; i++)
     {
+#ifdef ZIPWAD
+        if( wadfiles[i]->archive_parent != 0xFF )  continue;    // no file of its own
+#endif
         strcpy(wadfilename,wadfiles[i]->filename);
         nameonly(wadfilename);
         if(strcasecmp(wadfilename, tx_filename)==0)
@@ -1040,7 +1056,9 @@ static boolean SV_SendFile(byte to_node, char *filename, char fileid)
                     if( fread( head, 1, 4, hf ) != 4 )  memset( head, 0, 4 );
                     fclose( hf );
                 }
-                if( memcmp( head, "IWAD", 4 ) == 0 )
+                if( ! hf )
+                    refuse = "the host cannot read it any more";     // (it would be waited for, for ever)
+                else if( memcmp( head, "IWAD", 4 ) == 0 )
                     refuse = "it is an IWAD";
                 else if( memcmp( head, "PWAD", 4 ) != 0 )
                 {
@@ -1054,6 +1072,18 @@ static boolean SV_SendFile(byte to_node, char *filename, char fileid)
                                  ) )
 #endif
                         refuse = "it is not a PWAD";
+#ifdef ZIPWAD
+                    if( ! refuse && wadfiles[i]->classify == FC_zip )
+                    {
+                        // An IWAD stays here in a zip, too.  All of the zip is read for that, so only once.
+                        if( ! wadfiles[i]->keep_checked )
+                        {
+                            wadfiles[i]->keep_here = PK3_Keep_Here( wadfiles[i]->filename );
+                            wadfiles[i]->keep_checked = 1;
+                        }
+                        refuse = wadfiles[i]->keep_here;
+                    }
+#endif
                 }
 #ifdef DL_TEST_SEND_ANY
                 refuse = NULL;   // a throwaway test build only (tests/web/build-test-variant.sh sendany): a host that sends an IWAD kept under a PWAD's name, to test the joiner's own check
@@ -1079,16 +1109,12 @@ static boolean SV_SendFile(byte to_node, char *filename, char fileid)
     GenPrintf( EMSG_ver, "Requested file, %s, not found in wadfiles.\n", filename );
     DEBFILE(va("%s not found in wadfiles\n", filename));
    
-    // Net security permissions.
-    if( findfile( tx_filename, NULL, true, /*OUT*/ tx_filename ) == FS_NOTFOUND )
-    {
-        // not found
-        // don't inform client (probably hacker)
-        DEBFILE(va("Client %d request %s : not found\n", to_node, filename));
-        free(tx_filename);
-        free(p);
-    }
-    return false;
+    // Only what is loaded is sent.  (A search of the WAD directories was here, which sent nothing of what it found, and forgot
+    // its memory: bugs.md L103, L125.)  The client is told, or it waits for ever.
+    free(tx_filename);
+    free(p);
+    SV_Send_Refuse( to_node, "The host does not have a file that you asked for" );
+    return true;
 
     // Found the file.
 send_found:   
@@ -1266,6 +1292,7 @@ found:
                     I_SoftError("FileTx: Cannot open file %s\n",
                                  ftxp->filename);
                     SV_End_SendFile(nn);
+                    SV_Send_Refuse( nn, "The host cannot read a file that it sends" );
                     continue;
                 }
 
@@ -1381,6 +1408,8 @@ file_read_err:
     perror("FileTx");
     I_SoftError("Filetx: Read err on %s at %d of %d bytes\n",
                  ftxp->filename, tnnp->position, send_size);
+    SV_End_SendFile(nn);
+    SV_Send_Refuse( nn, "The host cannot read a file that it sends" );
     goto reject;
 
 transfer_not_found:

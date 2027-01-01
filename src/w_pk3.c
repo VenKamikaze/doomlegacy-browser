@@ -1457,6 +1457,26 @@ int  PK3_Is_Pk3( const char * filename )
     return ! why && dirs && ! wads;
 }
 
+const char *  PK3_Keep_Here( const char * filename )
+{
+    const char * why;
+    pk3_t *  z = open_pk3( filename, & why );
+    int      i;
+    if( ! z )  return "it cannot be read";
+    if( why )  why = "it cannot be read";
+    for( i=0; ! why && i<z->num_entries; i++ )
+    {
+        u8 *  d = unpack( z, & z->entries[i] );
+        if( ! d )  why = "a file in it cannot be read";
+        else if( z->has_iwad )  why = "it has an IWAD in it";
+        else if( z->entries[i].usize >= 4 && ( ! memcmp( d, "PK\3\4", 4 ) || ! memcmp( d, "7z\xBC\xAF", 4 ) || ! memcmp( d, "Rar!", 4 ) ) )
+            why = "it has another archive in it";
+        free( d );
+    }
+    close_all( z );
+    return why;
+}
+
 int  PK3_To_Wad( const char * filename, const char * iwad, const char * out, /*OUT*/ char ** report )
 {
     const char * why;
