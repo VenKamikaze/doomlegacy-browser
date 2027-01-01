@@ -371,6 +371,11 @@ static textbuf_t  localtextcmd[2];
 static uint32_t ticcmd_player_mask = 0;  // one bit for each player that sends ticcmd, no bots
 static byte     num_ticcmd_per_tic = 0;  // num in ticcmd_pid
 static byte     ticcmd_pid[MAXPLAYERS];  // pid in order of ticcmd in packet
+
+// Server: the players whose ticcmds are run in a tic, as they were when it was made (SV_Maketic).  A tic that is sent, or sent
+// again, after one of them has left still carries that one's ticcmd, as this machine has run it (bugs.md L114).
+static uint32_t tic_player_mask[BACKUPTICS];
+static tic_t    tic_player_mask_tic[BACKUPTICS];  // the tic that it is of
 static byte     update_player_count_request = 0;  // for XNetCmd, as the list is in use during execution
 
 // NetCmd and TextCmd store
@@ -4288,6 +4293,7 @@ void SV_ResetServer( void )
     localgametic = gametic;
 #endif
     next_tic_clear=maketic;
+    memset( tic_player_mask_tic, 0, sizeof(tic_player_mask_tic) );  // none is known
 
     for (i=0 ; i<MAXNETNODES ; i++)
         SV_Reset_NetNode(i);
@@ -5848,6 +5854,15 @@ static void client_cmd_handler( byte netcmd, byte nnode )
 // All of the textcmd will be included.
 
 // By Server.
+// The players who have a ticcmd in the tic ti.
+static uint32_t  SV_Tic_Player_Mask( tic_t ti )
+{
+    int btic = BTIC_INDEX( ti );
+    // (a tic that SV_Maketic did not make: who is here now)
+    return ( tic_player_mask_tic[btic] == ti ) ? tic_player_mask[btic] : ticcmd_player_mask;
+}
+
+// By Server.
 // Send PT_SERVERTICS, the server packet.
 // Send tic from next_tic_send to maketic-1.
 static void SV_Send_Tics (void)
@@ -5864,8 +5879,9 @@ static void SV_Send_Tics (void)
     int  total_textcmd_size;
     byte seq_num, num_cmds, num_txt, flags;
     byte nnode, pn;
-
-    // update_player_counts sets ticcmd_player_mask, num_ticcmd_per_tic, ticcmd_pid[].
+    uint32_t  mask;
+    byte num_pid, pid[MAXPLAYERS];  // the players of the packet
+    boolean  more_players;  // the packet ends where the players change
 
     // Send PT_SERVERTIC to all client, but not to myself.
     // For each node create a packet with num_tics and send it.
@@ -5910,13 +5926,31 @@ static void SV_Send_Tics (void)
         if( start_tic < next_tic_send )
             start_tic = next_tic_send;
 
+        // A packet has one player mask for all of its tics: it ends where a player has come or left.
+        mask = SV_Tic_Player_Mask( start_tic );
+        more_players = false;
+        for( ti=start_tic+1; ti<end_tic; ti++ )
+        {
+            if( SV_Tic_Player_Mask( ti ) != mask )
+            {
+                end_tic = ti;
+                more_players = true;
+                break;
+            }
+        }
+        num_pid = 0;
+        for( pn=0; pn<MAXPLAYERS; pn++ )
+        {
+            if( mask & (1u<<pn) )  pid[num_pid++] = pn;
+        }
+
         // Compute the length of the packet and cut it if too large.
         packsize = SERVER_TIC_BASE_SIZE;
         total_textcmd_size = 0;
         for(ti=start_tic; ti<end_tic; ti++)
         {
             // All of the ticcmd
-            packsize += sizeof(ticcmd_t) * num_ticcmd_per_tic;
+            packsize += sizeof(ticcmd_t) * num_pid;
             // All of the textcmd buffer and support fields
             // Optional textcmd support fields, are only needed when there are textcmd.
             int tcblen = textcmdbuff[ BTIC_INDEX(ti) ].len;
@@ -5940,6 +5974,7 @@ static void SV_Send_Tics (void)
                 DEBFILE(va("Packet size limited (%d) (tics %d to %d)  send tic %d \n",
                             packsize, start_tic, end_tic - 1, ti - 1));
 
+                if( ti < end_tic )  more_players = false;
                 end_tic = ti;  // limit this packet due to size
                 break;
             }
@@ -5951,7 +5986,7 @@ static void SV_Send_Tics (void)
         netbuffer->packettype = PT_SERVERTICS;
         netbuffer->u.serverpak.starttic = start_tic;
         netbuffer->u.serverpak.numtics = (end_tic - start_tic); // num tics
-        write_N32( &netbuffer->u.serverpak.cmd_player_mask, ticcmd_player_mask );  // players that send ticcmd
+        write_N32( &netbuffer->u.serverpak.cmd_player_mask, mask );  // players that send ticcmd
 
         // init
         netbuffer->u.serverpak.cmds_offset = 0;
@@ -5972,7 +6007,7 @@ static void SV_Send_Tics (void)
             netcmd_p = netcmds[btic];
 
             // Send only the ticcmd of players in game.
-            for( j=0; j<num_ticcmd_per_tic; j++ )
+            for( j=0; j<num_pid; j++ )
             {
                 if( bufpos > end_ticcmd )
                 {
@@ -5989,8 +6024,7 @@ static void SV_Send_Tics (void)
                     bufpos = (byte*)&netbuffer->u.serverpak.cmds;
                 }
 
-                // Use list of pid generated from playeringame and player_state.
-                pn = ticcmd_pid[j];
+                pn = pid[j];
                 TicCmdCopy( (ticcmd_t*) bufpos, /*src*/ &netcmd_p[pn] );
                 bufpos += sizeof(ticcmd_t);
                 num_cmds++;  // ticcmd count
@@ -6061,7 +6095,11 @@ static void SV_Send_Tics (void)
            ti = end_tic;  // num tics is too small for extratics
         if( ti < nettics[nnode] )
            ti = nettics[nnode];
+        if( more_players )
+            ti = end_tic;
         nextsend_tic[nnode] = ti;
+        if( more_players )
+            nnode--;  // this node again, now: the tics with the other players
     }
     // node 0 is me !
     nextsend_tic[0] = maketic;
@@ -6720,10 +6758,14 @@ void SV_Maketic(void)
     // empty ticcmd for the rest: so does this one, for a player that is added after this tic (bugs.md L91).
     // (playeringame and not ticcmd_player_mask: a loaded savegame leaves the mask as it was, and it has no bots,
     // whose ticcmd G_Ticker makes again, in the whole slot, on every machine.)
+    tic_player_mask[btic] = 0;
+    tic_player_mask_tic[btic] = maketic;
     for( player=0; player<MAXPLAYERS; player++ )
     {
         if( ! playeringame[player] )
             memset( &netcmds[btic][player], 0, sizeof(ticcmd_t) );
+        else if( player_state[player] >= PS_player && player_state[player] < PS_bot )  // as update_player_counts
+            tic_player_mask[btic] |= 1u<<player;
     }
     // all tic are now present, make the next
     maketic++;
