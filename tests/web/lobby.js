@@ -862,8 +862,8 @@ SCENARIOS['failures'] = { desc: 'every failure of section D: its game line and i
     await clickStart(B);
     await waitPlayers(A, 2, 60000);
     await waitFor(async () => (await A.dumpTics()) > 5 * TICRATE, 60000);
-    await A.kill();           // the host's tab closes: its game is gone with no goodbye
-    await expectEnd(B, 'host vanished (its tab closed)', /Server Timeout|host stopped answering|relay session ended/, /host left|stopped answering|connection to the relay/, 40);
+    await A.kill();           // the host's tab closes: the page says goodbye, so this is known at once (brief 21; without it: netplay.js frozen-host, members.js old-relay)
+    await expectEnd(B, 'host vanished (its tab closed)', /The host has left the game/, /The host left, so the game is over\./, 5);
     await w.close();
   }
   {

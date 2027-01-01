@@ -671,7 +671,7 @@ async function errorsScenario() {
     await holdRejoin(a);
     const t0 = now();
     await host.kill();
-    await checkFailure('host gone', a, t0, 30, /Server (Timeout|has Shutdown)/, { gameEnds: true });
+    await checkFailure('host gone', a, t0, 5, /The host has left the game/, { gameEnds: true });
     await a.kill(); await relay.stop();
   }
 
