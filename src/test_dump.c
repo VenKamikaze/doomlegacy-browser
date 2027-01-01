@@ -1169,7 +1169,7 @@ static void fuzz_savegame( void )
     }
     printf( "TEST: fuzz: %u loaded and played, %u refused\n", loaded, refused );
     fflush( stdout );
-    unlink( name );
+    remove( name );
     I_Quit();
 }
 #endif
