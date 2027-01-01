@@ -1428,6 +1428,13 @@ void HWR_SplitWall(sector_t * sector, vxtx3d_t * vxtx, int texnum,
                 Surfp->FlatColor.s.alpha = base_alpha * 0.45f;  // JOIN
                 solid = false;
             }
+            // Of water, fog and the like, only the same kind hides the side of another, as the software renderer has it: the side of
+            // an opaque fluid is seen from inside clear water (bugs.md L140).
+            if( (caster->flags & fflags & FF_EXTRA)
+                && ( (caster->flags & (FF_TRANSLUCENT|FF_FOG)) != (fflags & (FF_TRANSLUCENT|FF_FOG)) ) )
+            {
+                solid = false;
+            }
         }
         else
             solid = false;

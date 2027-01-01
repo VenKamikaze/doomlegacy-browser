@@ -187,6 +187,7 @@ void  sample_sky( int r1, int dr, int tw, int twm, byte buf[SKY_WIDTH][SKY_HEIGH
 
         int c3 = (c + E_SignedRandom( 21 )) & twm;
         int r3 = r1 + 1 + ((E_Random() * dr) >> 16);
+        if( r3 > SKY_HEIGHT-2 )  r3 = SKY_HEIGHT-2;  // the row below is read, too (bugs.md L28)
         pix = buf[c3][r3];
         if( stargen && ! dark_pixel(pix) )
         {

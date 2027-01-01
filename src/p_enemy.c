@@ -501,6 +501,8 @@ void CV_monster_OnChange(void)
 
     // Demo sets infight through cv_monbehavior.
     // Monster Infight enables, can be changed during game.
+    if( cv_monbehavior.EV >= sizeof(monbehav_to_infight) )
+        return;  // 255, from G_restore_user_settings: the value to keep comes right after (bugs.md L26)
     byte mbif = monbehav_to_infight[ cv_monbehavior.EV ];
     monster_infight = ((mbif & INFT_force) || (monster_infight_deh == INFT_none))?
         mbif // cv_monbehavior has precedence

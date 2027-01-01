@@ -168,6 +168,14 @@ static fixed_t         rw_midtexturemid;
 static fixed_t         rw_toptexturemid;
 static fixed_t         rw_bottomtexturemid;
 
+// The index in finetangent[] for a column of a wall.  At the edge of the view the angle can be a little over 90 degrees, past the
+// end of the table (bugs.md L8): it is the last one, or the first.
+static inline int  R_Seg_Tangent_Index( angle_t a )
+{
+    int  i = ANGLE_TO_FINE( a );
+    return ( i < FINEANGLES/2 ) ? i : ( i < 3*(FINEANGLES/4) ) ? FINEANGLES/2 - 1 : 0;
+}
+
 #ifndef TEXTURE_LOCK
 static int             rw_texture_num;  // to restore texture cache
 #endif
@@ -867,7 +875,7 @@ static void R_DrawWallSplats (void)
             R_Light32_By_Scale( dm_yscale );
 
             // find column of patch, from perspective
-            angf = ANGLE_TO_FINE(rw_centerangle + x_to_viewangle[dc_x]);
+            angf = R_Seg_Tangent_Index( rw_centerangle + x_to_viewangle[dc_x] );
             texturecolumn = rw_offset2 - splat->offset - FixedMul(finetangent[angf],rw_distance);
 
             //texturecolumn &= 7;
@@ -2521,8 +2529,8 @@ void R_RenderSegLoop (void)
 
         //SoM: Calculate offsets for Thick fake floors.
         // calculate texture offset
-        angf = ANGLE_TO_FINE(rw_centerangle + x_to_viewangle[rw_x]);
-        texturecolumn = rw_offset - FixedMul(finetangent[angf], rw_distance);
+        angf = R_Seg_Tangent_Index( rw_centerangle + x_to_viewangle[rw_x] );
+        texturecolumn = (uint32_t)rw_offset - FixedMul(finetangent[angf], rw_distance);
         fine_column = texturecolumn;
         texturecolumn >>= FRACBITS;
         if( mid_hires || top_hires || bottom_hires )
@@ -2530,7 +2538,7 @@ void R_RenderSegLoop (void)
             // how far the next column is
             int  x2 = ( rw_x + 1 < rdraw_viewwidth ) ? rw_x + 1 : rw_x - 1;
             int  a2 = ANGLE_TO_FINE(rw_centerangle + x_to_viewangle[x2]);
-            if( a2 < FINEANGLES/2 )  // angf has the same problem at the edge of the view (bugs.md L8)
+            if( a2 < FINEANGLES/2 )
                 fine_step = (uint32_t)rw_offset - FixedMul(finetangent[a2], rw_distance) - fine_column;
         }
 
