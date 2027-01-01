@@ -695,7 +695,6 @@ CV_PossibleValue_t screenslink_cons_t[] = { {0, "None"}, {wipe_ColorXForm + 1, "
 consvar_t cv_screenslink = { "screenlink", "2", CV_SAVE, screenslink_cons_t };
 
 // Not called when dedicated.
-static
 void D_Display(void)
 {
     // vid : from video setup

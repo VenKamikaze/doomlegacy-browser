@@ -188,6 +188,9 @@ static boolean  sg_net_load = 0;  // the savegame being read came by the network
 #define SAVEBUF_SIZEINC (128*1024)
 #define SAVEBUF_HEADERSIZE   (64 + (80*5) + 1024 + 256)
 #define SAVEBUF_FREE_TRIGGER  (64*1024)
+// Zeroes after the buffer.  A file that is cut short is found at the next SG_Readbuf; the record that is being read until then, and
+// any string, ends within these.  (bugs.md L43)
+#define SAVEBUF_TAIL    1024
 //#define SAVEBUF_OVERFLOW_LENGTH  0xFF000000
 
 //#define SAVEBUF_REPORT_BUFINC
@@ -228,7 +231,7 @@ byte *  P_Alloc_savebuffer( boolean large_size )
 {
     savebuffer_size = (large_size)? SAVEBUF_SIZE : SAVEBUF_HEADERSIZE;
    
-    save_p = savebuffer = (byte *)malloc(savebuffer_size);
+    save_p = savebuffer = (byte *)calloc(1, savebuffer_size + SAVEBUF_TAIL);
     if( ! savebuffer)
     {
         I_SoftError(" Cannot allocate memory for savegame\n");
@@ -398,6 +401,12 @@ void SG_Readbuf( void )
     }
     if( ! savefile )
         goto done;  // No savefile, buffer only
+    if( len1 > extfile.bufcnt )
+    {   // more was read than the file has
+        if( ! save_game_abort )  I_SoftError( "LoadGame: the savegame is cut short.\n" );
+        save_game_abort = 1;
+        goto done;
+    }
 
     // check for done reading
     if( extfile.stat_error < STAT_OPEN )  // ERR or EOF
@@ -429,6 +438,37 @@ void SG_Readbuf( void )
 done:   
     return;
 }
+
+// =======================================================================
+//          What a savegame may hold
+// =======================================================================
+
+// A savegame can be damaged, or come from a host who means harm (a join loads the one that the host sends).  Every number in it that
+// the game uses as an index is checked when it is read, and the whole savegame is refused when one is wrong (bugs.md L43).
+
+static
+void  SG_Bad( const char * what )
+{
+    if( ! save_game_abort )  I_SoftError( "LoadGame: bad %s.\n", what );
+    save_game_abort = 1;  // the caller goes on, with something harmless, to the next SG_Readbuf
+}
+
+// Return i when it is an index of num things, else refuse the savegame and return 0.
+static
+uint32_t  SG_Index( uint32_t i, uint32_t num, const char * what )
+{
+    if( i < num )  return i;
+    SG_Bad( what );
+    return 0;
+}
+
+// Return i when it is an index of num things, or -1 for none.
+static
+int32_t  SG_Index_None( int32_t i, uint32_t num, const char * what )
+{
+    return ( i == -1 )? -1 : (int32_t) SG_Index( i, num, what );
+}
+
 
 // =======================================================================
 //          SYNC Support
@@ -790,6 +830,7 @@ void P_UnArchivePlayers(void)
     for (i = 0; i < MAXPLAYERS; i++)
     {
         SG_Readbuf();
+        if( save_game_abort )  return;
 
         ply = &players[i];
         
@@ -814,9 +855,11 @@ void P_UnArchivePlayers(void)
         }
 
         ply->cards = READBYTE(save_p);
-        ply->readyweapon = READBYTE(save_p);
+        ply->readyweapon = SG_Index( READBYTE(save_p), NUMWEAPONS, "weapon" );
         ply->pendingweapon = READBYTE(save_p);
-        ply->playerstate = READBYTE(save_p);
+        if( ply->pendingweapon != wp_nochange )
+            ply->pendingweapon = SG_Index( ply->pendingweapon, NUMWEAPONS, "pending weapon" );
+        ply->playerstate = SG_Index( READBYTE(save_p), PST_REBORN+1, "state of a player" );
 
         ply->addfrags = READU16(save_p);
         for (j = 0; j < MAXPLAYERS; j++)
@@ -841,9 +884,9 @@ void P_UnArchivePlayers(void)
         if (diff & PD_SECRETCOUNT)
             ply->secretcount = READ32(save_p);
         if (diff & PD_DAMAGECOUNT)
-            ply->damagecount = READ32(save_p);
+            ply->damagecount = SG_Index( READ32(save_p), INT32_MAX-7, "damage count" );  // the palette is from it
         if (diff & PD_BONUSCOUNT)
-            ply->bonuscount = READ32(save_p);
+            ply->bonuscount = SG_Index( READ32(save_p), INT32_MAX-7, "bonus count" );
         if (diff & PD_CHICKENTICS)
             ply->chickenTics = READ32(save_p);
         if (diff & PD_CHICKENPECK)
@@ -858,14 +901,14 @@ void P_UnArchivePlayers(void)
             ply->drown = READU16(save_p);
         }
 
-        ply->skincolor = READBYTE(save_p);
+        ply->skincolor = SG_Index( READBYTE(save_p), NUMSKINCOLORS, "colour of a player" );
 
         for (j = 0; j < NUMPSPRITES; j++)
         {
             pspdef_t * psp = & ply->psprites[j];
             flags = READU16(save_p);
             if (flags)
-                psp->state = &states[flags - 1];
+                psp->state = &states[ SG_Index( flags - 1, NUMSTATES_EXT, "state of a weapon" ) ];
 
             psp->tics = READ32(save_p);
             psp->sx = READFIXED(save_p);
@@ -900,10 +943,10 @@ void P_UnArchivePlayers(void)
 	
         if (EN_inventory)
         {
-            ply->inventorySlotNum = READBYTE(save_p);
+            ply->inventorySlotNum = SG_Index( READBYTE(save_p), NUMINVENTORYSLOTS+1, "number of things carried" );
             for (j = 0; j < ply->inventorySlotNum; j++)
             {
-                ply->inventory[j].type = READBYTE(save_p);
+                ply->inventory[j].type = SG_Index( READBYTE(save_p), NUMARTIFACTS, "thing carried" );
                 ply->inventory[j].count = READBYTE(save_p);
             }
         }
@@ -1211,6 +1254,7 @@ void P_UnArchiveWorld(void)
     {
         save_p = get;
         SG_Readbuf();  // Read more from file to save_p
+        if( save_game_abort )  return;
         get = save_p;
 
         i = (uint16_t) READU16(get);
@@ -1263,11 +1307,11 @@ void P_UnArchiveWorld(void)
         else
             secp->stairlock = 0;
         if (diff2 & SD_NEXTSEC)
-            secp->nextsec = READ32(get);
+            secp->nextsec = SG_Index_None( READ32(get), numsectors, "next sector" );
         else
             secp->nextsec = -1;
         if (diff2 & SD_PREVSEC)
-            secp->prevsec = READ32(get);
+            secp->prevsec = SG_Index_None( READ32(get), numsectors, "previous sector" );
         else
             secp->prevsec = -1;
     }
@@ -1276,6 +1320,7 @@ void P_UnArchiveWorld(void)
     {
         save_p = get;
         SG_Readbuf();  // Read more from file to save_p
+        if( save_game_abort )  return;
         get = save_p;
 
         i = READU16(get);
@@ -1293,7 +1338,11 @@ void P_UnArchiveWorld(void)
         else
             diff2 = 0;
         if (diff & LD_FLAG)
+        {
             li->flags = READ16(get);
+            if( (li->flags & ML_TWOSIDED) && ! li->backsector )
+                SG_Bad( "line, which has one side" );
+        }
         if (diff & LD_SPECIAL)
             li->special = READ16(get);
 
@@ -1301,21 +1350,23 @@ void P_UnArchiveWorld(void)
         if (diff & LD_S1TEXOFF)
             si->textureoffset = READFIXED(get);
         if (diff & LD_S1TOPTEX)
-            si->toptexture = READ16(get);
+            si->toptexture = SG_Index( READ16(get), numtextures, "texture" );
         if (diff & LD_S1BOTTEX)
-            si->bottomtexture = READ16(get);
+            si->bottomtexture = SG_Index( READ16(get), numtextures, "texture" );
         if (diff & LD_S1MIDTEX)
-            si->midtexture = READ16(get);
+            si->midtexture = SG_Index( READ16(get), numtextures, "texture" );
 
+        if( diff2 == 0 )  continue;
+        if( li->sidenum[1] == NULL_INDEX )  goto bad_line_id_err;
         si = &sides[li->sidenum[1]];
         if (diff2 & LD_S2TEXOFF)
             si->textureoffset = READFIXED(get);
         if (diff2 & LD_S2TOPTEX)
-            si->toptexture = READ16(get);
+            si->toptexture = SG_Index( READ16(get), numtextures, "texture" );
         if (diff2 & LD_S2BOTTEX)
-            si->bottomtexture = READ16(get);
+            si->bottomtexture = SG_Index( READ16(get), numtextures, "texture" );
         if (diff2 & LD_S2MIDTEX)
-            si->midtexture = READ16(get);
+            si->midtexture = SG_Index( READ16(get), numtextures, "texture" );
     }
 
     save_p = get;
@@ -1525,9 +1576,9 @@ bad_ptr:
 // Save sector and line ptrs as index into their arrays
 // Protect against NULL line and mapthing pointers.
 #define WRITE_SECTOR_PTR( secp )   WRITE32(save_p, (secp) - sectors)
-#define READ_SECTOR_PTR( secp )   (secp) = &sectors[READ32(save_p)]
+#define READ_SECTOR_PTR( secp )   (secp) = &sectors[ SG_Index( READU32(save_p), numsectors, "sector" ) ]
 #define WRITE_LINE_PTR( linp )   WRITE32(save_p, (linp)?((linp) - lines):0xFFFFFFFF)
-#define READ_LINE_PTR( linp )   { uint32_t d = READ32(save_p); (linp) = (d==0xFFFFFFFF)? NULL:&lines[d]; }
+#define READ_LINE_PTR( linp )   { uint32_t d = READ32(save_p); (linp) = (d==0xFFFFFFFF)? NULL:&lines[ SG_Index( d, numlines, "line" ) ]; }
 
 // [WDJ] 2013/7/29 Handle FS extra mapthing in savegame
 #define EXTRA_MAPTHING_ID0   0x10000000
@@ -1571,9 +1622,8 @@ static void Map_Mapthing_ID(uint32_t mtid, mapthing_t *mtp)
     unsigned int req_size = (mtid + (mtid>>2) + 64) & ~(64-1);  // mult 64
     // no, enlarge the container
     if( ! Alloc_Pointermap( &mapthg_ptrmap, req_size ) )  goto failed;
+    mapthg_ptrmap.used = mapthg_ptrmap.alloc_len;  // all initialized, or the next one clears what is in it
   }
-  if( mtid >= mapthg_ptrmap.used )
-      mapthg_ptrmap.used = mtid;
 
   if (mapthg_ptrmap.map[mtid].pointer)  goto duplicate_err;  // already exists
   mapthg_ptrmap.map[mtid].pointer = mtp;  // save the mapping
@@ -1608,7 +1658,7 @@ static mapthing_t * Get_Mapthing_Ptr( unsigned int mtid )
     {
       // lookup in pointermap
       mtid -= EXTRA_MAPTHING_ID0;  // 1..
-      if ( mtid > mapthg_ptrmap.used )   goto bad_ptr;
+      if ( mtid >= mapthg_ptrmap.alloc_len )   goto bad_ptr;
       mtp = mapthg_ptrmap.map[mtid].pointer;  // [0] is NULL
       if ( mtp == NULL )   goto bad_ptr;
     }
@@ -1678,6 +1728,7 @@ static void P_UnArchive_Mapthing( void )
     for(;;)
     {
         SG_Readbuf();
+        if( save_game_abort )  return;
         mtid = READ32(save_p);
         if (mtid == 0)  // reserved id to end section
             break;
@@ -1927,6 +1978,13 @@ void  WRITE_ceiling_fields( const ceiling_t * ceilp )
     // ceilinglist* does not need to be saved
 }
 
+// The flat that an effect leaves in its sector.  An effect that does not change the flat may have been saved with anything here.
+static
+void  SG_Effect_Flat( short * flat, short sector_flat )
+{
+    if( *flat < 0 || *flat >= (int) numlevelflats )  *flat = sector_flat;
+}
+
 static
 void  READ_ceiling_fields( ceiling_t * ceilp )
 {
@@ -1943,6 +2001,7 @@ void  READ_ceiling_fields( ceiling_t * ceilp )
     ceilp->new_sec_special = READ16(save_p);
     ceilp->old_sec_special = READ16(save_p);
     ceilp->new_ceilingpic = READ16(save_p);
+    SG_Effect_Flat( & ceilp->new_ceilingpic, ceilp->sector->ceilingpic );
 }
 
 static
@@ -2032,6 +2091,7 @@ void  READ_floor_fields( floormove_t * floormv )
     floormv->new_sec_special = READ16(save_p);
     floormv->old_sec_special = READ16(save_p);
     floormv->new_floorpic = READ16(save_p);
+    SG_Effect_Flat( & floormv->new_floorpic, floormv->sector->floorpic );
     floormv->new_floortype = READ16(save_p);
 }
 
@@ -2799,6 +2859,32 @@ void P_ArchiveThinkers(void)
 //
 // P_UnArchiveThinkers
 //
+
+// What Heretic keeps in the special fields of some things, and uses as an index.
+static
+void  SG_Check_Specials( const mobj_t * mobj )
+{
+    if( ! EN_heretic )  return;
+    switch( mobj->type )
+    {
+     case MT_CHICKEN:  // what it was, and will be again
+        SG_Index( mobj->special2, NUMMOBJTYPES, "thing to turn back into" );
+        break;
+     case MT_CHICPLAYER:  // the weapon to have again
+        SG_Index( mobj->special1, NUMWEAPONS, "weapon to have again" );
+        break;
+     case MT_HORNRODFX2:  // the player who shot it
+     case MT_RAINPLR1:
+     case MT_RAINPLR2:
+     case MT_RAINPLR3:
+     case MT_RAINPLR4:
+        SG_Index( mobj->special2, MAXPLAYERS, "player who made the rain" );
+        break;
+     default:
+        break;
+    }
+}
+
 static
 void P_UnArchiveThinkers(void)
 {
@@ -2841,6 +2927,7 @@ void P_UnArchiveThinkers(void)
     while (1)
     {
         SG_Readbuf();
+        if( save_game_abort )  goto err_exit;
         tclass = READBYTE(save_p);
         if (tclass == tc_end)	// reserved type mark to end section
             break;      // leave the while
@@ -2883,7 +2970,7 @@ void P_UnArchiveThinkers(void)
                 }
                 if (diff1 & MD_TYPE)
                 {
-                    mobj->type = READU32(save_p);
+                    mobj->type = SG_Index( READU32(save_p), NUMMOBJTYPES, "type of a thing" );
                 }
                 else
                 {
@@ -2909,6 +2996,11 @@ void P_UnArchiveThinkers(void)
                     mobj->x = READFIXED(save_p);
                     mobj->y = READFIXED(save_p);
                     mobj->angle = READANGLE(save_p);
+                }
+                else if( mobj->spawnpoint == NULL )
+                {
+                    reason = "No Position and No Spawnpoint";
+                    goto err_report;
                 }
                 else
                 {
@@ -2949,7 +3041,7 @@ void P_UnArchiveThinkers(void)
                     mobj->reactiontime = mobj->info->reactiontime;
 
                 if (diff1 & MD_STATE)
-                    mobj->state = &states[READU16(save_p)];
+                    mobj->state = &states[ SG_Index( READU16(save_p), NUMSTATES_EXT, "state of a thing" ) ];
                 else
                     mobj->state = &states[mobj->info->spawnstate];
                 if (diff1 & MD_TICS)
@@ -2957,7 +3049,7 @@ void P_UnArchiveThinkers(void)
                 else
                     mobj->tics = mobj->state->tics;
                 if (diff1 & MD_SPRITE)
-                    mobj->sprite = READU16(save_p);
+                    mobj->sprite = SG_Index( READU16(save_p), numsprites, "sprite of a thing" );
                 else
                     mobj->sprite = mobj->state->sprite;
                 if (diff1 & MD_FRAME)
@@ -2993,13 +3085,21 @@ void P_UnArchiveThinkers(void)
                     }
                 }
                 if (diff1 & MD_MOVEDIR)
+                {
                     mobj->movedir = READ32(save_p);
+                    if( mobj->type != MT_SPIRIT )  // (it has the player's weapon buttons there)
+                        mobj->movedir = SG_Index( mobj->movedir, 9, "direction of a thing" );  // 8 is none
+                }
                 if (diff1 & MD_MOVECOUNT)
                     mobj->movecount = READ32(save_p);
                 if (diff1 & MD_THRESHOLD)
                     mobj->threshold = READ32(save_p);
                 if (diff1 & MD_LASTLOOK)
+                {
                     mobj->lastlook = READ32(save_p);
+                    if( mobj->type != MT_BLOOD )  // (see below)
+                        mobj->lastlook = SG_Index_None( mobj->lastlook, MAXPLAYERS, "player whom a thing looks for" );
+                }
                 else
                     mobj->lastlook = -1;
 #ifdef DSDA_EE_BLOODCOLOR
@@ -3026,6 +3126,7 @@ void P_UnArchiveThinkers(void)
                     mobj->special1 = READ32(save_p);
                 if (diff1 & MD_SPECIAL2)
                     mobj->special2 = READ32(save_p);
+                SG_Check_Specials( mobj );
                 if (diff1 & MD_AMMO)
                 {
 #if DL_VERSION >= 149
@@ -3039,6 +3140,7 @@ void P_UnArchiveThinkers(void)
                 }
                 if (diff1 & MD_TFLAGS)
                     mobj->tflags = READ32(save_p);
+                SG_Index( (mobj->tflags & MFT_TRANSLATION6) >> MFT_TRANSSHIFT, NUMSKINCOLORS, "colour of a thing" );
                 if (diff1 & MD_MBFCOUNT)
                 {
                     mobj->strafecount = READ16(save_p);
@@ -3077,7 +3179,7 @@ void P_UnArchiveThinkers(void)
 #ifdef MONSTER_VARY
                 if( diff2 & MD2_monster_vary )
                 {
-                    mobj->vary_index = READBYTE(save_p);
+                    mobj->vary_index = SG_Index( READBYTE(save_p), num_monster_vary, "variation of a monster" );
                 }
                 // must be after radius, height, speed
                 {
@@ -3410,6 +3512,8 @@ void P_UnArchiveThinkers(void)
                 {
                     READ_THINKER( scroll, scroll_t, type );
                 }
+                SG_Index( scroll->affectee, (scroll->type == SCROLL_side)? numsides : numsectors, "scroller" );
+                SG_Index_None( scroll->control, numsectors, "sector of a scroller" );
                 scroll->thinker.function = TFI_Scroll;
               }
               break;
@@ -3428,6 +3532,7 @@ void P_UnArchiveThinkers(void)
                 {
                     READ_THINKER( friction, friction_t, affectee );
                 }
+                friction->affectee = SG_Index( friction->affectee, numsectors, "sector with friction" );
                 friction->thinker.function = TFI_Friction;
 #else
                 // skip, to handle old savegames
@@ -3448,6 +3553,7 @@ void P_UnArchiveThinkers(void)
                 {
                     READ_THINKER( pusher, pusher_t, type );
                 }
+                pusher->affectee = SG_Index( pusher->affectee, numsectors, "sector of a pusher" );
                 pusher->source = P_GetPushThing(pusher->affectee);
                 pusher->thinker.function = TFI_Pusher;
               }
@@ -3474,6 +3580,16 @@ void P_UnArchiveThinkers(void)
         if (mobj->lastenemy)
           mobj->lastenemy = GetMobjPointer(mobj->lastenemy_id);
       }
+    }
+
+    // Who plays has a body, or is about to get one.
+    for( i = 0; i < MAXPLAYERS; i++ )
+    {
+        if( playeringame[i] && ! players[i].mo && players[i].playerstate != PST_REBORN )
+        {
+            reason = "a player without a body";
+            goto err_report;
+        }
     }
     return;
 
@@ -3520,11 +3636,22 @@ void P_UnArchiveSpecials(void)
    
     // BP: added save itemrespawn queue for deathmatch
     iquetail = iquehead = 0;
-    while ((i = READ32(save_p)) != 0xffffffff)
+    for(;;)
     {
         SG_Readbuf();
-        itemrespawnque[iquehead] = &mapthings[i];
-        itemrespawntime[iquehead++] = READ32(save_p);
+        if( save_game_abort )  return;
+        i = READ32(save_p);
+        if( i == 0xffffffff )  break;
+        mapthing_t * mtp = Get_Mapthing_Ptr( i );  // (it was saved as all of them are, also an extra one)
+        tic_t  rt = READ32(save_p);
+        if( ! mtp )  continue;
+        if( iquehead >= ITEMQUESIZE-1 )
+        {
+            SG_Bad( "number of things to come back" );
+            return;
+        }
+        itemrespawnque[iquehead] = mtp;
+        itemrespawntime[iquehead++] = rt;
     }
 }
 
@@ -3601,6 +3728,7 @@ void  P_UnArchive_Attackers( void )
         }
         players[i].attacker = mo;
         SG_Readbuf();
+        if( save_game_abort )  return;
     }
 }
 
@@ -4120,6 +4248,8 @@ void P_ArchiveSValue(fs_value_t *s)
   }
 }
 
+// A value of any other type (a function, a pointer to one of the game's variables) is never in a savegame.
+static
 void P_UnArchiveSValue(fs_value_t *s)
 {
   switch (s->type)       // read depending on type
@@ -4146,6 +4276,9 @@ void P_UnArchiveSValue(fs_value_t *s)
         break;
       }
     default:
+      SG_Bad( "type of a script's variable" );
+      s->type = FSVT_int;
+      s->value.i = 0;
       break;
   }
 }
@@ -4193,8 +4326,7 @@ void P_ArchiveFSVariables(fs_variable_t **vars)
       // Those that are not handled by P_ArchiveSValue
       if (sv->type == FSVT_array) // haleyjd: arrays
       {
-          WRITE_SFArrayPtr( sv->value.a );
-          break;
+          WRITE_SFArrayPtr( sv->value.a );  // (the rest of the chain follows: it was left out, but counted)
       }
       else
       {
@@ -4225,8 +4357,9 @@ void P_UnArchiveFSVariables(fs_variable_t **vars)
 
   for (i = 0; i < num_variables; i++)
   {
-    fs_variable_t *sv = Z_Malloc(sizeof(fs_variable_t), PU_LEVEL, 0);
     SG_Readbuf();
+    if( save_game_abort )  return;
+    fs_variable_t *sv = Z_Malloc(sizeof(fs_variable_t), PU_LEVEL, 0);
 
     // name
     sv->name = Z_Strdup((char *)save_p, PU_LEVEL, 0);
@@ -4246,6 +4379,7 @@ void P_UnArchiveFSVariables(fs_variable_t **vars)
         s.type = sv->type;
 
         P_UnArchiveSValue(&s);
+        sv->type = s.type;
         sv->value.mobj = s.value.mobj; // HACK largest type in union
     }
 
@@ -4330,10 +4464,15 @@ runningscript_t *P_UnArchiveRunningScript()
     if (scriptnum == -1)  // levelscript?
         rs->script = &fs_levelscript;
     else
-        rs->script = fs_levelscript.children[scriptnum];
+        rs->script = fs_levelscript.children[ SG_Index( scriptnum, MAXSCRIPTS, "number of a script" ) ];
+    if( ! rs->script || ! rs->script->data )
+    {
+        SG_Bad( "script" );
+        rs->script = &fs_levelscript;
+    }
 
     // read out offset from save, convert index into ptr = &data[index]
-    rs->savepoint = rs->script->data + READ16(save_p);
+    rs->savepoint = rs->script->data + SG_Index( READU16(save_p), strlen(rs->script->data) + 1, "place in a script" );
     rs->wait_type = READ16(save_p);
     rs->wait_data = READ16(save_p);
 
@@ -4395,6 +4534,8 @@ void P_UnArchiveRunningScripts()
     for (i = 0; i < num_runningscripts; i++)
     {
         // get next runningscript
+        SG_Readbuf();
+        if( save_game_abort )  return;
         rs = P_UnArchiveRunningScript();
 
         // hook into chain
@@ -4456,6 +4597,8 @@ void P_ArchiveFSArrays(void)
   }
 }
 
+#define SG_MAX_FSARRAY  0x100000   // values in an array
+
 // must be called before unarchiving running/level scripts
 static
 void P_UnArchiveFSArrays(void)
@@ -4468,36 +4611,40 @@ void P_UnArchiveFSArrays(void)
   unsigned int num_fsarrays = READU32(save_p);
 
 #ifdef FS_ARRAYLIST_STRUCTHEAD
-  fs_array_t *last = fs_arraylist.next; // start at first array
+  fs_array_t **lastp = &fs_arraylist.next; // the list is empty
 #else
-  fs_array_t *last = fs_arraylist; // start at first array
+  fs_array_t **lastp = &fs_arraylist;
 #endif
 
   // read all the arrays
   unsigned int q;
   for(q=0; q<num_fsarrays; q++)
   {
+    SG_Readbuf();
+    if( save_game_abort )  return;
     fs_array_t *newArray = Z_Malloc(sizeof(fs_array_t), PU_LEVEL, NULL);
     memset(newArray, 0, sizeof(fs_array_t));
 
     // read length of this array
-    newArray->length = READU32(save_p);
+    newArray->length = SG_Index( READU32(save_p), SG_MAX_FSARRAY, "length of a script's array" );
       
-    newArray->values = Z_Malloc(newArray->length * sizeof(fs_value_t), PU_LEVEL, NULL);
-    CONS_Printf("%i", newArray->length);
+    newArray->values = Z_Malloc((newArray->length + 1) * sizeof(fs_value_t), PU_LEVEL, NULL);
+    memset(newArray->values, 0, (newArray->length + 1) * sizeof(fs_value_t));
       
     // read all archived values
     unsigned int i;
     for(i=0; i<newArray->length; i++)
     {
+      SG_Readbuf();
+      if( save_game_abort )  return;
       newArray->values[i].type = READBYTE(save_p);
       P_UnArchiveSValue(&newArray->values[i]);
     }
 
     // link in the new array -- must reconstruct list in same
     // order as read (T_Add_FSArray will not work for this)
-    last->next = newArray;
-    last = newArray;
+    *lastp = newArray;
+    lastp = &newArray->next;
   }
 
   // now number all the arrays
@@ -4745,11 +4892,16 @@ void P_UnArchive_Bots()
             return;
         }
         player = & players[playernum];
+        if( save_game_abort || ! playeringame[playernum] )
+        {
+            SG_Bad( "bot" );
+            return;
+        }
 
         B_Create_Bot( player );
         botp = player->bot;
        
-        botp->skill = READBYTE(save_p);
+        botp->skill = SG_Index( READBYTE(save_p), 6, "skill of a bot" );  // 0=crippled .. 5=nightmare
         botp->lastNumWeapons = READBYTE(save_p);
         if( sg_version >= 149 )
         {
@@ -5062,7 +5214,7 @@ boolean P_UnArchiveMisc()
     int i;
 
     SG_Readbuf();
-    gameskill = READBYTE(save_p);
+    gameskill = SG_Index( READBYTE(save_p), sk_nightmare+1, "skill" );
     gameepisode = READBYTE(save_p);
     gamemap = READBYTE(save_p);
 
@@ -5074,6 +5226,8 @@ boolean P_UnArchiveMisc()
         player_state[i] = (playeringame[i])? PS_player_from_savegame : 0;
         players[i].playerstate = PST_REBORN;
     }
+
+    if( save_game_abort )  return false;
 
     // Purge all previous PU_LEVEL memory.
     if (!P_SetupLevel(gameepisode, gamemap, gameskill, NULL))
@@ -5282,7 +5436,8 @@ void  term_header_line( char * infodest )
     if( infodest ) // NULL if not found
     {
         // terminate strings, this modifies the header in the savebuffer
-        * strpbrk( infodest, "\r\n" ) = 0;
+        char * end = strpbrk( infodest, "\r\n" );
+        if( end )  * end = 0;
     }
 }
 
@@ -5331,6 +5486,7 @@ boolean P_Savegame_Read_header( savegame_info_t * infop, byte read_netgame )
         term_header_line( infop->levtime );
 
         // validity tests
+        if( ! infop->name || ! infop->game || ! infop->wad )  goto not_save;
         infop->have_game = ( strcmp( gamedesc.gname, infop->game ) == 0 );
         infop->have_wad = check_have_wad( infop->wad );
     }
@@ -5572,6 +5728,7 @@ boolean P_Savegame_Load_game(void)
     I_SoftError( "Legacy save game sync error\n" );
 
  failed:
+    save_game_abort = 1;  // the callers look at that
     ClearPointermap( &mobj_ptrmap );	// safe clear
     ClearPointermap( &mapthg_ptrmap );
     return false;

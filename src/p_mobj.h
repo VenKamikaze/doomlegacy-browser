@@ -598,6 +598,7 @@ typedef struct mobj_s
 #ifdef MONSTER_VARY
 void      assign_variation( mobj_t* mobj );
 void      mobj_varied( mobj_t* mobj );  // mobj fields
+extern const unsigned int  num_monster_vary;  // vary_index is less than this
 int32_t   width_varied( mobj_t* mobj, int32_t wx );  // vary wx by width variation percentage
 int32_t   height_varied( mobj_t* mobj, int32_t wx );  // vary wx by height variation percentage
 uint16_t  mass_varied( mobj_t* mobj );

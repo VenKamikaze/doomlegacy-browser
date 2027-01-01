@@ -24,7 +24,7 @@ Nothing of `hw_*.c`'s 3D floors was changed, and the browser's picture is the na
 
 ## Bugs found on the way
 
-L137 (a mode change always failed in native OpenGL with SDL2, and a window was drawn at the size of the screen), L138 (`-opengl` read past a table in a build without it), L139 (**the OpenGL renderer changed the level**: a net game between an OpenGL and a software player could drift apart), L140 (open: the side of an opaque fluid seen from another fluid).
+L137 (a mode change always failed in native OpenGL with SDL2, and a window was drawn at the size of the screen), L138 (`-opengl` read past a table in a build without it), L139 (**the OpenGL renderer changed the level**: a net game between an OpenGL and a software player could drift apart), L140 (the side of an opaque fluid seen from another fluid; fixed after 21).
 
 ## Tests
 

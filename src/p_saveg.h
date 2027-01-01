@@ -95,6 +95,8 @@ void P_Savegame_Effect_Sizes( void (*report)( const char * name, int bytes, int 
 #define SG_BOT_STATE
 // Defined where the savegame holds the order of the game's own lists of things (bugs.md L144), for src/test_dump.c.
 #define SG_ORDER_STATE
+// Defined where the loader checks the numbers it reads (bugs.md L43), for src/test_dump.c (-testfuzzload).
+#define SG_INDEX_CHECKS
 
 // True when the savegame being read has the portable layout of the sector
 // effects (see p_saveg.c).

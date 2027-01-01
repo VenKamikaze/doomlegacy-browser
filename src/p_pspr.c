@@ -133,13 +133,12 @@ void P_SetPsprite_psp ( player_t*   player,
         // [WDJ] No more action ptrs, use table lookup.
         if( state->action )
         {
-#ifdef PARANOIA	    
+            // (always checked, bugs.md L166)
             if( (state->action < AP_acp2_start) || (state->action >= AP_acp2_end) )
             {
                 I_SoftError( "State[%i] calls bad player weapon action function: %i\n", stnum, state->action );
                 break;
             }
-#endif
             action_acp2_table[ state->action - AP_acp2_start ](player, psp);  // (player_t*, pspdef_t*)
             if (!psp->state)
                 break;
@@ -220,13 +219,12 @@ void P_SetPsprite ( player_t*     player,
         // [WDJ] No more action ptrs, use table lookup.
         if( state->action )
         {
-#ifdef PARANOIA	    
+            // (always checked, bugs.md L166)
             if( (state->action < AP_acp2_start) || (state->action >= AP_acp2_end) )
             {
                 I_SoftError( "State[%i] calls bad player weapon action function: %i\n", stnum, state->action );
                 break;
             }
-#endif
             action_acp2_table[ state->action - AP_acp2_start ](player, psp);  // (player_t*, pspdef_t*)
             if (!psp->state)
                 break;

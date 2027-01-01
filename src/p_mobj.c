@@ -336,10 +336,11 @@ boolean P_SetMobjState(mobj_t * mobj, statenum_t state)
         // [WDJ] No more function ptrs, use the function table.
         if( st->action )
         {
-#ifdef PARANOIA	    
+            // Checked always: a thing can be in a weapon's state (a damaged savegame, a DEH patch), and the table would be
+            // read past its end, for a function to call (bugs.md L166).
             if( (st->action < AI_acp1_start) || (st->action >= AI_acp1_end) )
                 I_SoftError( "State[%i] calls bad mobj action function: %i\n", state, st->action );
-#endif
+            else
             action_acp1_table[ st->action - AI_acp1_start ]( mobj );  // (mobj_t*)
         }
 
@@ -2610,6 +2611,11 @@ void P_RespawnSpecials(void)
     for (i = 0; i < NUMMOBJTYPES; i++)
         if (mthing->type == mobjinfo[i].doomednum)
             break;
+    if( i >= NUMMOBJTYPES )  // from a damaged savegame (bugs.md L43)
+    {
+        iquetail = (iquetail + 1) & (ITEMQUESIZE - 1);
+        return;
+    }
 
     // spawn it
     if (mobjinfo[i].flags & MF_SPAWNCEILING)
@@ -4219,6 +4225,7 @@ monster_type_vary_t  monster_type_vary[] =
   { MT_BABY, 7, 24 },
   { MT_WOLFSS, 2, 11 },
 };
+const unsigned int  num_monster_vary = NUM_MONSTER_VARY+1;  // what a vary_index can be below
 const uint8_t num_mon_type_vary = sizeof(monster_type_vary) / sizeof( monster_type_vary_t );
 
 typedef struct {

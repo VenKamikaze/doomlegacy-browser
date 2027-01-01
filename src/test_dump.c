@@ -20,6 +20,12 @@
 //                         single-player game, and play on with no input as fast
 //                         as possible and with no drawing.  The first record
 //                         after it is the state as loaded.
+//   -testfuzzload FILE N SEED [FROM]
+//                         (bugs.md L43) at the first tic, load N damaged copies of FILE, one after the other, each
+//                         with some bytes or numbers changed, left out or put in, or cut short.  A copy that loads is
+//                         played for 5 tics and drawn.  Print how many loaded and how many were refused, and quit.
+//                         The copy that is being loaded is fuzz-SEED.sav in the current directory; it is left there when
+//                         the game crashes.  FROM: begin at that copy.
 //   -testaddbots TIC N    (brief F3) at game tic TIC, on the server, add N bots, as the
 //                         console command "addbot" does.  The command line's +addbot
 //                         runs before the level starts, and the first bot then takes
@@ -796,6 +802,8 @@ static struct { tic_t tic; const char * file; int game_header; } testsave[MAX_TE
 static int  num_testsave = 0;
 static tic_t  testquit_tic = 0;
 static const char *  testload_file = NULL;
+static const char *  testfuzz_file = NULL;
+static unsigned int  testfuzz_count, testfuzz_seed, testfuzz_from;
 static int  options_read = 0;
 static int  census_on = 0;
 #define MAX_TESTLUMPS  16
@@ -833,6 +841,14 @@ static void read_options( void )
     if( i && M_IsNextParm() )  testquit_tic = (tic_t) atoi( M_GetNextParm() );
     i = M_CheckParm( "-testload" );
     if( i && M_IsNextParm() )  testload_file = M_GetNextParm();
+    i = M_CheckParm( "-testfuzzload" );
+    if( i && i + 3 < myargc )
+    {
+        testfuzz_file = myargv[i + 1];
+        testfuzz_count = atoi( myargv[i + 2] );
+        testfuzz_seed = atoi( myargv[i + 3] );
+        if( i + 4 < myargc )  testfuzz_from = atoi( myargv[i + 4] );
+    }
     i = M_CheckParm( "-testwalk" );
     if( i && i + 2 < myargc )
     {
@@ -999,7 +1015,8 @@ static void write_savegame( const char * name, int game_header )
 }
 
 // What CL_Load_Received_Savegame and G_DoLoadGame do, in a single-player game.
-static void load_savegame( const char * name )
+//  may_fail : return 0 when the savegame is refused, and say less
+static int load_savegame( const char * name, int may_fail )
 {
     savegame_info_t sginfo;
     char magic[16];
@@ -1024,13 +1041,21 @@ static void load_savegame( const char * name )
     sginfo.msg[0] = 0;
     if( P_Savegame_Readfile( name ) < 0 )  I_Error( "-testload: cannot read %s", name );
     if( ! P_Savegame_Read_header( &sginfo, netgame_header ) )
-        I_Error( "-testload: %s", sginfo.msg );
+    {
+        if( ! may_fail )  I_Error( "-testload: %s", sginfo.msg );
+        P_Savegame_Error_Closefile();
+        return 0;
+    }
     if( ! in_demo )  G_setup_VERSION();
     paused = 0;
     automapactive = false;
     playerdeadview = false;
     P_Savegame_Load_game();
-    if( P_Savegame_Closefile( 0 ) < 0 )  I_Error( "-testload: %s is corrupted", name );
+    if( P_Savegame_Closefile( 0 ) < 0 )
+    {
+        if( ! may_fail )  I_Error( "-testload: %s is corrupted", name );
+        return 0;
+    }
     gameaction = ga_nothing;
     gamestate = GS_LEVEL;
     displayplayer = consoleplayer;
@@ -1039,6 +1064,7 @@ static void load_savegame( const char * name )
     if( setsizeneeded )  R_ExecuteSetViewSize();
     R_FillBackScreen();
     CON_ToggleOff();
+    if( may_fail )  return 1;
     print_census( "load" );
     // No input, as fast as possible, nothing drawn.
     demoplayback = false;
@@ -1049,7 +1075,104 @@ static void load_savegame( const char * name )
             netgame_header ? "netgame header" : "game header", sg_version,
             SG_LAYOUT(), (unsigned) gametic );
     fflush( stdout );
+    return 1;
 }
+
+#ifdef SG_INDEX_CHECKS
+extern void D_Display( void );  // d_main.c
+
+static uint32_t  fuzz_state;
+
+static uint32_t fuzz_rand( uint32_t limit )
+{
+    fuzz_state = fuzz_state * 1664525u + 1013904223u;
+    return (uint32_t)( ((uint64_t) fuzz_state * limit) >> 32 );
+}
+
+static void fuzz_savegame( void )
+{
+    static const uint32_t odd[] = { 0, 1, 2, 8, 31, 32, 127, 128, 255, 256, 999, 32767, 32768, 65535, 65536,
+                                    99999, 0x7FFFFFF0, 0x7FFFFFFF, 0x80000000u, 0xFFFFFFFEu, 0xFFFFFFFFu };
+    char  name[32];
+    byte * good, * bad;
+    long  glen, len, at;
+    unsigned int  n, loaded = 0, refused = 0;
+    FILE * f = fopen( testfuzz_file, "rb" );
+
+    if( ! f )  I_Error( "-testfuzzload: cannot read %s", testfuzz_file );
+    fseek( f, 0, SEEK_END );
+    glen = ftell( f );
+    rewind( f );
+    good = malloc( glen );
+    bad = malloc( glen + 256 );
+    if( fread( good, 1, glen, f ) != (size_t) glen )  I_Error( "-testfuzzload: read" );
+    fclose( f );
+    sprintf( name, "fuzz-%u.sav", testfuzz_seed );
+    for( n = testfuzz_from; n < testfuzz_count; n++ )
+    {
+        int  c, changes, shape, k, w;
+
+        // one copy does not depend on the ones before it: one that fails can be made alone (FROM)
+        fuzz_state = testfuzz_seed * 100003u + n;
+        for( c = 0; c < 8; c++ )  fuzz_rand( 2 );
+        memcpy( bad, good, glen );
+        len = glen;
+        changes = 1 + fuzz_rand( 3 );
+        shape = ( fuzz_rand( 4 ) == 0 );
+        for( c = 0; c < changes; c++ )
+        {
+            at = fuzz_rand( len - 4 );
+            switch( shape ? fuzz_rand( 8 ) : 3 + fuzz_rand( 5 ) )  // most keep their length: the others are soon out of sync
+            {
+             case 0:  // a few bytes left out
+                w = 1 + fuzz_rand( 4 );
+                memmove( bad + at, bad + at + w, len - at - w );
+                len -= w;
+                break;
+             case 1:  // put in
+                w = 1 + fuzz_rand( 4 );
+                memmove( bad + at + w, bad + at, len - at );
+                for( k = 0; k < w; k++ )  bad[at + k] = fuzz_rand( 256 );
+                len += w;
+                break;
+             case 2:  // cut short, sometimes
+                if( fuzz_rand( 8 ) == 0 && at > 64 )  len = at;
+                break;
+             case 3:  // a number of 4 or 2 bytes, or 1
+             case 4:
+                k = odd[ fuzz_rand( sizeof(odd) / sizeof(odd[0]) ) ];
+                w = 1 << fuzz_rand( 3 );
+                memcpy( bad + at, &k, w );
+                break;
+             default:
+                bad[at] = fuzz_rand( 256 );
+                break;
+            }
+        }
+        f = fopen( name, "wb" );
+        if( ! f || fwrite( bad, 1, len, f ) != (size_t) len || fclose( f ) != 0 )  I_Error( "-testfuzzload: write" );
+        printf( "TEST: fuzz %u\n", n );
+        fflush( stdout );
+        if( ! load_savegame( name, 1 ) )
+        {
+            refused++;
+            continue;
+        }
+        loaded++;
+        for( k = 0; k < 5 && gamestate == GS_LEVEL; k++ )
+        {
+            G_Ticker();
+            gametic++;
+        }
+        nodrawers = false;
+        D_Display();
+    }
+    printf( "TEST: fuzz: %u loaded and played, %u refused\n", loaded, refused );
+    fflush( stdout );
+    unlink( name );
+    I_Quit();
+}
+#endif
 
 #ifdef SG_EFFECT_SIZES
 static void report_size( const char * name, int bytes, int roundtrip_ok )
@@ -1192,8 +1315,11 @@ void TestDump_Tic( void )
     {
         const char * name = testload_file;
         testload_file = NULL;
-        load_savegame( name );
+        load_savegame( name, 0 );
     }
+#ifdef SG_INDEX_CHECKS
+    if( testfuzz_file )  fuzz_savegame();
+#endif
 
     if( testpause && gametic >= testpause )  paused |= 1;
     for( i = 0; i < num_testcmd; i++ )
