@@ -27,7 +27,7 @@
 # it, and the joiner, which by then has loaded and left its connect loop, must still get the refusal and end the network game with
 # the message (not sit at its tic for ever); the server must go on. Run with --late-ready (it is part of the default run).
 #
-# The timed-out player. A joiner is stopped (SIGSTOP) for 18 s, past the server's 15 s node timeout, and goes on: it is dropped by
+# The timed-out player. A joiner is stopped (SIGSTOP) for 18 s, past the server's node timeout (8 s, or 15 s early in a level), and goes on: it is dropped by
 # the timeout, not for being slow, so it must not be told that "the server waited for your game to load" (a refusal that is for
 # a slow joiner only), and the server must not send it refusals for its stray ticcmds.
 #

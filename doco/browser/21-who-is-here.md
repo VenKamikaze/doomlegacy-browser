@@ -13,7 +13,7 @@
 - **Why a connection is not direct**, in a few words, below "Direct connections" in the same place. Nothing is said to those who turned it off themselves.
 - **In the game, also natively:** `netinfo` in the console prints all this, and `netstat 1` shows the pings in the picture.
 
-**The relay and the page both need 0.9.0 for this.** With an older one of either, everything works as before (15 seconds). The old timeouts and guesses are all still there, because a lost WiFi or a dead machine says no goodbye: that still takes about 15 to 20 seconds.
+**The relay and the page both need 0.9.0 for this.** With an older one of either, everything works as before (15 seconds). The old timeouts and guesses are all still there, because a lost WiFi or a dead machine says no goodbye: that took about 15 to 20 seconds, and takes about 8 since the host waits less (`bugs.md` L73).
 
 `NETWORK_VERSION` is the same: older native games can play in these rooms.
 

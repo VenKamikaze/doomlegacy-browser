@@ -2066,6 +2066,10 @@ void Got_NetXCmd_NetWait( xcmd_t * xc )
 // What a dropped joiner is told.
 // Nodes dropped by SV_Drop_Slow_Joiner, and the tic each was last told at: only they are answered again.
 static byte   dropped_slow[MAXNETNODES];
+// When a player was last let go of for being silent, 0 for never.  It may be back, perhaps with another node number.
+// After CONNECTION_TIMEOUT (d_net.c) it knows by itself.
+#define SILENT_BACK_TICS  (30*TICRATE)
+static tic_t  silent_drop_time = 0;
 static tic_t  dropped_told[MAXNETNODES];
 
 static char * SV_Drop_Text( void )
@@ -2083,6 +2087,30 @@ typedef enum {
 } kick_msg_e;
 
 static void SV_Kick_Node( byte nnode, byte msg );
+
+// The words that the page takes for a connection that was lost, and joins again (web/stay.js)
+static char  lost_you_text[] = "The host lost the connection to you (Connection timeout)";
+
+static tic_t  level_load_time = 0;  // I_GetTime
+
+// By all, when a level has been loaded.
+void  Net_Level_Loads( void )
+{
+    level_load_time = I_GetTime();
+}
+
+// By Server.
+// Whether the node's player is in a game that runs, so that the others wait for its packets.  Not while it may still load the level:
+// it sends nothing then, and its machine may be slower than this one.
+boolean  SV_Node_In_Play( byte nnode )
+{
+    byte  ns = nnode_state[nnode];
+    byte  pn = nnode_to_player[0][nnode];
+    return ( ns == NOS_client || ns == NOS_active )
+        && pn < MAXPLAYERS && playeringame[pn]
+        && ( gamestate == GS_LEVEL || gamestate == GS_INTERMISSION || gamestate == GS_FINALE )
+        && I_GetTime() - level_load_time > 15*TICRATE;
+}
 
 // Server
 // A joiner that did not say it is ready within the wait's limit: tell it why and let go of it.
@@ -4149,7 +4177,7 @@ void Got_NetXCmd_KickCmd(xcmd_t * xc)
         // (the page joins again by itself, but not after a kick that was meant)
         I_Web_NetStatus( NETSTAT_ENDED,
              (msg == KICK_MSG_CON_FAIL) ? "Out of step with the host: removed from the game (Consistency failure)"
-           : (msg == KICK_MSG_TIMEOUT) ? "The host lost the connection to you (Connection timeout)"
+           : (msg == KICK_MSG_TIMEOUT) ? lost_you_text
            : "You have been kicked by the server" );
     }
     else
@@ -5255,6 +5283,7 @@ static void client_quit_handler( byte nnode, byte client_pn )
     {
         byte reason = (netbuffer->packettype == PT_NODE_TIMEOUT && gone != NODE_LEFT) ?
            KICK_MSG_TIMEOUT : KICK_MSG_PLAYER_QUIT;
+        if( reason == KICK_MSG_TIMEOUT && gone == NODE_SILENT )  silent_drop_time = I_GetTime();
         // Update other players by kicking nnode.
         SV_Send_NetXCmd_p2(XD_KICK, client_pn, reason);  // kick player
         nnode_to_player[0][nnode] = 255;
@@ -5298,7 +5327,18 @@ static void server_refuse_handler( byte nnode )
     // ready within its wait's limit (SV_Drop_Slow_Joiner), and a joiner that loads just as the limit
     // passes is already CLM_connected (it sent PT_CLIENTREADY and left the connect loop in one pass).
     // A client that is connected only gets a refusal for that reason (the server drops it and answers
-    // its PT_CLIENTREADY and ticcmds with it, see Net_Packet_Handler).
+    // its PT_CLIENTREADY and ticcmds with it, see Net_Packet_Handler), or when it was silent for too long.
+    if( cl_mode == CLM_connected && ! server && nnode == cl_servernode
+        && localplayer[0] < MAXPLAYERS && playeringame[localplayer[0]] )
+    {
+        if( strcmp( netbuffer->u.stringpak.str, lost_you_text ) != 0 )  return;
+        GenPrintf( EMSG_warn, "%s\n", lost_you_text );
+        M_SimpleMessage( va( "%s\n\nPress Esc", lost_you_text ) );
+        CL_Reset();
+        D_StartTitle();
+        I_Web_NetStatus( NETSTAT_ENDED, lost_you_text );
+        return;
+    }
     if( cl_mode == CLM_wait_join_response
         || cl_mode == CLM_download_req || cl_mode == CLM_download_files   // a file request the server will not answer (brief 05)
         || cl_mode == CLM_download_savegame || cl_mode == CLM_download_done
@@ -6504,6 +6544,24 @@ static void Net_Packet_Handler(void)
                 SV_Send_Refuse( nnode, SV_Drop_Text() );
             }
             continue;
+        }
+
+        // A player who was silent for too long is back, and does not know that the game goes on without it.
+        if( server && (nnode < MAXNETNODES) && (nodestate < NOS_recognized)
+            && silent_drop_time && I_GetTime() - silent_drop_time < SILENT_BACK_TICS
+            && ( packettype == PT_CLIENTCMD || packettype == PT_CLIENTMIS
+                 || packettype == PT_CLIENT2CMD || packettype == PT_CLIENT2MIS ) )
+        {
+            if( (int32_t)(I_GetTime() - dropped_told[nnode]) >= 7 )
+            {
+                // Not reliable: the numbers of the packets to this node start again since it was closed, and the player would
+                // take this for one it has had.  Its next ticcmd is answered again.
+                dropped_told[nnode] = I_GetTime();
+                netbuffer->packettype = PT_SERVERREFUSE;
+                strcpy( netbuffer->u.stringpak.str, lost_you_text );
+                HSendPacket( nnode, 0, 0, sizeof(lost_you_text) );
+            }
+            goto close_node;
         }
 
         // Packet not accepted.

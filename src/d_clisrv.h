@@ -649,6 +649,9 @@ void CV_LoadNetVars(xcmd_t * xc);
 
 // Create any new ticcmds and broadcast to other players.
 void    NetUpdate (void);
+// Timeouts of a player: d_net.c, p_setup.c
+void    Net_Level_Loads (void);
+boolean SV_Node_In_Play (byte nnode);
 extern boolean  net_hidden_pass;  // this pass of D_DoomLoop draws nothing (a hidden browser tab; d_main.c)
 void    D_PredictPlayerPosition(void);
 

@@ -31,7 +31,7 @@ You can join a game that is already running. You play on when you are in.
 
 **How good is the connection?** Under **Room** the names have the ping to that player's game after them, and below "Direct connections" is the likely reason when one is not direct. In the console, `netinfo` prints the same, and `netstat 1` shows the pings in the picture.
 
-**When a player closes the tab** the others play on at once. One whose WiFi is gone is waited for, for about 15 seconds.
+**When a player closes the tab** the others play on at once. One whose WiFi is gone is waited for, for about 8 seconds (longer at the start of a level). If they come back later than that, their page joins again by itself.
 
 **When the game went out of step**, the host's page shows **Save problem report** (at any other time it is under **Room**): a text file that says what each machine did. It has the players' names and the chat in it, no IP addresses; it goes only where you send it.
 

@@ -34,4 +34,4 @@ The user's report (28 Dec 2026): desktop host, a phone in the browser; the phone
 ## Not done
 
 - **A phone that changes its network loses the game.** Its WebSocket or WebTransport session belongs to the old network, and a vnet session that is lost is final (`ext/vnet/doco/integration.md`, "What to do on FAILED"): the player has to join again. A page that joins again by itself would be a feature of its own. Not tried with a real phone.
-- The others wait up to 15 s while a lost player is timed out (`deploy.md`, "Time-outs").
+- The others wait up to 15 s (since 1 Jan 2027: 8 s) while a lost player is timed out (`deploy.md`, "Time-outs").

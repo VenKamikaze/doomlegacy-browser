@@ -96,7 +96,7 @@ void    Net_CloseConnection(byte nnode, byte forceclose);
 
 // PT_NODE_TIMEOUT, from this machine to itself: byte 0 the node, byte 1 what is known
 enum {
-  NODE_SILENT = 0,  // nothing came for CONNECTION_TIMEOUT
+  NODE_SILENT = 0,  // nothing came for CONNECTION_TIMEOUT (PLAYER_TIMEOUT)
   NODE_LEFT,        // it left, or its page was closed (the relay says so)
   NODE_LOST         // the relay has lost it
 };

@@ -10,7 +10,7 @@
 - **The old connection is closed at once** when the same name joins again and the old one has been silent for 3 s (`SV_Close_Old_Connections`). Before, the room stood still until it timed out (`bugs.md` L157).
 - **The screen stays awake** while a network game runs (Screen Wake Lock, where the browser has it).
 
-A lost connection to the relay is seen at once; one that only goes silent, after 15 s. The player is back 2 to 7 s after that.
+A lost connection to the relay is seen at once; one that only goes silent, after 15 s. (The host lets go of a silent player after 8 s. One who is back before its own 15 s is told so, and joins again then.) The player is back 2 to 7 s after that.
 
 The command is `rejoin CODE` (as `connect`, but it closes the menu, and does nothing in a game of one's own). `NETWORK_VERSION` is **31**: `PT_CLIENTJOIN` carries the player's name, and there are two new messages. **The page and the desktop game must be rebuilt together.**
 

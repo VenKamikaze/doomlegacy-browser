@@ -2441,6 +2441,7 @@ boolean P_SetupLevel (int      to_episode,
 #endif
 
     bodyqueslot = 0;
+    Net_Level_Loads();
 
     numdmstarts = 0;
     // added 25-4-98 : reset the players starts

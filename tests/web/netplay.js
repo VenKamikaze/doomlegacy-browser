@@ -1383,7 +1383,7 @@ async function hiddenLocal(name, sc, run) {
 }
 
 // frozen-short: a joiner's page is stopped for 3 s (about 100 tics, more than BACKUPTICS); it catches up and every machine agrees.
-// frozen-long: stopped past the server's timeout (15 s): the server drops it and the rest go on; the page, when it wakes, shows that
+// frozen-long: stopped past the server's timeout (8 s) and its own (15 s): the server drops it and the rest go on; the page, when it wakes, shows that
 // the game ended. frozen-host: the host's page is stopped: every joiner ends with "Server Timeout".
 async function frozenGame(name, sc, run) {
   console.log(`== ${name} run ${run}: ${sc.desc}`);
@@ -1568,7 +1568,7 @@ const HIDDEN = {
     machines: [H()] },
   'frozen-short': { desc: 'a joiner frozen for 3 s: it catches up, all agree', run: frozenGame, kind: 'short', freezeMs: 3000, transport: 'wt',
     machines: [H(), H({ freeze: true }), N()] },
-  'frozen-long': { desc: 'a joiner frozen for 20 s (past the 15 s timeout): dropped with a message, the rest agree', run: frozenGame, kind: 'long', freezeMs: 20000, transport: 'wt',
+  'frozen-long': { desc: 'a joiner frozen for 20 s (past the host's 8 s and its own 15 s): dropped with a message, the rest agree', run: frozenGame, kind: 'long', freezeMs: 20000, transport: 'wt',
     machines: [H(), H({ freeze: true }), N()] },
   'frozen-host': { desc: 'the host\'s page frozen for 20 s: the joiner ends with "Server Timeout"', run: frozenGame, kind: 'host', freezeMs: 20000, transport: 'wt',
     machines: [H({ freeze: true }), H()] },

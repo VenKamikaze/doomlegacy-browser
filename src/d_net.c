@@ -87,6 +87,11 @@
 // normaly maketic>=gametic>0,
 
 #define CONNECTION_TIMEOUT  (15*TICRATE)
+// A player in a running game: everybody else stands still until the server lets go of one who is silent (bugs.md L73).
+#define PLAYER_TIMEOUT      (8*TICRATE)
+// The time that this machine had to stand still itself to take the silence of the others for its own, and for how long after.
+#define STANDSTILL_TICS     (1*TICRATE)
+#define STANDSTILL_GRACE    (3*TICRATE)
 
 doomcom_t*  doomcom = NULL;
 netbuffer_t* netbuffer = NULL;  // points inside doomcom
@@ -732,6 +737,12 @@ void Net_AckTicker(void)
     ackpak_t * ackpakp;
     netnode_t * np;
 
+    // When the server itself stood still, what the others sent meanwhile may not have been handed over yet:
+    // they get the longer time.
+    static tic_t  last_call = 0, grace_end = 0;
+    if( curtime - last_call > STANDSTILL_TICS )  grace_end = curtime + STANDSTILL_GRACE;
+    last_call = curtime;
+
     // Check all ackpak for old packets.
     for( ackpakp = &ackpak[0]; ackpakp < &ackpak[MAXACKPACKETS]; ackpakp++ )
     {
@@ -775,7 +786,9 @@ void Net_AckTicker(void)
             if( (np->lasttime_ack_returned + ACK_TIMEOUT) < curtime )
                 Net_Send_AcksPacket(nn);
 
-            if( (np->lasttime_packet_received + CONNECTION_TIMEOUT) < curtime
+            tic_t  limit = ( server && SV_Node_In_Play( nn ) && (int32_t)(curtime - grace_end) >= 0 ) ?
+                PLAYER_TIMEOUT : CONNECTION_TIMEOUT;
+            if( (np->lasttime_packet_received + limit) < curtime
                 && (np->flags & NODE_CLOSE) == 0 )
             {
                 Net_ConnectionTimeout( nn, NODE_SILENT );
