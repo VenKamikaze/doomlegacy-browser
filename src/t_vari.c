@@ -83,6 +83,22 @@ void T_Init_variables( void )
   // any hardcoded global variables can be added here
 }
 
+// A new level: the things and arrays of the one before are freed, and hub variables stay (bugs.md L168).
+void T_Forget_HubPointers( void )
+{
+  int i;
+  fs_variable_t * v;
+
+  for( i=0; i<VARIABLESLOTS; i++ )
+  {
+      for( v = hub_script.variables[i];  v;  v = v->next )
+      {
+          if( v->type == FSVT_mobj )   v->value.mobj = NULL;
+          if( v->type == FSVT_array )  v->value.a = NULL;
+      }
+  }
+}
+
 void T_Clear_HubScript( void )
 {
   int i;
@@ -149,7 +165,7 @@ fs_variable_t * new_variable(script_t *script, const char *name, int vtype)
   }
 
   else
-    newvar->value.i = 0;
+    memset( & newvar->value, 0, sizeof(newvar->value) );  // value.i is half of a pointer: a mobj not set yet was a wrong one (L168)
   
   // now hook it into the hashchain
   

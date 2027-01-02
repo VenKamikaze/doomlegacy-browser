@@ -1141,7 +1141,12 @@ void R_Init (void)
 #endif
 
     if(dedicated)
+    {
+        // Nothing is drawn, but the level loader, the things and the savegame that a joiner gets
+        // name textures, flats and sprites by number: the same numbers as on the clients (bugs.md L33).
+        R_Load_Data ();
         return;
+    }
 
     //added:24-01-98: screensize independent
     if(devparm)

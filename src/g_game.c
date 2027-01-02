@@ -1510,7 +1510,7 @@ void G_DoLoadLevel (boolean resetplayer)
     // [WDJ] Some demos specify a console player that does not exist.
     // This happens before demoplayback is set.
     // Have not been able to determine anything better to do.
-    if ( consoleplayer_ptr->weaponinfo == NULL )
+    if( consoleplayer_ptr->weaponinfo == NULL && ! dedicated )  // (a dedicated server has no player, and draws none)
     {
         G_AddPlayer( consoleplayer );  // to prevent segfaults
         playeringame[consoleplayer] = true;  // needs an mobj
@@ -1768,7 +1768,8 @@ void G_Ticker (void)
     for (i=0 ; i<MAXPLAYERS ; i++)
     {
         // BP: i==0 for playback of demos 1.29 now new players is added with xcmd
-        if ((playeringame[i] || i==0) && !dedicated)
+        // (a dedicated server did none of this: no player moved on it, bugs.md L33)
+        if( playeringame[i] || (i==0 && !dedicated) )
         {
             cmd = &players[i].cmd;
 
@@ -2795,7 +2796,7 @@ beyond_std_setup:
 void G_NextLevel (void)
 {
     gameaction = ga_worlddone;
-    if (secretexit)
+    if( secretexit && ! dedicated )
         consoleplayer_ptr->GF_flags |= GF_didsecret;
 
 #ifdef ENABLE_UMAPINFO   

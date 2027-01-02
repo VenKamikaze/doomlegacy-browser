@@ -67,7 +67,7 @@ void T_Init_FS();
 void T_Clear_Scripts();
 void T_RunScript(int scriptnum, mobj_t * t_trigger );
 void T_RunThingScript(int scriptnum, mobj_t * t_trigger );
-void T_Forget_Trigger( mobj_t * mobj );  // it is removed
+void T_Forget_Removed( void );  // the things that were removed, as a tic begins
 void T_PreprocessScripts();
 void T_DelayedScripts();
 mobj_t * MobjForSvalue(fs_value_t svalue);

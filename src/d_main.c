@@ -274,6 +274,7 @@
 #include "b_game.h"
 #include "test_dump.h"
 #include "i_web.h"
+#include <signal.h>
   //added by AC for acbot
 
 #ifdef FRENCH_INLINE
@@ -1048,6 +1049,14 @@ boolean spirit_update;
 
 //#define SAVECPU_EXPERIMENTAL
 
+static volatile sig_atomic_t  dedicated_stop = 0;
+
+static void  dedicated_stop_signal( int sig )
+{
+    (void) sig;
+    dedicated_stop = 1;
+}
+
 // Called by port main program.
 void D_DoomLoop(void)
 {
@@ -1101,12 +1110,31 @@ void D_DoomLoop(void)
     // Execute accumulated commands.
     COM_BufExecute( CFG_none );
    
+    if( dedicated )
+    {
+        // SDL turns these into an event, and a dedicated server polls none: only SIGKILL ended it (bugs.md L33).
+        signal( SIGTERM, dedicated_stop_signal );
+        signal( SIGINT, dedicated_stop_signal );
+    }
+
     while (1)
     {
+        if( dedicated_stop )  I_Quit();  // tells the players
+        if( dedicated && ! netgame )
+        {
+            // After the last level, or a level that cannot be loaded: each machine has left the game.
+            // Nobody could start another one here.
+            printf( "The network game has ended: the dedicated server stops.\n" );
+            fflush( stdout );
+            I_Quit();
+        }
+
         // get real tics
         entertic = I_GetTime();
         realtics = entertic - oldentertics;
         oldentertics = entertic;
+
+        if( dedicated && realtics == 0 )  I_Sleep( 2 );  // nothing is drawn: it took a whole core to wait for the next tic
 
 #ifdef SAVECPU_EXPERIMENTAL
         if (realtics == 0)
@@ -3591,6 +3619,11 @@ fatal_error_action:
         {
             pagename = "TITLEPIC";
             gamestate = GS_WAITINGPLAYERS;
+            // The level starts when the players are there, as for any other host.  There is nobody
+            // at a dedicated server to start one later (bugs.md L33).
+            G_setup_VERSION();
+            if( ! M_CheckParm("+map") )
+                COM_BufAddText(va("map \"%s\"\n", G_BuildMapName(startepisode, startmap)));
         }
         else if (autostart || netgame
                  || M_CheckParm("+connect") || M_CheckParm("-connect"))

@@ -60,6 +60,7 @@
 #include "t_parse.h"
 #include "t_vari.h"
 #include "t_func.h"
+#include "t_array.h"
 
 void clear_runningscripts( void );
 
@@ -116,6 +117,11 @@ void T_Clear_Scripts( void )
   
   fs_levelscript.scriptnum = -1;
   fs_levelscript.parent = &hub_script;
+
+  // The things and the arrays of the level before are gone (bugs.md L168).
+  script_camera.mo = NULL;
+  fs_trigger_obj = NULL;
+  T_Forget_HubPointers();
 
   // clear levelscript variables
   
@@ -392,21 +398,65 @@ void T_DelayedScripts( void )
 }
 
 
-// The trigger of the current script, for a script that waits: a thing that was removed is gone by then.
-static mobj_t * live_trigger( void )
+static mobj_t * live_thing( mobj_t * mo )
 {
-  mobj_t * mo = fs_current_script->trigger;
   return ( mo && mo->thinker.function != TFI_RemoveThinker ) ? mo : NULL;
 }
 
-// A thing is removed: no waiting script was triggered by it any more (bugs.md L167, and as P_Forget_Mobj_Refs).
-void T_Forget_Trigger( mobj_t * mobj )
+// The variables of a script, up to its labels.
+static void forget_in_variables( fs_variable_t ** vars )
+{
+  int i;
+  fs_variable_t * v;
+
+  for( i=0; i<VARIABLESLOTS; i++ )
+  {
+      for( v = vars[i];  v && v->type != FSVT_label;  v = v->next )
+      {
+          if( v->type == FSVT_mobj )  v->value.mobj = live_thing( v->value.mobj );
+      }
+  }
+}
+
+// As a tic begins: what was removed until then, no script knows any more (bugs.md L167, L168).  A savegame does not name
+// such a thing either, so a player who joined at this tic has the same.  Not at once when it is removed: a script may
+// still ask where it was, in the same tic.  (The memory of a removed thing stays until the level ends, bugs.md L169.)
+// Only the scripts that wait have variables of their own now: none is being run.
+void T_Forget_Removed( void )
 {
   runningscript_t * rs;
+  fs_array_t * ap;
+  unsigned int i;
 
+  if( ! fs_levelscript.data || ! fs_levelscript.data[0] )  return;  // a level without scripts
+
+  forget_in_variables( fs_levelscript.variables );
+  forget_in_variables( hub_script.variables );
   for( rs = fs_runningscripts.next;  rs;  rs = rs->next )
   {
-      if( rs->trigger == mobj )  rs->trigger = NULL;
+      rs->trigger = live_thing( rs->trigger );
+      forget_in_variables( rs->variables );
+  }
+#ifdef FS_ARRAYLIST_STRUCTHEAD
+  for( ap = fs_arraylist.next;  ap;  ap = ap->next )
+#else
+  for( ap = fs_arraylist;  ap;  ap = ap->next )
+#endif
+  {
+      for( i=0; i<ap->length; i++ )
+      {
+          if( ap->values[i].type == FSVT_mobj )  ap->values[i].value.mobj = live_thing( ap->values[i].value.mobj );
+      }
+  }
+  for( i=0; i<nummapthings; i++ )  // (a script can name a thing by its number in the map)
+  {
+      if( mapthings[i].mobj )  mapthings[i].mobj = live_thing( mapthings[i].mobj );
+  }
+  fs_trigger_obj = live_thing( fs_trigger_obj );
+  if( script_camera.mo && ! live_thing( script_camera.mo ) )
+  {
+      script_camera.mo = NULL;
+      script_camera_on = false;  // back to the player's eyes
   }
 }
 
@@ -444,7 +494,7 @@ static runningscript_t * T_SaveCurrentScript( void )
           fs_current_script->variables[i]->next;
       }
   }
-  runscr->trigger = live_trigger();      // save trigger
+  runscr->trigger = fs_current_script->trigger;      // save trigger
   
   fs_killscript = true;      // stop the script
 
@@ -577,7 +627,7 @@ void SF_StartScript( void )
           runscr->variables[i]->next;
   }
   // copy trigger
-  runscr->trigger = live_trigger();
+  runscr->trigger = fs_current_script->trigger;
 done:
   return;
 
@@ -695,9 +745,10 @@ mobj_t * MobjForSvalue(fs_value_t svalue)
   // as the thing number of a thing in the level.
   
   intval = intvalue(svalue);        
-  if(intval < 0 || intval >= nummapthings || !mapthings[intval].mobj)
+  if(intval < 0 || intval >= nummapthings)
       goto err_mapthing;
 
+  // NULL when it was removed, or is not in the level at this skill.  The script goes on, as with a variable (bugs.md L168).
   return mapthings[intval].mobj;
 
 err_mapthing:

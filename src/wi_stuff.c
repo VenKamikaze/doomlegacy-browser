@@ -487,6 +487,8 @@ void detect_range_violation( int item, int lowlim, int highlim )
 // the LF and EL screens can use different background pictures.
 static void WI_Prepare_Background(void)
 {
+    if( dedicated )  return;  // no screens
+
     // Prepare new background from bgname for software renderer
     if (rendermode == render_soft)
     {

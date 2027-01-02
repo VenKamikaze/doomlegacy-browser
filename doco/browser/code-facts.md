@@ -63,7 +63,7 @@ Before a network game they all point to `Internal_Get`, `Internal_Send` and `Int
 
 `D_Startup_NetGame` (`d_net.c:1784-1990`, called from `D_DoomMain` at `d_main.c:3456`) decides the mode; it ends by calling `D_Init_ClientServer` (`d_net.c:1983`) for the node tables:
 - `server = true; netgame = false` by default.
-- `-dedicated`: `server = true; netgame = true;` `cv_wait_players = 0` (`d_net.c:1813-1820`). No local player (`G_Ticker` skips player ticcmds when `dedicated`: `g_game.c:1758`).
+- `-dedicated`: `server = true; netgame = true;` `cv_wait_players = 0` (`d_net.c:1813-1820`). No local player: `consoleplayer` is 0, which is no one of this machine, so code that treats it as its own player needs `! dedicated` (L33). It starts its level by itself (`D_DoomMain`), and `D_DoomLoop` ends it on SIGTERM, SIGINT or when `netgame` has ended.
 - `-server [N]` (`:1822-1850`): `server`, `netgame`, `N` = number of player nodes to wait for (the local machine counts), default 1; `0` means "start after the wait timeout and allow others in". `N` is stored in `cv_wait_players` (`:1855`).
 - `-connect [ADDR]` (`:1854`): `server = false`; `netgame` is set later by the `connect` command that `I_Init_TCP_Network` queues (`i_tcp.c:1555-1572`: `connect "ADDR"`, or `connect any` with no address). Combined with `-server` or `-dedicated` it is ignored with a message (`:1858-1862`).
 - `-udpport P` is the server's port (default 5029) and `-clientport P` the client's own (`i_tcp.c:1519-1536`), so a server and a client can share a machine.

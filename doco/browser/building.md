@@ -183,6 +183,7 @@ All run from the repository root and need `scripts/build-native.sh` and `scripts
 | `tests/net/test-zip-host.sh` | A native host with `-file x.zip`: the joiner gets the zip, or is told why not (`bugs.md` L131). Cases at the same time, about a minute |
 | `tests/net/test-silent.sh` | A player who says nothing for 5 or 11 s, in a level and at its start, and a host who stands still: the room waits 8 s for a silent player, and no one is dropped who should not be (`bugs.md` L73). About a minute |
 | `tests/net/test-startup-errors.sh` | A network option without its value, alone and with `-server`, `-dedicated` and `-connect`: the game ends with the message, not with a crash (`bugs.md` L32). About 15 seconds |
+| `tests/net/test-dedicated.sh` | A dedicated server: players join a level in progress, the first one leaves, the next level, the last one, deathmatch, and a level that nobody is in; every tic is the server's (`bugs.md` L33). 5 cases at the same time, about a minute |
 | `tests/net/test-leave-running.sh` | Players who run and leave, with a third of the host's datagrams lost: the one who stays has every tic the host has (`bugs.md` L114). 3 rooms at the same time, about 40 s |
 | `tests/fluid-side.sh` | The side of an opaque fluid, seen from inside water, in both renderers (`bugs.md` L140). About 10 s |
 | `tests/net/test-rejoin.sh` (F5) | A player's slot used again, `doom1.wad`: the host (`-testrunlag 4`), C joins and stays, A joins and walks for 8 s and leaves, B joins 5 s after the host logged A's leaving, walks from its first ticcmd and takes A's slot. The host's file must equal C's and B's for every tic they share, B must be in A's slot, no repair. Clients that keep A's last ticcmds in the ring of tics run them for B in the tics the host made before B was added (`bugs.md` L91). `--fire` (L135): A holds fire instead of walking, so the monsters target A before A leaves; adds the checks that the host cleared the pointers to A's thing and that no joiner logged `LoadGame:` (use with `--iwad freedoom2.wad`). `--runs N`, `--bin`, `--keep`, `--iwad`. | 52 s a run |
@@ -200,6 +201,7 @@ All run from the repository root and need `scripts/build-native.sh` and `scripts
 | `tests/savegame-malformed.sh` (F3 fix round 1) | A real E4M8 savegame with two bots, its bot section changed (truncated, a path length of 60,000 or 2,000,000, a node outside the grid, a record for a player that is no bot), each loaded with `-testload` under ASan: all must be refused, none may read past the buffer. A netgame savegame without the bot state (what a build before F3 sends) must be refused with a message naming that build; as a savegame file it loads. `--bin FILE` (another ASan build), `--keep`. Builds `build/asan` if it is missing. | about 25 s |
 | `tests/savegame-fuzz.sh` | 450 damaged savegames (three levels; bytes changed, left out, put in, cut short) under ASan: each is refused or plays on and is drawn, with no bad read or write and no crash (`bugs.md` L43, L166). Before that, a level with a script (`tests/tools/make-script-wad.py`) plays on after a load as it did without (L165). `--count N`, `--seed N`, `--bin FILE`, `--keep`. Needs `build/asan`, which `savegame-malformed.sh` builds. | about 60 s |
 | `tests/script-trigger.sh` | FraggleScript's `linetrigger` as a level starts, and a script whose player leaves while it waits (`bugs.md` L167). About half a minute |
+| `tests/script-gone.sh` | FraggleScript's variables, arrays and map numbers whose thing was removed: the host and a player who joined later see the same, and every function takes one (`bugs.md` L168). About half a minute |
 | `scripts/run-headless.sh` | One demo, without `-testdump`: the game must behave as before and exit 0. Its default `--timeout` is 120 s, which the longer demos need more than (`--timeout 400`). | 63-206 s per demo |
 
 Helpers: `tests/tools/dump-at.py A TIC B TIC|first` compares one record of a `-testdump` file with one of another, ignoring the tic (the state as loaded against the state as saved); `tests/tools/run-wasm.js --put FILE[=NAME]` puts a file (a savegame) into the wasm game's `/work` before it starts; `tests/tools/testdump-diff.py A B [--common]` compares two `-testdump` files (`--info A` prints the count); `tests/tools/state-diff.py A B` shows the first differing lines of two `-teststate` files with only the fields that differ; `tests/tools/sanitizer-sites.py` groups sanitizer reports; `tests/tools/run-wasm.js` is the headless runner above.
@@ -221,6 +223,14 @@ build/native/bin/doomlegacy -iwad testdata/freedoom1.wad -relay 127.0.0.1:7777 -
 build/native/bin/doomlegacy -iwad testdata/freedoom1.wad -relay 127.0.0.1:7777 -connect ABC234       # joins it; joining a game in progress works too
 ```
 
+**A server without a player** (`-dedicated`), for a game that goes on while people come and go; browsers can join it:
+
+```bash
+build/native/bin/doomlegacy -iwad testdata/freedoom1.wad -relay 127.0.0.1:7777 -dedicated -warp 1 1   # prints the room code; the level starts at once
+```
+
+It needs no display. It takes no commands while it runs: give the settings at the start (`-skill 4`, `-deathmatch 1`, `+sv_maxplayers 4`; `-server 2` waits for two players before the first level). Ctrl-C or SIGTERM ends it and tells the players; it also ends after the last level. Each start makes a new room with a new code.
+
 - `-relay HOST:PORT` is the relay's UDP address; a host name is resolved once, at start-up. With `-server [N]` or `-dedicated` the machine creates the room and is the server (`10.0.0.1`); with `-connect CODE` it joins the room and connects to its server. `-connect` with no code (the LAN search) is refused. `-udpport` is the server's port, as over UDP; a joiner needs the same one.
 - `VNET_IMPAIR="lat=30,jit=10,loss=3,dup=2,reorder=3,seed=N"` in a process's environment makes vnet delay, lose, duplicate and reorder what that process sends; give each process its own `seed`. The game prints the impairment it found when it opens the room, and when it leaves the room a line with what vnet did (`vnet: closed ...: sent N datagrams (impairment lost .., duplicated .., reordered ..) ...`).
 - Messages go to stdout (flushed) and to the console, each starting `vnet:`. How a failure ends: `code-facts.md` §13.
@@ -228,7 +238,7 @@ build/native/bin/doomlegacy -iwad testdata/freedoom1.wad -relay 127.0.0.1:7777 -
 | Test | What it does | Time here (4 cores) |
 |---|---|---|
 | `tests/net/test-relay.sh` | `--bots` (F3): the server adds two bots at tic 10; B joins a game with bots and the three files must agree, which shows that saving the game for B did not change the game the server and A go on with (45 s a run). Own relay on a port the relay picks; a server (`-server 2`), a client that joins at the start, a third player that joins the game in progress after 10 s; every `-testdump` file must agree with the server's for every tic it has, with at least 30 s after the join, no consistency fault in any log. Then the same with `VNET_IMPAIR` on every process (default `lat=30,jit=10,loss=3,dup=2,reorder=3`, a seed per process; it checks that vnet itself logged taking the variable on all three, and, for a spec that names them, that datagrams really were lost, duplicated and reordered). The default spec is `lat=30,jit=10,loss=3,dup=2,reorder=3` again since F4 (brief 01 had narrowed it to `lat=30` because the join in progress was not robust against reordered or lost packets, `bugs.md` L31, L35; before F4's fixes 1 of 5 impaired runs passed with the full spec). The clean case passed 5 of 5. `--clean-only`, `--impair-only`, `--runs N`, `--impair SPEC`, `--dedicated`, `--bin FILE`, `--keep`, `--state FROM TO`. | 45 s per clean case, 50 s per impaired case |
-| `tests/net/test-relay.sh --dedicated` | A `-dedicated -server 2` server and two players: the state before the first level only, because a dedicated server crashes when it loads one (`bugs.md` L33) | 45 s |
+| `tests/net/test-relay.sh --dedicated` | A `-dedicated` server and two players, the second one in progress (`bugs.md` L33) | 45 s |
 | `tests/net/test-relay-errors.sh` | Bad arguments, a relay nobody listens on (server, joiner, dedicated), a room that does not exist, a full room (the relay's limit and the game's own `sv_maxplayers`), the relay killed during a game (also with a `-dedicated` server), a silent member dropped by the relay, the host killed, a host that never answers. Each has a time limit and checks the message and what the game does next. `--only REGEX`, `--list`, `--bin FILE`. | about 2 min |
 
 `tests/net/lib.sh` has what both share (the relay, the games, stopping every process they started: a test fails if one had to be killed or is left running). The tests use real time and a full core per game: run nothing else at the same time.
@@ -327,6 +337,7 @@ Every game is Freedoom 1 E1M1, skill 3, at normal page pace (not `fast=1`), `-te
 | `wt` | the same | 34 s | WebTransport (`relay-wt`) |
 | `browser-host-native` | browser host, native joiner | 36 to 41 s | |
 | `native-host` | native host, browser joiner | 34 s | |
+| `dedicated-host` | dedicated native server, a browser joins, then another one | 44 s | |
 | `hot-join-browser` | browser host and joiner, a second browser joins at about tic 360 | 47 s | |
 | `hot-join-native` | native host alone, a browser joins in progress | 45 s | |
 | `hot-join-into-browser` | browser host alone, a native joins in progress | 46 s | |

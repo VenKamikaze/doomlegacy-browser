@@ -3995,10 +3995,10 @@ static void CL_RemovePlayer( byte playernum )
    
     if( server && !demoplayback )
     {
-        byte nnode = player_to_nnode[playernum];
-        if( playerpernode[nnode] )
+        byte nnode = player_to_nnode[playernum];  // 255: a bot, or its node is closed already
+        if( nnode < MAXNETNODES && playerpernode[nnode] )
             playerpernode[nnode]--;
-        if( playerpernode[nnode] == 0 )
+        if( nnode < MAXNETNODES && playerpernode[nnode] == 0 )
         {
             // No more players at this node.	   
             Net_CloseConnection(nnode, 0);
@@ -4172,7 +4172,7 @@ void Got_NetXCmd_KickCmd(xcmd_t * xc)
                break;
     }
 
-    if( pnum == (byte)consoleplayer )
+    if( pnum == (byte)consoleplayer && ! dedicated )  // a dedicated server has no player: it closed the room with the first one (L33)
     {
         if( msg == KICK_MSG_CON_FAIL )
             Report_Incident( "removed by the host: out of step" );

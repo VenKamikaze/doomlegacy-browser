@@ -24,12 +24,8 @@
 #   server  -relay R -server 2        creates the room and prints its code
 #   A       -relay R -connect CODE    joins at the start (the server waits for it)
 #   B       -relay R -connect CODE    joins the game in progress, --join-after seconds later
-# With --dedicated the server is "-dedicated -server 2" (no player) and A and B join at the
-# start. No level is loaded: a dedicated server of this build crashes when it loads one,
-# also over UDP and before this brief (bugs.md L33), so the three machines exchange the
-# game's tics in the state before the first level; the files must still be identical and
-# every packet of the room, the joins and the tic exchange crosses the relay. A dedicated
-# server ignores SIGTERM (upstream), so the test stops it with SIGKILL.
+# With --dedicated the server is "-dedicated" and has no player: it starts the level by itself, A joins at once and B later.
+# (Until bugs.md L33 was fixed it could not load a level, and this case ran the state before the first one.)
 # Every process writes a -testdump file. The impaired case sets VNET_IMPAIR on every
 # process (lat=30,jit=10,loss=3,dup=2,reorder=3 by default; see below), each with a seed of its own
 # (the run number and the player), so latency, jitter, loss, duplication and reordering
@@ -97,7 +93,7 @@ run_case() {
     seed=$((run * 10))
 
     local srv_args=(-relay "$relay_addr" -server 2 -warp 1 1)
-    [ "$dedicated" = 1 ] && srv_args=(-relay "$relay_addr" -dedicated -server 2)
+    [ "$dedicated" = 1 ] && srv_args=(-relay "$relay_addr" -dedicated -warp 1 1)
     # two bots whose names are long (bugs.md L24: 9 characters each, with this seed) at tic 10
     [ "$bots" = 1 ] && srv_args+=(+botgen 1 +botrandseed 136 -testaddbots 10 2)
 
@@ -115,22 +111,17 @@ run_case() {
     local apid=$game_pid adir="$game_dir"
 
     # the game starts when A has joined; let it play, then B joins in progress
-    # (a dedicated server starts its tics when both have joined: B follows A at once)
     local need=$((join_after * 35)) join_tic=0
-    if [ "$dedicated" = 1 ]; then
-        sleep 2
-    else
-        for i in $(seq 1 90); do
-            [ "$(t_tics "$sdir/s.bin")" -gt "$need" ] && [ "$(t_tics "$adir/a.bin")" -gt 35 ] && break
-            kill -0 "$spid" 2>/dev/null && kill -0 "$apid" 2>/dev/null || break
-            sleep 1
-        done
-        if ! kill -0 "$spid" 2>/dev/null || ! kill -0 "$apid" 2>/dev/null; then
-            t_bad "the server and A were running when B was due"; tail -5 "$sdir/out.txt" "$adir/out.txt"; return
-        fi
-        join_tic="$(t_tics "$sdir/s.bin")"
-        echo "  B joins at server tic about $join_tic"
+    for i in $(seq 1 90); do
+        [ "$(t_tics "$sdir/s.bin")" -gt "$need" ] && [ "$(t_tics "$adir/a.bin")" -gt 35 ] && break
+        kill -0 "$spid" 2>/dev/null && kill -0 "$apid" 2>/dev/null || break
+        sleep 1
+    done
+    if ! kill -0 "$spid" 2>/dev/null || ! kill -0 "$apid" 2>/dev/null; then
+        t_bad "the server and A were running when B was due"; tail -5 "$sdir/out.txt" "$adir/out.txt"; return
     fi
+    join_tic="$(t_tics "$sdir/s.bin")"
+    echo "  B joins at server tic about $join_tic"
 
     T_ENV=""; [ "$imp" = 1 ] && T_ENV="VNET_IMPAIR=$impair,seed=$((seed + 3))"
     t_game "$label-b" -relay "$relay_addr" -connect "$code" -testdump "$t_tmp/$label-b/b.bin" "${state_args[@]}"
@@ -148,14 +139,12 @@ run_case() {
     kill -0 "$apid" 2>/dev/null && aalive=1
     kill -0 "$bpid" 2>/dev/null && balive=1
     # leave the room: TERM makes each game print its counters and leave
-    for p in "$bpid" "$apid"; do kill -TERM "$p" 2>/dev/null; done
-    [ "$dedicated" = 1 ] || kill -TERM "$spid" 2>/dev/null
+    for p in "$bpid" "$apid" "$spid"; do kill -TERM "$p" 2>/dev/null; done
     for i in $(seq 1 100); do
-        kill -0 "$bpid" 2>/dev/null || kill -0 "$apid" 2>/dev/null || { [ "$dedicated" = 1 ] || kill -0 "$spid" 2>/dev/null; } || break
+        kill -0 "$bpid" 2>/dev/null || kill -0 "$apid" 2>/dev/null || kill -0 "$spid" 2>/dev/null || break
         sleep 0.1
     done
-    t_stop_pid "$bpid"; t_stop_pid "$apid"
-    if [ "$dedicated" = 1 ]; then kill -KILL "$spid" 2>/dev/null; wait "$spid" 2>/dev/null; else t_stop_pid "$spid"; fi
+    t_stop_pid "$bpid"; t_stop_pid "$apid"; t_stop_pid "$spid"
     t_stop_pid "$relay_pid"
 
     local sn an bn
@@ -164,10 +153,8 @@ run_case() {
     t_check "the server, A and B were all still running at the end" test $((salive + aalive + balive)) -eq 3
     t_check "all three logged the same room code $code" \
         test "$(grep -l "vnet: \(room code\|joined room\) $code " "$sdir/out.txt" "$adir/out.txt" "$bdir/out.txt" | wc -l)" -eq 3
-    if [ "$dedicated" = 0 ]; then
     local bfirst; bfirst="$(python3 -I "$diff_tool" --info "$bdir/b.bin" 2>/dev/null | sed -n 's/.*tics \([0-9][0-9]*\)\.\..*/\1/p' | head -1)"
     t_check "B joined in progress (its first record, tic ${bfirst:-none}, is after tic 100)" test "${bfirst:-0}" -gt 100
-    fi
     t_check "B has at least $play s of game time after the join ($bn >= $bneed)" test "$bn" -ge "$bneed"
     local res rc
     for who in a b; do
@@ -181,7 +168,7 @@ def recs(p):
     d = open(p, 'rb').read()
     return {x[0]: x for x in (struct.unpack_from('<7I', d, i) for i in range(0, len(d) - 27, 28))}
 a, b = recs(sys.argv[1]), recs(sys.argv[2])
-common = sorted(set(a) & set(b))
+common = sorted(t for t in set(a) & set(b) if any(b[t][4:]))   # not the title screen, after the server has stopped
 bad = [t for t in common if a[t][2:] != b[t][2:]]
 if bad or not common:
     print("first difference at tic %s (of %d common)" % (bad[0] if bad else "-", len(common))); sys.exit(1)

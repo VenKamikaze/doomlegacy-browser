@@ -4688,6 +4688,7 @@ void P_UnArchiveScripts()
     SG_Readbuf();
     script_camera_on = READBOOLEAN(save_p);
     script_camera.mo = READ_MobjPointerID(save_p);
+    if( ! script_camera.mo )  script_camera_on = false;
     script_camera.aiming = READANGLE(save_p);
     script_camera.viewheight = READFIXED(save_p);
     script_camera.startangle = READANGLE(save_p);

@@ -149,7 +149,6 @@
 
 #include "b_game.h"     //added by AC for acbot
 #include "p_spec.h"
-#include "t_script.h"
 #include "test_dump.h"
     // mbf21
 
@@ -2442,8 +2441,8 @@ int iquehead;
 int iquetail;
 
 // A thing that is removed is no longer named by any other thing, a player or a sector (bugs.md L135).
-// The memory of a removed thing is freed one pass of the thinkers later and can then be given to a new
-// thing, so a pointer to it read the old thing's fields, or a new thing's.  A savegame cannot name a
+// The memory of a removed thing stays as it was until the level ends (bugs.md L169), so a pointer to it
+// read the old thing's fields.  A savegame cannot name a
 // removed thing either: a player who joined a game in progress loaded the pointer as NULL ("Ptr to
 // non-existant Mobj") while the host kept it, and their games drifted apart (a monster still chasing
 // a player who had left, or a killed Lost Soul).  The game code treats NULL as "none".
@@ -2463,6 +2462,8 @@ static void P_Forget_Mobj_Refs( mobj_t * mobj )
         if( mo->target == mobj )     { mo->target = NULL;  cleared++; }
         if( mo->tracer == mobj )     { mo->tracer = NULL;  cleared++; }
         if( mo->lastenemy == mobj )  { mo->lastenemy = NULL;  cleared++; }
+        if( mo->nextnode == mobj )   { mo->nextnode = NULL;  cleared++; }   // (set by scripts)
+        if( mo->targetnode == mobj ) { mo->targetnode = NULL;  cleared++; }
     }
     for( i = 0; i < MAXPLAYERS; i++ )
     {
@@ -2472,9 +2473,6 @@ static void P_Forget_Mobj_Refs( mobj_t * mobj )
     {
         if( sectors[i].soundtarget == mobj )  { sectors[i].soundtarget = NULL;  cleared++; }
     }
-#ifdef FRAGGLESCRIPT
-    T_Forget_Trigger( mobj );
-#endif
     if( testdump_active && cleared && mobj->type == MT_PLAYER )
         GenPrintf( EMSG_warn, "TEST: a player's thing was removed: %d pointers to it cleared at gametic %u\n",
                    cleared, (unsigned) gametic );

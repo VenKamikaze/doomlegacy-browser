@@ -95,6 +95,7 @@ enum
 // variables
 
 void T_Clear_HubScript();
+void T_Forget_HubPointers( void );
 
 void T_Init_variables();
 fs_variable_t * new_variable(script_t *script, const char *name, int vtype);

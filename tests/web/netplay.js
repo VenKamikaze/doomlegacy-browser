@@ -323,6 +323,7 @@ const SCENARIOS = {
   'browser-host-native': { desc: 'browser host, native joiner at the start, WebTransport', transport: 'wt', machines: [B(), N()] },
   'native-host': { desc: 'native host, browser joiner at the start, WebTransport', transport: 'wt', machines: [N(), B()] },
   'hot-join-browser': { desc: 'browser host and joiner, a second browser joins in progress, WebTransport', transport: 'wt', machines: [B(), B(), B({ late: true })] },
+  'dedicated-host': { desc: 'a dedicated native server (no player); a browser joins, then another one, WebTransport', transport: 'wt', dedicated: true, machines: [N(), B(), B({ late: true })] },
   'hot-join-native': { desc: 'native host, a browser joins in progress, WebTransport', transport: 'wt', machines: [N(), B({ late: true })] },
   'hot-join-into-browser': { desc: 'browser host, a native joins in progress, WebTransport', transport: 'wt', machines: [B(), N({ late: true })] },
   'impaired': { desc: 'browser host, browser, native (late), ' + IMPAIR + ', WebTransport', transport: 'wt', impair: IMPAIR, machines: [B(), B(), N({ late: true })] },
@@ -360,7 +361,7 @@ async function playGame(name, sc, run) {
       const mname = `${name}-${run}-${labels[i]}`;
       const args = [];
       if (i === 0) {
-        args.push('-server', String(startersAtStart), '-warp', '1', '1');
+        args.push(...(sc.dedicated ? ['-dedicated'] : ['-server', String(startersAtStart)]), '-warp', '1', '1');
         if (d.runlag) { args.push('-testrunlag', String(d.runlag)); }   // F5: the host has made tics past the one that adds a joiner (L91)
         if (sc.bots) { args.push('+botgen', '1', '+botrandseed', '136', '-testaddbots', '10', '2'); }
       } else { args.push('-connect', code); }
@@ -429,6 +430,8 @@ async function playGame(name, sc, run) {
     // snapshot every file at one moment, then leave (joiners first)
     const dumps = [];
     for (const m of machines) { dumps.push(await m.dump()); }
+    // a dedicated server is in another state of the program than a player, which the first word of a record includes
+    if (sc.dedicated) { for (const d of dumps) { for (let at = 4; d && at + 4 <= d.length; at += REC) { d.writeUInt32LE(0, at); } } }
     if (SABOTAGE === 'flip' && dumps[dumps.length - 1]) { const d = Buffer.from(dumps[dumps.length - 1]); d[Math.floor(d.length / 2 / REC) * REC + 9] ^= 0x40; dumps[dumps.length - 1] = d; }
     if (SABOTAGE === 'short' && dumps[dumps.length - 1]) { dumps[dumps.length - 1] = dumps[dumps.length - 1].subarray(0, Math.floor(dumps[dumps.length - 1].length / 2 / REC) * REC); }
     for (const m of machines.slice().reverse()) {

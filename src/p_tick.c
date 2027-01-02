@@ -411,6 +411,10 @@ void P_Ticker (void)
     R_UpdateInterpolations();
 #endif
 
+#ifdef FRAGGLESCRIPT
+    T_Forget_Removed();
+#endif
+
     // From PrBoom, EternityEngine, may affect demo sync.
     // Not if this is an intermission screen.
     if( gamestate == GS_LEVEL || gamestate == GS_DEDICATEDSERVER )

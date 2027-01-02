@@ -830,7 +830,7 @@ static boolean  st_stopped = true;
 //  Global : st_plyr
 void ST_Ticker (void)
 {
-    if( st_stopped )
+    if( st_stopped || ! st_plyr || ! st_plyr->weaponinfo )
         return;
 
     if( EN_heretic )
@@ -1045,6 +1045,9 @@ void ST_Drawer ( boolean refresh )
 {
     // Respond to these changes immediately, so cannot be in any setup.
     stbar_on = (cv_viewsize.value<11) || automapactive;
+
+    // Joining a level that nobody is in (a dedicated server), until this player is added: whose status is it? (bugs.md L33)
+    if( ! st_plyr || ! st_plyr->weaponinfo )  return;
 
     if( EN_heretic )
     {
@@ -1486,6 +1489,8 @@ static void ST_Stop (void)
 // Called by ST_Change_DemoView
 void ST_Start (void)
 {
+    if( dedicated )  return;  // no status bar, and its graphics are not loaded
+
     // Doom and Heretic common.
     st_plyr = &players[statusbarplayer];
 

@@ -255,7 +255,7 @@ byte  arg_playernum( fs_value_t * arg, const char * funcname )
     unsigned int playernum;
     if ( arg->type == FSVT_mobj)
     {
-        if (! arg->value.mobj->player)  goto mobj_err;
+        if( ! arg->value.mobj || ! arg->value.mobj->player )  goto mobj_err;
         playernum = arg->value.mobj->player - players;
     }
     else
@@ -1693,7 +1693,8 @@ void SF_ObjDead(void)
     mobj_t *mo = t_argc ? MobjForSvalue(t_argv[0]) : fs_current_script->trigger;
 
     t_return.type = FSVT_int;
-    if (mo && (mo->health <= 0 || mo->flags & MF_CORPSE))
+    // A thing that is gone is dead too: scripts wait for the death of a lost soul, which leaves no corpse (bugs.md L168).
+    if( mo ? (mo->health <= 0 || mo->flags & MF_CORPSE) : (t_argc > 0) )
         t_return.value.i = 1;
     else
         t_return.value.i = 0;
@@ -1920,7 +1921,8 @@ void SF_MobjTarget(void)
 
     if (t_argc >= 2)
     {   // set
-        if (t_argv[1].type != FSVT_mobj && intvalue(t_argv[1]) == -1)
+        target = (t_argv[1].type != FSVT_mobj && intvalue(t_argv[1]) == -1) ? NULL : MobjForSvalue(t_argv[1]);
+        if( ! target )  // -1, or a thing that is gone (bugs.md L168)
         {
             // Set target to NULL
             mo->target = NULL;
@@ -1928,8 +1930,6 @@ void SF_MobjTarget(void)
         }
         else
         {
-            target = MobjForSvalue(t_argv[1]);
-
             // Also remember node here
             if (target->type == MT_NODE)
                 mo->targetnode = target;
