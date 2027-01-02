@@ -280,6 +280,10 @@ void P_SetThingPosition (mobj_t* thing);
 
 // init braintagets position
 void P_Init_BrainTarget();
+void P_Forget_Removed_BrainTargets( void );
+void P_Forget_Removed_Map( void );
+void P_Forget_All_BrainTargets( void );
+void P_Forget_All_Map( void );
 void P_Get_BrainState( int32_t * targeton, int32_t * easy );
 void P_Set_BrainState( int32_t targeton, int32_t easy );
 

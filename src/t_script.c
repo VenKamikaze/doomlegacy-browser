@@ -420,15 +420,13 @@ static void forget_in_variables( fs_variable_t ** vars )
 
 // As a tic begins: what was removed until then, no script knows any more (bugs.md L167, L168).  A savegame does not name
 // such a thing either, so a player who joined at this tic has the same.  Not at once when it is removed: a script may
-// still ask where it was, in the same tic.  (The memory of a removed thing stays until the level ends, bugs.md L169.)
+// still ask where it was, in the same tic.  Then its memory is freed (P_Free_Removed).
 // Only the scripts that wait have variables of their own now: none is being run.
 void T_Forget_Removed( void )
 {
   runningscript_t * rs;
   fs_array_t * ap;
   unsigned int i;
-
-  if( ! fs_levelscript.data || ! fs_levelscript.data[0] )  return;  // a level without scripts
 
   forget_in_variables( fs_levelscript.variables );
   forget_in_variables( hub_script.variables );
@@ -447,10 +445,6 @@ void T_Forget_Removed( void )
       {
           if( ap->values[i].type == FSVT_mobj )  ap->values[i].value.mobj = live_thing( ap->values[i].value.mobj );
       }
-  }
-  for( i=0; i<nummapthings; i++ )  // (a script can name a thing by its number in the map)
-  {
-      if( mapthings[i].mobj )  mapthings[i].mobj = live_thing( mapthings[i].mobj );
   }
   fs_trigger_obj = live_thing( fs_trigger_obj );
   if( script_camera.mo && ! live_thing( script_camera.mo ) )

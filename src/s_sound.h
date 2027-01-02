@@ -170,6 +170,7 @@ void S_StopSecSound(const sector_t * sec);
 // Most Mobj sfx sounds are called through this interface.
 void S_StartObjSound(const mobj_t * mo, sfxid_t sfx_id);
 void S_StopObjSound(const mobj_t * mo);
+void S_Forget_Origin( const void * thing );  // its memory is about to be freed
 // Special cases of 3D sources
 void S_StartAttackSound(const mobj_t * mo, sfxid_t sfx_id);
 void S_StartScreamSound(const mobj_t * mo, sfxid_t sfx_id);

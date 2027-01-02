@@ -311,7 +311,13 @@ void setvariablevalue(fs_variable_t *v, fs_value_t newvalue)
       break;
 
    case FSVT_string:
-      strcpy(v->value.s, stringvalue(newvalue));
+      {
+          const char * s = stringvalue(newvalue);
+          size_t len = strlen(s);
+          if( len > 255 )  len = 255;  // it has room for 256 (new_variable)
+          memmove(v->value.s, s, len);  // (it may be itself)
+          v->value.s[len] = 0;
+      }
       break;
 
    case FSVT_fixed:

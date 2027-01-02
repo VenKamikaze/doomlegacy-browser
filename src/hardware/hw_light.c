@@ -328,7 +328,7 @@ void HWR_WallLighting(vxtx3d_t *wlVerts)
 #ifdef DL_HIGH_QUALITY
         Surf.FlatColor.s.alpha *= (1 - dist_p2d/lsp->dynamic_sqrradius);
 #endif
-        if( !dynlights->mo[j]->state )
+        if( !dynlights->mo[j] || !dynlights->mo[j]->state )
             return;
         // next state is null so fade out with alpha
         if( dynlights->mo[j]->state->nextstate == S_NULL )
@@ -409,7 +409,7 @@ void HWR_PlaneLighting(vxtx3d_t *clVerts, int nrClipVerts)
         // dist_p2d < lsp->dynamic_sqrradius
         Surf.FlatColor.s.alpha *= (1 - dist_p2d/lsp->dynamic_sqrradius);
 #endif
-        if( !dynlights->mo[j]->state )
+        if( !dynlights->mo[j] || !dynlights->mo[j]->state )
             return;
 
         // next state is null so fade out with alpha
@@ -589,6 +589,19 @@ no_corona:
 void HWR_Reset_Lights(void)
 {
     dynlights->nb = 0;
+}
+
+// The memory of a thing is about to be freed, and the lights of the last frame light the next one's walls (bugs.md L169).
+void HWR_Forget_Light( const void * thing )
+{
+    int v, i;
+    for( v=0; v<2; v++ )
+    {
+        for( i=0; i<view_dynlights[v].nb; i++ )
+        {
+            if( view_dynlights[v].mo[i] == thing )  view_dynlights[v].mo[i] = NULL;
+        }
+    }
 }
 
 // --------------------------------------------------------------------------

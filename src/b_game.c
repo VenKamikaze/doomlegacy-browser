@@ -1739,6 +1739,24 @@ void  B_Forget_Mobj( mobj_t * mo )
     }
 }
 
+// As P_Forget_Removed_Mobjs: every thing that was removed.
+void  B_Forget_Removed( void )
+{
+    int i, k;
+
+    for( i = 0; i < MAXPLAYERS; i++ )
+    {
+        bot_t * bot = players[i].bot;
+        if( ! bot )  continue;
+        mobj_t * * ptr[] = { &bot->bestSeenItem, &bot->bestItem, &bot->closestEnemy, &bot->closestMissile,
+            &bot->closestUnseenEnemy, &bot->closestUnseenTeammate, &bot->lastMobj, &bot->teammate };
+        for( k = 0; k < (int)(sizeof(ptr)/sizeof(ptr[0])); k++ )
+        {
+            if( *ptr[k] && (*ptr[k])->thinker.function == TFI_RemoveThinker )  *ptr[k] = NULL;
+        }
+    }
+}
+
 void  B_Destroy_Bot( player_t * player )
 {
     bot_t * bot = player->bot;

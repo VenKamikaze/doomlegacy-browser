@@ -4572,6 +4572,23 @@ void P_Init_BrainTarget()
 }
 
 
+void  P_Forget_All_BrainTargets( void )
+{
+    numbraintargets = 0;
+}
+
+// The spots that were removed leave the list, as it is built from a savegame (bugs.md L169).
+void  P_Forget_Removed_BrainTargets( void )
+{
+    int i, n = 0;
+    for( i = 0; i < numbraintargets; i++ )
+    {
+        if( braintargets[i]->thinker.function != TFI_RemoveThinker )  braintargets[n++] = braintargets[i];
+    }
+    numbraintargets = n;
+    if( braintargeton >= n )  braintargeton = 0;
+}
+
 void A_BrainAwake (mobj_t* mo)
 {
     S_StartSound(sfx_bossit);

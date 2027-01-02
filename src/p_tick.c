@@ -45,6 +45,10 @@
 #include "p_local.h"
 #include "z_zone.h"
 #include "t_script.h"
+#include "s_sound.h"
+#ifdef HWRENDER
+#include "hardware/hw_light.h"
+#endif
 
 extern uint16_t teleport_delay;  // teleport tick
 
@@ -119,12 +123,15 @@ void P_AddThinker (thinker_t* thinker)
 //
 // P_RemoveThinker
 // Deallocation is lazy -- it will not actually be freed
-// until its thinking turn comes up.
+// until the next tic.
 //
+static boolean  thinkers_removed = false;  // some wait to be freed
+
 void P_RemoveThinker (thinker_t* thinker)
 {
-    // Setup an action function that does removal.
+    // It is freed as the next tic begins (P_Free_Removed).
     thinker->function = TFI_RemoveThinker;
+    thinkers_removed = true;
 
     // [WDJ] MBF, from MBF, PrBoom
     // killough 8/29/98: remove immediately from class-list
@@ -320,6 +327,8 @@ void P_BlasterMobjThinker(mobj_t* mobj);  // Heretic
 // Because these are different, they must be kluge cast to the table type.
 // However, there is P_RunThinkers that does exactly that.
 // Indexed by TFI_func_e, starting at 1.
+static void  P_Removed_Thinker( thinker_t * thinker )  { (void) thinker; }
+
 actionf_p1 thinker_function[] =
 {
   (actionf_p1) P_MobjNullThinker, // TFI_MobjNullThinker,    // does nothing
@@ -340,7 +349,7 @@ actionf_p1 thinker_function[] =
 // Heretic    
   (actionf_p1) P_BlasterMobjThinker, // TFI_BlasterMobjThinker,  // (mobj_t *mobj) // savegame ??
 
-  (actionf_p1) P_RemoveThinker,  // TFI_RemoveThinker
+  (actionf_p1) P_Removed_Thinker,  // TFI_RemoveThinker
 };
 
 
@@ -385,6 +394,42 @@ void P_RunThinkers (void)
 
 
 
+// As a tic begins: free what was removed until then (bugs.md L169).
+// Not at its turn in P_RunThinkers, as Doom did: what runs later in the same tic (scripts, sounds, the frame that is drawn)
+// may still look at it.  First nothing may point to it any more.  A savegame, which a player who joins gets between two tics,
+// does not name such a thing either: the joiner has the same.
+static void  P_Free_Removed( void )
+{
+    thinker_t * th;
+    thinker_t * next;
+
+    if( ! thinkers_removed )  return;
+    thinkers_removed = false;
+
+#ifdef FRAGGLESCRIPT
+    T_Forget_Removed();
+#endif
+    P_Forget_Removed_Mobjs();
+
+    for( th = thinkercap.next; th != &thinkercap; th = next )
+    {
+        next = th->next;
+        if( th->function != TFI_RemoveThinker )  continue;
+        if( P_Is_Player_Mobj( th ) )
+        {
+            // The thing of a player who is still in the game, and has no other one yet.
+            thinkers_removed = true;
+            continue;
+        }
+        S_Forget_Origin( th );
+#ifdef HWRENDER
+        HWR_Forget_Light( th );
+#endif
+        T_RemoveThinker( th );
+    }
+}
+
+
 //
 // P_Ticker
 //
@@ -411,9 +456,7 @@ void P_Ticker (void)
     R_UpdateInterpolations();
 #endif
 
-#ifdef FRAGGLESCRIPT
-    T_Forget_Removed();
-#endif
+    P_Free_Removed();
 
     // From PrBoom, EternityEngine, may affect demo sync.
     // Not if this is an intermission screen.

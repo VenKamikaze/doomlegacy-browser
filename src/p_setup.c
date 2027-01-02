@@ -2062,7 +2062,7 @@ boolean  P_CheckHeaderLumps( lumpnum_t lump )
   int  filen, lumpn;
 
   filen = WADFILENUM(lump);
-  if( filen > numwadfiles )  goto fail;
+  if( filen >= numwadfiles )  goto fail;
   
   int numlump = wadfiles[filen]->numlups;
   lumpinfo_t * lump_p = wadfiles[filen]->lumpinfo;
@@ -2092,11 +2092,11 @@ int  P_CheckLumpName( lumpnum_t lump, byte ml )
   uint32_t lumpn;
 
   filen = WADFILENUM(lump);
-  if( filen > numwadfiles )
+  if( filen >= numwadfiles )
       goto fail;
 
   lumpn = LUMPNUM(lump);
-  if( lumpn > wadfiles[filen]->numlumps )
+  if( lumpn >= wadfiles[filen]->numlumps )
       goto fail;
 
   lumpinfo_t * lump_p = wadfiles[filen]->lumpinfo;
@@ -2271,8 +2271,7 @@ boolean P_SetupLevel (int      to_episode,
     script_camera_on = false;
     HU_Clear_Tips();
 
-    if (camera.chase)
-        camera.mo = NULL;
+    P_Forget_All_Mobjs();
 
     // UNUSED W_Profile ();
     
@@ -2448,6 +2447,8 @@ boolean P_SetupLevel (int      to_episode,
     //SoM: Set pointers to NULL
     for(i=0;i<MAXPLAYERS;i++)
        playerstarts[i] = NULL;
+    for(i=0;i<MAX_DM_STARTS;i++)
+       deathmatchstarts[i] = NULL;  // the grid of the bots is built from every one that is set (bugs.md L173)
 
     P_Init_AmbientSound ();
     P_Init_Monsters ();

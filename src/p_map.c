@@ -4610,3 +4610,24 @@ boolean P_TestMobjLocation( mobj_t * mobj )
         mobj->flags = flags;
         return false;
 }
+
+
+// What the last check left here: none of it may be used once the memory of the thing is freed (bugs.md L169).
+static mobj_t * * const  map_ptrs[] = { &tm_thing, &tmr_floorthing, &tsm_mo, &lar_linetarget, &la_shootthing, &usething,
+    &bomb_source, &bomb_spot, &onmobj };
+#define NUM_MAP_PTRS   ((int)(sizeof(map_ptrs)/sizeof(map_ptrs[0])))
+
+void  P_Forget_Removed_Map( void )
+{
+    int i;
+    for( i = 0; i < NUM_MAP_PTRS; i++ )
+    {
+        if( *map_ptrs[i] && (*map_ptrs[i])->thinker.function == TFI_RemoveThinker )  *map_ptrs[i] = NULL;
+    }
+}
+
+void  P_Forget_All_Map( void )
+{
+    int i;
+    for( i = 0; i < NUM_MAP_PTRS; i++ )  *map_ptrs[i] = NULL;
+}

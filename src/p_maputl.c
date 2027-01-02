@@ -448,6 +448,8 @@ void P_LineOpening ( const line_t* linedef )
 //
 void P_UnsetThingPosition (mobj_t* thing)
 {
+    if( thing->thinker.function == TFI_RemoveThinker )  return;  // it is in no list any more, and must not get into one (L169)
+
     if ( ! (thing->flags & MF_NOSECTOR) )
     {
         // inert things don't need to be in blockmap?
@@ -549,6 +551,8 @@ void P_SetThingPosition (mobj_t* thing)
     // link into subsector
     ss = R_PointInSubsector (thing->x,thing->y);
     thing->subsector = ss;
+
+    if( thing->thinker.function == TFI_RemoveThinker )  return;  // removed: see P_UnsetThingPosition
 
     if ( ! (thing->flags & MF_NOSECTOR) )
     {

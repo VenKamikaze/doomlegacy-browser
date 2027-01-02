@@ -640,6 +640,9 @@ typedef enum {
 boolean P_MorphMobj( mobj_t * mo, mobjtype_t type, int mmflags, int keepflags );
 
 void    P_RemoveMobj (mobj_t* th);
+void    P_Forget_All_Mobjs( void );  // of the level before
+void    P_Forget_Removed_Mobjs( void );  // before the removed things are freed
+boolean P_Is_Player_Mobj( const void * thing );
 boolean P_SetMobjState (mobj_t* mobj, statenum_t state);
 void    P_MobjThinker (mobj_t* mobj);
 

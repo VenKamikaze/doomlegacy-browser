@@ -35,6 +35,7 @@
 //   -testpause TIC        (brief 10) from game tic TIC on the level stands still, at exactly that tic (the console
 //                         command "pause" goes through the tic stream and takes effect a tic or more later), for a
 //                         picture that another run can be compared with. Only in a game with one machine.
+//   -testmem TICS         (bugs.md L169) every TICS game tics print the memory of the level that is in use
 //   -testview FILE        (brief 19) one line for each view that is drawn, as it is drawn: the clock (tics), gametic,
 //                         the viewer's x y z angle and pitch, then the sum of all floor and ceiling heights, of the
 //                         things' places, and of the scrolled textures, and the weapon's x (map units), how many things, and
@@ -820,6 +821,7 @@ static int  testdesync_count = 0;
 static struct { tic_t tic; const char * text; } testcmd[MAX_TESTCMD];
 static int  num_testcmd = 0;
 static tic_t  testpause = 0;
+static tic_t  testmem = 0;
 static tic_t  addbots_tic = 0;
 static int  addbots_count = 0;
 
@@ -887,6 +889,8 @@ static void read_options( void )
     }
     i = M_CheckParm( "-testpause" );
     if( i && i + 1 < myargc )  testpause = (tic_t) atoi( myargv[i + 1] );
+    i = M_CheckParm( "-testmem" );
+    if( i && i + 1 < myargc )  testmem = (tic_t) atoi( myargv[i + 1] );
     i = M_CheckParm( "-testaddbots" );
     if( i && i + 2 < myargc )
     {
@@ -1322,6 +1326,8 @@ void TestDump_Tic( void )
 #endif
 
     if( testpause && gametic >= testpause )  paused |= 1;
+    if( testmem && gametic && (gametic % testmem) == 0 )
+        GenPrintf( EMSG_warn, "TEST: memory of the level: %d KiB at gametic %u\n", Z_TagUsage( PU_LEVEL ) >> 10, (unsigned) gametic );
     for( i = 0; i < num_testcmd; i++ )
     {
         if( testcmd[i].tic == gametic )

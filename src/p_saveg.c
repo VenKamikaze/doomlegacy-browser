@@ -119,6 +119,10 @@
 
 #include "p_saveg.h"
 #include "d_coop.h"
+#include "s_sound.h"
+#ifdef HWRENDER
+#include "hardware/hw_light.h"
+#endif
 
 // Compile-time savegame version, 149
 #define DL_VERSION  ((DL_VER_MAJ * 100) + DL_VER_MIN)
@@ -499,6 +503,7 @@ typedef enum {
   SYNC_attacker,   // each player's attacker, who a dead player's view turns to (L136)
   SYNC_order,      // the order of the lists of things, the players' bodies, the switches (L144)
   SYNC_coop,       // who plays, and who is away and what they carry (brief 17)
+  SYNC_scriptdata, // what scripts can read, and the section of FraggleScript leaves out (bugs.md L170)
   // sync
   SYNC_end = 252,
   SYNC_sync = 253
@@ -2465,6 +2470,8 @@ uint16_t  translate_old_dropped_ammo( int old_ammo_dropped )
 }
 
 
+static void  SG_note_map_mobj( mobj_t * mo );  // below
+
 static
 void P_ArchiveThinkers(void)
 {
@@ -2630,7 +2637,10 @@ void P_ArchiveThinkers(void)
             WRITEFIXED(save_p, mobj->ceilingz);  // portable layout, it can be stale
 
             if (diff1 & MD_SPAWNPOINT)
+            {
                 WRITE_MAPTHING_PTR( mobj->spawnpoint );
+                SG_note_map_mobj( mobj );
+            }
             if (diff1 & MD_TYPE)
                 WRITEU32(save_p, mobj->type);
             if (diff1 & MD_POS)
@@ -2896,13 +2906,12 @@ void P_UnArchiveThinkers(void)
     const char * reason; // err
    
     // remove all the current thinkers
-    thinker_t *currentthinker = thinkercap.next;
-    while (currentthinker != &thinkercap)
+    thinker_t *currentthinker;
+    for( currentthinker = thinkercap.next; currentthinker != &thinkercap; currentthinker = currentthinker->next )
     {
-        thinker_t * next = currentthinker->next;  // because of unlinking
-
-        mobj = (mobj_t *) currentthinker;
-        if (currentthinker->function == TFI_MobjThinker)
+        // (A thing that has been removed already is marked so, and stays in the list.)
+        if (currentthinker->function == TFI_MobjThinker || currentthinker->function == TFI_MobjNullThinker
+            || currentthinker->function == TFI_BlasterMobjThinker)
         {
             // since this item isn't save don't remove it
 /*            if( !((((mobj->flags & (MF_COUNTKILL | MF_PICKUP | MF_SHOOTABLE )) == 0)
@@ -2912,9 +2921,22 @@ void P_UnArchiveThinkers(void)
 */
             P_RemoveMobj((mobj_t *) currentthinker);
         }
-        else
-            Z_Free(currentthinker);
-
+    }
+    // Now nothing looks at them any more (bugs.md L169).
+    P_Forget_All_Mobjs();
+#ifdef FRAGGLESCRIPT
+    T_Forget_Removed();  // (the scripts that ran as the level was set up)
+#endif
+    for( i = 0; i < nummapthings; i++ )   mapthings[i].mobj = NULL;
+    for( i = 0; i < MAXPLAYERS; i++ )   players[i].mo = NULL;
+    for( currentthinker = thinkercap.next; currentthinker != &thinkercap; )
+    {
+        thinker_t * next = currentthinker->next;
+#ifdef HWRENDER
+        HWR_Forget_Light( currentthinker );
+#endif
+        S_Forget_Origin( currentthinker );
+        Z_Free(currentthinker);
         currentthinker = next;
     }
     // BP: we don't want the removed mobj come back !!!
@@ -4093,6 +4115,66 @@ bad_data:
     save_game_abort = 1;
 }
 
+// The numbers that scripts give things by: mapthings[n].mobj (bugs.md L170).  The load sets it for every thing that has the place
+// in the map as its spawnpoint, so only what would come out differently is saved: the things of the players, who have
+// none, and a place whose thing is gone while an older one (the corpse of a monster that came back) has it as its spawnpoint.
+static mobj_t * *  sg_map_mobjs = NULL;  // as the load will set them
+static uint32_t    sg_num_map_mobjs = 0;
+
+static
+void  SG_map_mobjs_init( void )
+{
+    free( sg_map_mobjs );
+    sg_num_map_mobjs = nummapthings;
+    sg_map_mobjs = calloc( sg_num_map_mobjs + 1, sizeof(mobj_t *) );
+    if( ! sg_map_mobjs )  sg_num_map_mobjs = 0;
+}
+
+static
+void  SG_note_map_mobj( mobj_t * mo )
+{
+    if( sg_map_mobjs && mo->spawnpoint >= mapthings && mo->spawnpoint < mapthings + sg_num_map_mobjs )
+        sg_map_mobjs[ mo->spawnpoint - mapthings ] = mo;
+}
+
+static
+void  P_Archive_Map_Mobjs( void )
+{
+    uint32_t i;
+    for( i = 0; i < sg_num_map_mobjs; i++ )
+    {
+        mobj_t * mo = mapthings[i].mobj;
+        if( mo && mo->thinker.function != TFI_MobjThinker )  mo = NULL;  // it is not in the savegame
+        if( mo == sg_map_mobjs[i] )  continue;
+        WRITE32( save_p, i );
+        WRITE_MobjPointerID( save_p, mo );
+        SG_Writebuf();
+    }
+    WRITE32( save_p, 0xffffffff );  // end delimiter
+    SG_Writebuf();
+    free( sg_map_mobjs );
+    sg_map_mobjs = NULL;
+}
+
+static
+void  P_UnArchive_Map_Mobjs( void )
+{
+    uint32_t i;
+    SG_Readbuf();
+    while( (i = READU32( save_p )) != 0xffffffff )
+    {
+        mobj_t * mo = READ_MobjPointerID( save_p );
+        if( i >= nummapthings )
+        {
+            SG_Bad( "number of a thing in the map" );
+            return;
+        }
+        mapthings[i].mobj = mo;
+        SG_Readbuf();
+        if( save_game_abort )  return;
+    }
+}
+
 static
 boolean  SG_soundtarget_detect( void )
 {
@@ -4248,6 +4330,8 @@ void P_ArchiveSValue(fs_value_t *s)
   }
 }
 
+static int  sg_fs_tag = PU_LEVEL;  // of what is being read: the variables of a hub stay after the level
+
 // A value of any other type (a function, a pointer to one of the game's variables) is never in a savegame.
 static
 void P_UnArchiveSValue(fs_value_t *s)
@@ -4256,8 +4340,12 @@ void P_UnArchiveSValue(fs_value_t *s)
   {
     case FSVT_string:
       {
-        s->value.s = Z_Strdup((char *)save_p, PU_LEVEL, 0);
-        save_p += strlen(s->value.s) + 1;
+        // As long as any (new_variable): a script may set it to a longer one later.
+        size_t len = strlen((char *)save_p) + 1;
+        char * str = Z_Malloc((len < 256)? 256 : len, sg_fs_tag, 0);
+        memcpy(str, save_p, len);
+        s->value.s = str;
+        save_p += len;
         break;
       }
     case FSVT_int:
@@ -4359,10 +4447,10 @@ void P_UnArchiveFSVariables(fs_variable_t **vars)
   {
     SG_Readbuf();
     if( save_game_abort )  return;
-    fs_variable_t *sv = Z_Malloc(sizeof(fs_variable_t), PU_LEVEL, 0);
+    fs_variable_t *sv = Z_Malloc(sizeof(fs_variable_t), sg_fs_tag, 0);
 
     // name
-    sv->name = Z_Strdup((char *)save_p, PU_LEVEL, 0);
+    sv->name = Z_Strdup((char *)save_p, sg_fs_tag, 0);
     save_p += strlen(sv->name) + 1;
 
     sv->type = READBYTE(save_p);
@@ -4692,6 +4780,23 @@ void P_UnArchiveScripts()
     script_camera.aiming = READANGLE(save_p);
     script_camera.viewheight = READFIXED(save_p);
     script_camera.startangle = READANGLE(save_p);
+}
+
+// The variables of a hub, which stay from level to level (bugs.md L170).  After the arrays, which they may name.
+static
+void P_ArchiveHubScript( void )
+{
+    P_ArchiveFSVariables( hub_script.variables );
+    SG_Writebuf();
+}
+
+static
+void P_UnArchiveHubScript( void )
+{
+    T_Clear_HubScript();
+    sg_fs_tag = PU_STATIC;
+    P_UnArchiveFSVariables( hub_script.variables );
+    sg_fs_tag = PU_LEVEL;
 }
 
 // [WDJ] return true if there is fragglescript state to be saved
@@ -5568,6 +5673,7 @@ void P_Savegame_Save_game( void )
         P_Archive_Mapthing();
     }
     SG_SaveSync( SYNC_thinkers );
+    SG_map_mobjs_init();
     P_ArchiveThinkers();
     SG_SaveSync( SYNC_specials );
     P_ArchiveSpecials();
@@ -5595,6 +5701,13 @@ void P_Savegame_Save_game( void )
         SG_SaveSync( SYNC_fragglescript );
         P_ArchiveScripts();
     }
+#endif
+    SG_SaveSync( SYNC_scriptdata );
+    P_Archive_Map_Mobjs();
+#ifdef FRAGGLESCRIPT
+    P_ArchiveHubScript();
+#else
+    WRITE16( save_p, 0 );
 #endif
     // Optional bots section
     if( bots_detected )
@@ -5698,6 +5811,15 @@ boolean P_Savegame_Load_game(void)
         goto failed;
     }
 #endif
+    if( SG_ReadSync( SYNC_scriptdata, 1 ) )  // a savegame of an older build has none
+    {
+        P_UnArchive_Map_Mobjs();
+#ifdef FRAGGLESCRIPT
+        if( ! save_game_abort )  P_UnArchiveHubScript();
+#else
+        READ16( save_p );
+#endif
+    }
     // Optional bots section
     if( SG_ReadSync( SYNC_bots, 1 ) )
     {

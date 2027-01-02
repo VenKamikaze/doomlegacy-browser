@@ -322,6 +322,7 @@ typedef struct
     // sound information (if null, channel avail.)
     sfxinfo_t * sfxinfo;
     const xyz_t * origin;    // origin of sound
+    xyz_t     last_pos;  // the origin, when the thing that made the sound is gone
     int16_t   priority;  // Heretic style signed priority, adjusted for dist,
     int       handle;    // handle of the sound being played
 } channel_t;
@@ -1212,6 +1213,22 @@ void S_StopXYZSound(const xyz_t * origin)
                 S_StopChannel(cnum);
             }
         }
+    }
+}
+
+// The memory of a thing is about to be freed: a sound it made later than it was removed goes on where it was (bugs.md L169).
+void S_Forget_Origin( const void * thing )
+{
+    const xyz_t * origin = (const xyz_t *) & ((const mobj_t *) thing)->x;
+    int cnum;
+
+    if( ! channels )  return;
+    for( cnum = 0; cnum < cv_numChannels.value; cnum++ )
+    {
+        channel_t * c = & channels[cnum];
+        if( c->origin != origin )  continue;
+        c->last_pos = *origin;
+        c->origin = (c->sfxinfo)? & c->last_pos : NULL;
     }
 }
 

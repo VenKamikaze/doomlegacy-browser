@@ -2441,8 +2441,7 @@ int iquehead;
 int iquetail;
 
 // A thing that is removed is no longer named by any other thing, a player or a sector (bugs.md L135).
-// The memory of a removed thing stays as it was until the level ends (bugs.md L169), so a pointer to it
-// read the old thing's fields.  A savegame cannot name a
+// Its memory is freed as the next tic begins (bugs.md L169).  A savegame cannot name a
 // removed thing either: a player who joined a game in progress loaded the pointer as NULL ("Ptr to
 // non-existant Mobj") while the host kept it, and their games drifted apart (a monster still chasing
 // a player who had left, or a killed Lost Soul).  The game code treats NULL as "none".
@@ -2478,8 +2477,80 @@ static void P_Forget_Mobj_Refs( mobj_t * mobj )
                    cleared, (unsigned) gametic );
 }
 
+static boolean  gone( const mobj_t * mo )
+{
+    return mo && mo->thinker.function == TFI_RemoveThinker;
+}
+
+#define FORGET( p )   if( gone( p ) )  (p) = NULL
+
+// As a tic begins, before the memory of the removed things is freed (bugs.md L169).  Most was cleared as each was removed
+// (above), but a pointer to it may have been set later in that tic.
+void  P_Forget_Removed_Mobjs( void )
+{
+    thinker_t * th;
+    uint32_t i;
+
+    for( th = thinkercap.next; th != &thinkercap; th = th->next )
+    {
+        if( th->function == TFI_MobjThinker || th->function == TFI_MobjNullThinker
+            || th->function == TFI_BlasterMobjThinker )
+        {
+            mobj_t * mo = (mobj_t *) th;
+            FORGET( mo->target );
+            FORGET( mo->tracer );
+            FORGET( mo->lastenemy );
+            FORGET( mo->nextnode );
+            FORGET( mo->targetnode );
+        }
+        else if( th->function == TFI_Pusher )
+        {
+            FORGET( ((pusher_t *) th)->source );
+        }
+    }
+    for( i = 0; i < MAXPLAYERS; i++ )   FORGET( players[i].attacker );
+    for( i = 0; i < numsectors; i++ )   FORGET( sectors[i].soundtarget );
+    for( i = 0; i < nummapthings; i++ )  FORGET( mapthings[i].mobj );  // (a script can name a thing by its number)
+    for( i = 0; i < BODYQUESIZE; i++ )  FORGET( bodyque[i] );
+#ifdef ENABLE_COME_HERE
+    FORGET( come_here_player );
+#endif
+    FORGET( camera.mo );
+    B_Forget_Removed();
+    P_Forget_Removed_BrainTargets();
+    P_Forget_Removed_Map();
+}
+
+// A level starts, or a savegame is loaded: every thing there was is gone, or about to be.  (What a player, a bot, a sector and
+// the map's things point to is cleared where they are set up.)
+void  P_Forget_All_Mobjs( void )
+{
+    int i;
+    for( i = 0; i < MAXPLAYERS; i++ )   players[i].attacker = NULL;
+    for( i = 0; i < BODYQUESIZE; i++ )  bodyque[i] = NULL;
+#ifdef ENABLE_COME_HERE
+    come_here_player = NULL;
+#endif
+    camera.mo = NULL;
+    P_Forget_All_BrainTargets();
+    P_Forget_All_Map();
+}
+
+// The thing of a player in the game.
+boolean  P_Is_Player_Mobj( const void * thing )
+{
+    int i;
+    for( i = 0; i < MAXPLAYERS; i++ )
+    {
+        if( playeringame[i] && players[i].mo == thing )  return true;
+    }
+    return false;
+}
+
 void P_RemoveMobj(mobj_t * mobj)
 {
+    if( gone( mobj ) )  return;  // a script, or the queue of the players' bodies, removes it again
+
     // Do not respawn: missiles, fire, cube monsters
     // Respawn: weapons, ammo, health, armor, powerups
     if ( mobj->spawnpoint  // [WDJ] no more respawn without mapthing
@@ -2537,7 +2608,7 @@ void P_RemoveMobj(mobj_t * mobj)
 #endif
 
     // free block
-    P_RemoveThinker((thinker_t *) mobj);   // does Z_Free() mobj
+    P_RemoveThinker((thinker_t *) mobj);   // the next tic does Z_Free() mobj
 }
 
    

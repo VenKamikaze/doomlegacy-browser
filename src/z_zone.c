@@ -114,6 +114,11 @@
 // It also has some conditional experimental code.
 #define ZONE_ZALLOC
 
+// An AddressSanitizer build sees a use of freed memory only when each block is malloc's own (bugs.md L169).
+#ifdef __SANITIZE_ADDRESS__
+#define TAGGED_MALLOC
+#endif
+
 // Grows the initial allocation block when it runs out of memory.
 // Runs in the smallest memory of all the choices.
 // Uses tags, and recovers PU_CACHE and PU_LEVEL memory first.

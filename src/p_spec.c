@@ -4361,6 +4361,7 @@ void T_Pusher(pusher_t * p)
 
     if (p->type == PP_push)
     {
+        if( ! p->source )  return;  // a script removed it
 
         // Seek out all pushable things within the force radius of this
         // point pusher. Crosses sectors, so use blockmap.

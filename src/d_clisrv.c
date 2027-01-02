@@ -194,7 +194,7 @@
 // The addition of wait messages should be transparent to previous network
 // versions.
 #ifndef NETWORK_VERSION_OVERRIDE   // a throwaway test build only (tests/web/build-test-variant.sh)
-const int  NETWORK_VERSION = 31; // separate version number for network protocol (obsolete; 27: PT_STATE has a sequence number, and XD_NETWAIT; 28: the join's savegame carries the brain state and the attackers, bugs.md L136; 29: and the order of the lists of things, L144; 30: the same packets, but builds before it run a game differently, L149 to L156; 31: XD_SEAT, and a loaded game comes from the server)
+const int  NETWORK_VERSION = 32; // separate version number for network protocol (obsolete; 27: PT_STATE has a sequence number, and XD_NETWAIT; 28: the join's savegame carries the brain state and the attackers, bugs.md L136; 29: and the order of the lists of things, L144; 30: the same packets, but builds before it run a game differently, L149 to L156; 31: XD_SEAT, and a loaded game comes from the server; 32: the join's savegame carries the hub variables and the numbers of the players' things, L170)
 #else
 const int  NETWORK_VERSION = NETWORK_VERSION_OVERRIDE;
 #endif
@@ -3379,7 +3379,12 @@ static void SL_InsertServer( serverinfo_pak_t * info, byte nnode)
     }
 
     // Update info
-    serverlist[i].info = *info;
+    // The packet ends with the last file, far before the end of the struct (and of the buffer).
+    int len = doomcom->datalength - (int)((byte *)info - (byte *)netbuffer);
+    if( len < 0 )  len = 0;
+    if( len > (int) sizeof(serverlist[i].info) )  len = sizeof(serverlist[i].info);
+    memset( &serverlist[i].info, 0, sizeof(serverlist[i].info) );
+    memcpy( &serverlist[i].info, info, len );
     serverlist[i].server_node = nnode;
 
     // List is sorted by trip_time (has been converted to ping time)

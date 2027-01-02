@@ -839,7 +839,10 @@ static void LoadPalette(const char *lumpname)
   num_raw_colors = raw_palettes ? palsize : 0;
   if( raw_palettes )  memcpy( raw_palettes, pal, palsize * 3 );
 
-  pLocalPalette = Z_Malloc(sizeof(RGBA_t) * palsize, PU_STATIC, NULL);
+  // All 256 colors are read, and the one for the first messages has 9.
+  i = (palsize < 256)? 256 : palsize;
+  pLocalPalette = Z_Malloc(sizeof(RGBA_t) * i, PU_STATIC, NULL);
+  memset( pLocalPalette, 0, sizeof(RGBA_t) * i );
 #ifdef DEBUG_FORCE_COLOR_WIN
   num_palette = palsize >> 8;  // number of 256 byte palettes
 #endif
