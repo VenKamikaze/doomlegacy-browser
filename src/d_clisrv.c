@@ -4351,6 +4351,15 @@ void D_Quit_NetGame (void)
      
     DEBFILE("==== Quiting Game, closing connection ====\n" );
 
+    if( ! netbuffer )
+    {
+        // An error during start-up, before the network was set up (D_Startup_NetGame):
+        // there is nobody to tell and nothing to close, and no buffer to send from (bugs.md L32).
+        netgame = false;
+        D_Quit_NetGame_Closed();
+        return;
+    }
+
     // abort send/receive of files
     Close_NetFile();
 

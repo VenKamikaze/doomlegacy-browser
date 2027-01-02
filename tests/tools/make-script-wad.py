@@ -6,8 +6,10 @@
 # walks forward starts the others).
 #
 #   make-script-wad.py IWAD MAP OUT.wad       # the file holds the IWAD's map: never commit it
+#   make-script-wad.py IWAD MAP OUT.wad SCRIPTS.txt   # with these scripts; every opening a player walks through starts script 2
+#                                             # (tests/script-trigger.sh)
 #
-# The script puts a teleport fog (type 14) on the map every 7 tics, at a place made from its variables and arrays: a savegame that
+# The script puts a thing (type 14) on the map every 7 tics, at a place made from its variables and arrays: a savegame that
 # loses one of them puts the later ones elsewhere.
 import struct
 import sys
@@ -49,11 +51,12 @@ startscript(1);
 
 def main():
     iwad, map_name, out_name = sys.argv[1:4]
+    own = open(sys.argv[4], 'rb').read() if len(sys.argv) > 4 else None
     data = open(iwad, 'rb').read()
     count, at = struct.unpack_from('<ii', data, 4)
     lumps = [struct.unpack_from('<ii8s', data, at + 16 * i) for i in range(count)]
     first = [x[2].rstrip(b'\0') for x in lumps].index(map_name.encode())
-    out = [(map_name.encode(), SCRIPT)]
+    out = [(map_name.encode(), own or SCRIPT)]
     for start, size, name in lumps[first + 1:first + 11]:
         body = bytearray(data[start:start + size])
         name = name.rstrip(b'\0')
@@ -77,7 +80,7 @@ def main():
                     continue
                 if side2 != 0xFFFF:
                     openings += 1
-                    struct.pack_into('<HH', body, p + 6, *((227, 906), (53, 901), (25, 902))[openings % 3])
+                    struct.pack_into('<HH', body, p + 6, *((272, 2) if own else ((227, 906), (53, 901), (25, 902))[openings % 3]))
                 elif todo:
                     struct.pack_into('<HH', body, p + 6, todo.pop(), 908)
         out.append((name, bytes(body)))

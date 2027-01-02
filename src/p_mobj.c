@@ -149,6 +149,7 @@
 
 #include "b_game.h"     //added by AC for acbot
 #include "p_spec.h"
+#include "t_script.h"
 #include "test_dump.h"
     // mbf21
 
@@ -2471,6 +2472,9 @@ static void P_Forget_Mobj_Refs( mobj_t * mobj )
     {
         if( sectors[i].soundtarget == mobj )  { sectors[i].soundtarget = NULL;  cleared++; }
     }
+#ifdef FRAGGLESCRIPT
+    T_Forget_Trigger( mobj );
+#endif
     if( testdump_active && cleared && mobj->type == MT_PLAYER )
         GenPrintf( EMSG_warn, "TEST: a player's thing was removed: %d pointers to it cleared at gametic %u\n",
                    cleared, (unsigned) gametic );

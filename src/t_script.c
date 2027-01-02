@@ -88,8 +88,6 @@ script_t  fs_levelscript;
 
 runningscript_t  fs_runningscripts;        // first in chain
 
-mobj_t *  fs_run_trigger; // the trigger parameter on RunScript
-
 //     T_Init()
 //
 //    called at program start
@@ -196,7 +194,6 @@ void T_RunScript(int scriptnum, mobj_t * t_trigger )
   script = fs_levelscript.children[scriptnum];
   if(!script) return;
  
-  fs_run_trigger = t_trigger;
   script->trigger = t_trigger;    // save trigger in script
   
   run_script(script);
@@ -219,7 +216,6 @@ void T_RunThingScript(int n, mobj_t * t_trigger )
   script = thingscript.children[scriptnum];
   if(!script) return;
  
-  fs_run_trigger = t_trigger;
   script->trigger = t_trigger;    // save trigger in script
   
   run_script(script);*/
@@ -396,6 +392,24 @@ void T_DelayedScripts( void )
 }
 
 
+// The trigger of the current script, for a script that waits: a thing that was removed is gone by then.
+static mobj_t * live_trigger( void )
+{
+  mobj_t * mo = fs_current_script->trigger;
+  return ( mo && mo->thinker.function != TFI_RemoveThinker ) ? mo : NULL;
+}
+
+// A thing is removed: no waiting script was triggered by it any more (bugs.md L167, and as P_Forget_Mobj_Refs).
+void T_Forget_Trigger( mobj_t * mobj )
+{
+  runningscript_t * rs;
+
+  for( rs = fs_runningscripts.next;  rs;  rs = rs->next )
+  {
+      if( rs->trigger == mobj )  rs->trigger = NULL;
+  }
+}
+
 static runningscript_t * T_SaveCurrentScript( void )
 {
   runningscript_t *runscr;
@@ -430,7 +444,7 @@ static runningscript_t * T_SaveCurrentScript( void )
           fs_current_script->variables[i]->next;
       }
   }
-  runscr->trigger = fs_current_script->trigger;      // save trigger
+  runscr->trigger = live_trigger();      // save trigger
   
   fs_killscript = true;      // stop the script
 
@@ -563,7 +577,7 @@ void SF_StartScript( void )
           runscr->variables[i]->next;
   }
   // copy trigger
-  runscr->trigger = fs_current_script->trigger;
+  runscr->trigger = live_trigger();
 done:
   return;
 

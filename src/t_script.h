@@ -67,6 +67,7 @@ void T_Init_FS();
 void T_Clear_Scripts();
 void T_RunScript(int scriptnum, mobj_t * t_trigger );
 void T_RunThingScript(int scriptnum, mobj_t * t_trigger );
+void T_Forget_Trigger( mobj_t * mobj );  // it is removed
 void T_PreprocessScripts();
 void T_DelayedScripts();
 mobj_t * MobjForSvalue(fs_value_t svalue);
@@ -77,7 +78,6 @@ void T_ConsRun();
 
 extern script_t  fs_levelscript;  // the stored scripts for the level
 extern runningscript_t  fs_runningscripts;  // currently running
-extern mobj_t *  fs_run_trigger;  // the trigger parameter on RunScript
 
 // Background color fades for FS
 extern uint32_t fs_fadecolor;  // RGBA

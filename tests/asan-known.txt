@@ -13,13 +13,13 @@ ubsan p_enemy.c:2695:13 signed integer overflow: N + N cannot be represented in 
 ubsan p_enemy.c:2695:53 left shift of negative value N L10
 ubsan p_enemy.c:2711:49 left shift of negative value N L10
 ubsan p_map.c:3838:30 left shift of N by N places cannot be represented in type 'int' L10
-ubsan p_mobj.c:1042:20 left shift of negative value N L10
-ubsan p_mobj.c:2778:19 left shift of negative value N L10
-ubsan p_mobj.c:2779:19 left shift of negative value N L10
-ubsan p_mobj.c:3164:19 left shift of negative value N L10
-ubsan p_mobj.c:3165:19 left shift of negative value N L10
-ubsan p_mobj.c:3311:40 left shift of negative value N L10
-ubsan p_mobj.c:3531:41 left shift of negative value N L10
+ubsan p_mobj.c:1043:20 left shift of negative value N L10
+ubsan p_mobj.c:2782:19 left shift of negative value N L10
+ubsan p_mobj.c:2783:19 left shift of negative value N L10
+ubsan p_mobj.c:3168:19 left shift of negative value N L10
+ubsan p_mobj.c:3169:19 left shift of negative value N L10
+ubsan p_mobj.c:3315:40 left shift of negative value N L10
+ubsan p_mobj.c:3535:41 left shift of negative value N L10
 ubsan p_pspr.c:1035:46 left shift of negative value N L10
 ubsan p_pspr.c:846:57 left shift of negative value N L10
 ubsan p_pspr.c:876:59 left shift of negative value N L10

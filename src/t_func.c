@@ -514,12 +514,20 @@ err_reset:
     goto done;
 }
    
+// The player who triggered the running script, or NULL: a monster did, or nobody.  Nobody is there when the script runs as
+// the level starts and player 1 is not in the game, and when the thing was removed while the script waited (bugs.md L167).
+static player_t * trigger_player(void)
+{
+    mobj_t * mo = fs_current_script->trigger;
+    return mo ? mo->player : NULL;
+}
+
 // centered msg, default display time
 // To all players
 // Tip( tipstring ... )   upto 128 strings
 void SF_Tip(void)
 {
-    if (fs_current_script->trigger->player == displayplayer_ptr)
+    if (trigger_player() == displayplayer_ptr)
     {
         char * tempstr = Z_cat_args(0);  // concat arg0, arg1, ...
         HU_SetTip(tempstr, 53);
@@ -539,7 +547,7 @@ void SF_TimedTip(void)
 
     tiptime = (intvalue(t_argv[0]) * 35) / 100;
 
-    if (fs_current_script->trigger->player == displayplayer_ptr)
+    if (trigger_player() == displayplayer_ptr)
     {
         char * tempstr = Z_cat_args(1);  // concat arg1, arg2, ...
         //debug_Printf("%s\n", tempstr);
@@ -583,7 +591,7 @@ err_numarg:
 // Message( msgstring, ... )   upto 128 strings
 void SF_Message(void)
 {
-    if (fs_current_script->trigger->player == displayplayer_ptr)
+    if (trigger_player() == displayplayer_ptr)
     {
         char * tempstr = Z_cat_args(0);  // concat arg0, arg1, ...
         GenPrintf(EMSG_playmsg, "%s\n", tempstr);
@@ -675,7 +683,7 @@ void SF_PlayerName(void)
     if (!t_argc)
     {
         // player that triggered script
-        player_t *pl = fs_current_script->trigger->player;
+        player_t *pl = trigger_player();
         if (pl == NULL)  goto err_notplayer;
         plnum = pl - players;
     }
@@ -748,7 +756,7 @@ void SF_PlayerObj(void)
     {
         // player that triggered script
         player_t *pl;
-        pl = fs_current_script->trigger->player;
+        pl = trigger_player();
         if (pl == NULL)  goto err_notplayer;
         plnum = pl - players;
     }
@@ -775,7 +783,7 @@ void SF_MobjIsPlayer(void)
     if (t_argc == 0)
     {
         // if player triggered script
-        t_return.value.i = fs_current_script->trigger->player ? 1 : 0;
+        t_return.value.i = trigger_player() ? 1 : 0;
     }
     else
     {
@@ -1549,7 +1557,7 @@ void SF_CheckSight(void)
     obj2 = (t_argc == 2) ? MobjForSvalue(t_argv[1]) : fs_current_script->trigger;
 
     t_return.type = FSVT_int;
-    t_return.value.i = P_CheckSight(obj1, obj2);
+    t_return.value.i = (obj1 && obj2) ? P_CheckSight(obj1, obj2) : 0;
 done:
     return;
 
@@ -2033,7 +2041,8 @@ void SF_SpawnMissile(void)
     mobj = MobjForSvalue(t_argv[0]);
     target = MobjForSvalue(t_argv[1]);
 
-    t_return.value.mobj = P_SpawnMissile(mobj, target, objtype);
+    if( mobj && target )
+        t_return.value.mobj = P_SpawnMissile(mobj, target, objtype);
 done:
     return;
 
@@ -2490,12 +2499,12 @@ void SF_HealObj(void)
      case 0:
         // Heal trigger to default health
         mo = fs_current_script->trigger;
-        heal = mo->info->spawnhealth;
+        heal = mo ? mo->info->spawnhealth : 0;
         break;
      case 1:
         // Heal arg mobj to default health
         mo = MobjForSvalue(t_argv[0]);
-        heal = mo->info->spawnhealth;
+        heal = mo ? mo->info->spawnhealth : 0;
         break;
      case 2:
         // Heal arg mobj to given health
@@ -3808,8 +3817,18 @@ err_noline:
 void SF_LineTrigger(void)
 {
     line_t sf_tmpline;
+    // Who triggered this script.  It was fs_run_trigger, who triggered any script last: after a wait, somebody else, or a thing
+    // that is gone; as the level starts, nobody, or a thing of the level before; and not in a savegame (bugs.md L167).
+    mobj_t * mo = fs_current_script->trigger;
 
     if (!t_argc)  goto err_numarg;
+
+    if( ! mo || mo->thinker.function == TFI_RemoveThinker )
+    {
+        // A line does not work by itself.  The script goes on.
+        GenPrintf( EMSG_warn, "LineTrigger(%i): nobody triggered the script\n", intvalue(t_argv[0]) );
+        goto done;
+    }
 
     sf_tmpline.special = intvalue(t_argv[0]);
     sf_tmpline.tag = (t_argc>1)? intvalue(t_argv[1]) : 0;
@@ -3820,8 +3839,8 @@ void SF_LineTrigger(void)
     sf_tmpline.backsector = NULL;
     sf_tmpline.frontsector = NULL;
 
-    P_UseSpecialLine(fs_run_trigger, &sf_tmpline, 0);      // Try using it
-    P_CrossSpecialLine(&sf_tmpline, 0, fs_run_trigger); // Try crossing it
+    P_UseSpecialLine(mo, &sf_tmpline, 0);      // Try using it
+    P_CrossSpecialLine(&sf_tmpline, 0, mo); // Try crossing it
 done:
     return;
 

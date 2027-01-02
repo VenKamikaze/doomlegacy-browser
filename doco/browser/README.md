@@ -51,6 +51,7 @@ The goal is Doom Legacy playable in a browser (Emscripten/WASM), **with its musi
 | 21 | [Who is in the room](21-who-is-here.md): a player who leaves is gone at once, the match ends when the host leaves, pings in the room panel | done (1 Jan 2027); needs a relay of vnet 0.9.0 |
 | — | Join links name the host's IWAD ([14](14-public-rooms.md), L159); Escape in full screen is the game's (L160) | done (30 Dec 2026) |
 | — | Six old problems ([`bugs.md`](bugs.md)): a joiner gets a native host's `.zip` mod (L131, L103, L125, L164); OpenGL draws the sides of deep water (L140); reads past three tables (L8, L26, L28); a silent player holds the room up for 8 s, not 15 (L73); no desync as a player leaves (L114); the savegame loader checks what it reads (L43, L165, L166) | done (1 Jan 2027) |
+| — | Two more: a wrong network option with `-server` or `-dedicated` ends with its message, not a crash (L32); a level script can call `linetrigger` as the level starts, and goes on safely when its player has left (L167) | done (2 Jan 2027) |
 
 **Next, to talk about first** (the user, 31 Dec 2026): the room stays alive when the host's connection drops, and another player takes over; newer mods (DSDHacked's larger limits). `myhouse.pk3` was looked at and is not one of them: it is made for GZDoom alone (UDMF maps, line portals, ZScript), none of which this engine has.
 
