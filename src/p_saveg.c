@@ -2001,7 +2001,6 @@ void  READ_ceiling_fields( ceiling_t * ceilp )
     ceilp->new_sec_special = READ16(save_p);
     ceilp->old_sec_special = READ16(save_p);
     ceilp->new_ceilingpic = READ16(save_p);
-    SG_Effect_Flat( & ceilp->new_ceilingpic, ceilp->sector->ceilingpic );
 }
 
 static
@@ -2091,7 +2090,6 @@ void  READ_floor_fields( floormove_t * floormv )
     floormv->new_sec_special = READ16(save_p);
     floormv->old_sec_special = READ16(save_p);
     floormv->new_floorpic = READ16(save_p);
-    SG_Effect_Flat( & floormv->new_floorpic, floormv->sector->floorpic );
     floormv->new_floortype = READ16(save_p);
 }
 
@@ -3253,6 +3251,7 @@ void P_UnArchiveThinkers(void)
                 {
                     READ_SECTOR_THINKER( ceiling, ceiling_t, type );
                 }
+                SG_Effect_Flat( & ceiling->new_ceilingpic, ceiling->sector->ceilingpic );
                 ceiling->sector->ceilingdata = ceiling;
                 byte moving = READBYTE(save_p); // moving ceiling?
                 ceiling->thinker.function = moving ? TFI_MoveCeiling : AI_NULL;
@@ -3302,6 +3301,7 @@ void P_UnArchiveThinkers(void)
                 {
                     READ_SECTOR_THINKER( floormv, floormove_t, type );
                 }
+                SG_Effect_Flat( & floormv->new_floorpic, floormv->sector->floorpic );
                 floormv->sector->floordata = floormv;
                 floormv->thinker.function = TFI_MoveFloor;
               }

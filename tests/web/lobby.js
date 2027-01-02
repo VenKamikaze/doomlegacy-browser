@@ -1636,7 +1636,7 @@ async function main() {
   let runs = 1;
   const names = [];
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--list') { for (const k of Object.keys(SCENARIOS)) { console.log(k.padEnd(20) + SCENARIOS[k].desc); } return 0; }
+    if (argv[i] === '--list') { for (const k of Object.keys(SCENARIOS)) { console.log(k.padEnd(22) + SCENARIOS[k].desc); } return 0; }
     else if (argv[i] === '--runs') { runs = +argv[++i]; }
     else { names.push(argv[i]); }
   }

@@ -1568,7 +1568,7 @@ const HIDDEN = {
     machines: [H()] },
   'frozen-short': { desc: 'a joiner frozen for 3 s: it catches up, all agree', run: frozenGame, kind: 'short', freezeMs: 3000, transport: 'wt',
     machines: [H(), H({ freeze: true }), N()] },
-  'frozen-long': { desc: 'a joiner frozen for 20 s (past the host's 8 s and its own 15 s): dropped with a message, the rest agree', run: frozenGame, kind: 'long', freezeMs: 20000, transport: 'wt',
+  'frozen-long': { desc: 'a joiner frozen for 20 s (past the host\'s 8 s and its own 15 s): dropped with a message, the rest agree', run: frozenGame, kind: 'long', freezeMs: 20000, transport: 'wt',
     machines: [H(), H({ freeze: true }), N()] },
   'frozen-host': { desc: 'the host\'s page frozen for 20 s: the joiner ends with "Server Timeout"', run: frozenGame, kind: 'host', freezeMs: 20000, transport: 'wt',
     machines: [H({ freeze: true }), H()] },

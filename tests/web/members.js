@@ -309,7 +309,7 @@ S['old-relay'] = { desc: 'a 0.9.0 page on a 0.8.0 relay: play, a closed tab (dro
   await playing(C, 3);
   await C.page.reload();
   await C.start();
-  check(await playing(C, 3, 60000), 'a player who loaded the page again plays again');
+  check(await playing(C, 4, 60000), 'a player who loaded the page again plays again');  // (same() wants more than 3 s)
   await waitFor(async () => (await A.net()).room.names.length === 2, 20000);
   const names = (await A.net()).room.names;
   check(names.join() === 'Alice,Carol', 'one Carol', names.join());
