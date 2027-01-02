@@ -1365,9 +1365,33 @@ void R_DrawMaskedColumn ( byte * column_data )
 #endif
             fog_col_length = column->length;
 
+            // By rounding, the first pixel can be from just before the post.  That is the byte for it that a post has, but
+            // on a wall (dc_texheight is set, a sprite's is 0) the column drawers wrap it to the height of the texture, which
+            // for a short post is after it, or after the whole patch (bugs.md L11).  So take the first byte for that pixel.
+            if( dc_texheight )
+            {
+#ifdef MONSTER_VARY
+                fixed_t first = dc_texturemid + (dc_yl - dc_y0) * dc_iscale;
+#else
+                fixed_t first = dc_texturemid + (dc_yl - centery) * dc_iscale;
+#endif
+                if( first < 0 )
+                {
+                    fixed_t texturemid = dc_texturemid;
+                    int     yh = dc_yh;
+                    dc_texturemid -= first;
+                    dc_yh = dc_yl;
+                    colfunc ();
+                    dc_texturemid = texturemid;
+                    dc_yh = yh;
+                    dc_yl++;
+                }
+            }
+
             // Drawn by either R_DrawColumn
             //  or (SHADOW) R_DrawFuzzColumn.
-            colfunc ();
+            if( dc_yl <= dc_yh )
+                colfunc ();
         }
         column = (column_t *)(  (byte *)column + column->length + 4);
     }

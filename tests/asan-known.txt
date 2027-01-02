@@ -53,5 +53,3 @@ ubsan r_segs.c:2856:54 signed integer overflow: N - N cannot be represented in t
 ubsan r_things.c:627:68 left shift of negative value N L10
 ubsan r_things.c:628:66 left shift of negative value N L10
 ubsan p_user.c:400:37 left shift of negative value N L10
-heap-buffer-overflow r_draw32.c:211 in R_DrawColumn_32 L11
-heap-buffer-overflow r_draw32.c:227 in R_DrawColumn_32 L11

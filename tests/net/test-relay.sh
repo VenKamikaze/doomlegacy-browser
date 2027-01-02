@@ -182,7 +182,15 @@ PY
         t_check "server and ${who^^}: every tic both files have is identical" test "$rc" -eq 0
     done
     if [ "$dedicated" = 1 ]; then
-        res="$(python3 -I "$diff_tool" --common "$adir/a.bin" "$bdir/b.bin")"; rc=$?
+        # the server has stopped: the last records of a player can be the title screen's (no world), one player a tic before the other
+        for who in a b; do python3 -I - "$t_tmp/$label-$who/$who.bin" <<'PY'
+import sys
+d = open(sys.argv[1], 'rb').read(); d = d[:len(d) - len(d) % 28]
+while d and not any(d[-12:]): d = d[:-28]   # only at the end: in the middle of the game it is a fault
+open(sys.argv[1] + '.game', 'wb').write(d)
+PY
+        done
+        res="$(python3 -I "$diff_tool" --common "$adir/a.bin.game" "$bdir/b.bin.game")"; rc=$?
         echo "  compare A and B: $res"
         t_check "A and B: every tic both files have is identical (whole record)" test "$rc" -eq 0
     fi
