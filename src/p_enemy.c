@@ -617,9 +617,14 @@ static void P_RecursiveSound ( sector_t*  sec, byte soundblocks )
 //
 void P_NoiseAlert ( mobj_t* target, mobj_t* emmiter )
 {
+    // P_LineOpening looks at 3D floors from the height of tm_thing.  That was whatever moved last, which is another thing on
+    // a machine that has a chase camera, or that has just joined: the noise woke other monsters there (bugs.md L175).
+    mobj_t * saved_thing = tm_thing;
+    tm_thing = emmiter;
     soundtarget = target;
     validcount++;
     P_RecursiveSound (emmiter->subsector->sector, 0);
+    tm_thing = saved_thing;
 }
 
 
@@ -1984,10 +1989,9 @@ boolean P_LookForMonsters(mobj_t* actor, boolean allaround)
 # ifdef DEBUG_COME_HERE
         if( ! come_here_player )
             GenPrintf(EMSG_debug, "COME HERE player missing, come_here=%i\n", come_here );
-# endif
 
-        if( ! SAME_FRIEND(actor, come_here_player) )
-# ifdef DEBUG_COME_HERE
+        // (only with the message: without it this was the condition of the next one, and no dog ever came, bugs.md L176)
+        if( come_here_player && ! SAME_FRIEND(actor, come_here_player) )
             GenPrintf(EMSG_debug, "COME HERE player not a friend, come_here=%i\n", come_here );
 # endif
 

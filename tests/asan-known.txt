@@ -5,33 +5,33 @@
 ubsan g_game.c:2224:17 left shift of negative value N L10
 ubsan g_game.c:2225:17 left shift of negative value N L10
 ubsan i_system.c:589:68 left shift of negative value N L10
-ubsan p_enemy.c:2379:27 left shift of N by N places cannot be represented in type 'int' L10
-ubsan p_enemy.c:2380:48 left shift of N by N places cannot be represented in type 'int' L10
-ubsan p_enemy.c:2677:11 signed integer overflow: N + N cannot be represented in type 'int' L27
-ubsan p_enemy.c:2677:43 left shift of negative value N L10
-ubsan p_enemy.c:2695:13 signed integer overflow: N + N cannot be represented in type 'int' L27
-ubsan p_enemy.c:2695:53 left shift of negative value N L10
-ubsan p_enemy.c:2711:49 left shift of negative value N L10
+ubsan p_enemy.c:2383:27 left shift of N by N places cannot be represented in type 'int' L10
+ubsan p_enemy.c:2384:48 left shift of N by N places cannot be represented in type 'int' L10
+ubsan p_enemy.c:2681:11 signed integer overflow: N + N cannot be represented in type 'int' L27
+ubsan p_enemy.c:2681:43 left shift of negative value N L10
+ubsan p_enemy.c:2699:13 signed integer overflow: N + N cannot be represented in type 'int' L27
+ubsan p_enemy.c:2699:53 left shift of negative value N L10
+ubsan p_enemy.c:2715:49 left shift of negative value N L10
 ubsan p_map.c:3838:30 left shift of N by N places cannot be represented in type 'int' L10
 ubsan p_mobj.c:1042:20 left shift of negative value N L10
-ubsan p_mobj.c:2851:19 left shift of negative value N L10
 ubsan p_mobj.c:2852:19 left shift of negative value N L10
-ubsan p_mobj.c:3237:19 left shift of negative value N L10
+ubsan p_mobj.c:2853:19 left shift of negative value N L10
 ubsan p_mobj.c:3238:19 left shift of negative value N L10
-ubsan p_mobj.c:3384:40 left shift of negative value N L10
-ubsan p_mobj.c:3604:41 left shift of negative value N L10
+ubsan p_mobj.c:3239:19 left shift of negative value N L10
+ubsan p_mobj.c:3385:40 left shift of negative value N L10
+ubsan p_mobj.c:3605:41 left shift of negative value N L10
 ubsan p_pspr.c:1035:46 left shift of negative value N L10
 ubsan p_pspr.c:846:57 left shift of negative value N L10
 ubsan p_pspr.c:876:59 left shift of negative value N L10
-ubsan p_saveg.c:1164:69 left shift of negative value N L10
-ubsan p_saveg.c:1181:69 left shift of negative value N L10
-ubsan p_saveg.c:2521:53 left shift of negative value N L10
-ubsan p_saveg.c:2522:56 left shift of negative value N L10
-ubsan p_saveg.c:3027:51 left shift of negative value N L10
+ubsan p_saveg.c:1165:69 left shift of negative value N L10
+ubsan p_saveg.c:1182:69 left shift of negative value N L10
+ubsan p_saveg.c:2522:53 left shift of negative value N L10
+ubsan p_saveg.c:2523:56 left shift of negative value N L10
 ubsan p_saveg.c:3028:51 left shift of negative value N L10
-ubsan p_saveg.c:5331:37 left shift of N by N places cannot be represented in type 'int' L10
-ubsan p_saveg.c:1061:59 left shift of negative value N L10
-ubsan p_saveg.c:1063:63 left shift of negative value N L10
+ubsan p_saveg.c:3029:51 left shift of negative value N L10
+ubsan p_saveg.c:5353:37 left shift of N by N places cannot be represented in type 'int' L10
+ubsan p_saveg.c:1062:59 left shift of negative value N L10
+ubsan p_saveg.c:1064:63 left shift of negative value N L10
 ubsan p_setup.c:1229:56 left shift of negative value N L10
 ubsan p_setup.c:1230:48 left shift of negative value N L10
 ubsan p_setup.c:369:33 left shift of negative value N L10
@@ -49,6 +49,7 @@ ubsan p_user.c:329:38 left shift of negative value N L10
 ubsan r_main.c:1083:41 left shift of negative value N L10
 ubsan r_main.c:682:40 left shift of negative value N L10
 ubsan r_plane.c:270:51 signed integer overflow: N + N cannot be represented in type 'int' L27
+ubsan r_segs.c:1691:55 left shift of negative value N L10
 ubsan r_segs.c:2856:54 signed integer overflow: N - N cannot be represented in type 'int' L27
 ubsan r_things.c:627:68 left shift of negative value N L10
 ubsan r_things.c:628:66 left shift of negative value N L10

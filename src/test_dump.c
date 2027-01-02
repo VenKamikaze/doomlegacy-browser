@@ -45,6 +45,8 @@
 //                         who is moving at the join, with no input device
 //   -testfire FROM TO     the local player (the first one) holds fire in the ticcmds of
 //                         game tics FROM to TO: the monsters hear it and target that player
+//   -testcome FROM        the local player (the first one) calls the bots ("come here") from
+//                         game tic FROM until the game is paused, for a join: bugs.md L175
 //   -testplay SEED        (F7) the local player (the first one) plays: runs about, turns, opens doors,
 //                         changes weapons, goes for the nearest monster and shoots at it, dies and comes
 //                         back. For soaks: a long game whose state is not that of a quiet start. The
@@ -213,8 +215,16 @@ static int cmp_ptr( const void * a, const void * b )
 // Stopped platforms and crushers stay in the thinker list with function 0
 // (EV_StopPlat, EV_CeilingCrushStop, the savegame loader); they are live, and
 // are told apart by the activeplats and activeceilings lists.
+// The chase camera is a thing only on the machine that looks through it: it is not game state.
+static int is_camera( const void * p )
+{
+    const thinker_t * th = p;
+    return th->function == TFI_MobjThinker && ((const mobj_t *) p)->type == MT_CHASECAM;
+}
+
 static int live_thinker( const thinker_t * th )
 {
+    if( is_camera( th ) )  return 0;
     return th->function != TFI_RemoveThinker;
 }
 
@@ -320,6 +330,7 @@ static uint32_t hash_random( void )
     F( brnd, B_Rand_GetIndex() );
     F( e1, r1 );
     F( e2, rs );
+    if( come_here )  { F( come, come_here );  F( comeplayer, ord_of( come_here_player ) ); }  // bugs.md L175
     line_end();
     return hv;
 }
@@ -694,28 +705,28 @@ static void hash_order( void )
     for( i = 0; i < NUMTHCLASS; i++ )
     {
         line_begin( "class %d", (int) i );
-        for( th = thinkerclasscap[i].cnext; th != &thinkerclasscap[i]; th = th->cnext )  F( th, ord_of( th ) );
+        for( th = thinkerclasscap[i].cnext; th != &thinkerclasscap[i]; th = th->cnext )  if( ! is_camera( th ) )  F( th, ord_of( th ) );
         line_end();
     }
     for( i = 0; i < (uint32_t) bmapwidth * bmapheight; i++ )
     {
         if( ! blocklinks[i] )  continue;
         line_begin( "block %d", (int) i );
-        for( mo = blocklinks[i]; mo; mo = mo->bnext )  F( mo, ord_of( mo ) );
+        for( mo = blocklinks[i]; mo; mo = mo->bnext )  if( ! is_camera( mo ) )  F( mo, ord_of( mo ) );
         line_end();
     }
     for( i = 0; i < numsectors; i++ )
     {
         line_begin( "inside %d", (int) i );
-        for( mo = sectors[i].thinglist; mo; mo = mo->snext )  F( mo, ord_of( mo ) );
+        for( mo = sectors[i].thinglist; mo; mo = mo->snext )  if( ! is_camera( mo ) )  F( mo, ord_of( mo ) );
         line_end();
         line_begin( "touching %d", (int) i );
-        for( ns = sectors[i].touching_thinglist; ns; ns = ns->m_snext )  F( mo, ord_of( ns->m_thing ) );
+        for( ns = sectors[i].touching_thinglist; ns; ns = ns->m_snext )  if( ! is_camera( ns->m_thing ) )  F( mo, ord_of( ns->m_thing ) );
         line_end();
     }
     for( th = thinkercap.next; th != &thinkercap; th = th->next )
     {
-        if( th->function != TFI_MobjThinker )  continue;
+        if( th->function != TFI_MobjThinker || is_camera( th ) )  continue;
         line_begin( "touches %d", ord_of( (const mobj_t *) th ) );
         for( ns = ((const mobj_t *) th)->touching_sectorlist; ns; ns = ns->m_tnext )  F( sec, (int)(ns->m_sector - sectors) );
         line_end();
@@ -812,6 +823,7 @@ static const char *  testlumps[MAX_TESTLUMPS];
 static int  num_testlumps = 0;
 #define MAX_TESTCMD  8
 static tic_t  testwalk_from = 0, testwalk_to = 0;
+static tic_t  testcome_from = 0;
 static tic_t  testfire_from = 0, testfire_to = 0;
 static uint32_t  testplay = 0;  // 0: off, otherwise the state of the generator
 static tic_t  testwake_tic = 0;
@@ -863,6 +875,8 @@ static void read_options( void )
         testfire_from = (tic_t) atoi( myargv[i + 1] );
         testfire_to = (tic_t) atoi( myargv[i + 2] );
     }
+    i = M_CheckParm( "-testcome" );
+    if( i && M_IsNextParm() )  testcome_from = (tic_t) atoi( M_GetNextParm() );
     i = M_CheckParm( "-testplay" );
     if( i && M_IsNextParm() )  testplay = 1u + 2u * (uint32_t) atoi( M_GetNextParm() );
     i = M_CheckParm( "-testdesync" );
@@ -1739,6 +1753,15 @@ void TestDump_Walk( ticcmd_t * cmd, int which_player )
     if( testplay )  testplay_ticcmd( cmd );
     if( testfire_to && gametic >= testfire_from && gametic < testfire_to )
         cmd->buttons |= BT_ATTACK;  // the noise wakes the monsters, which then target this player
+    if( testcome_from && gametic >= testcome_from )
+    {
+        if( paused )
+        {
+            printf( "TEST: the bots were called from gametic %u to %u, come_here %d\n", (unsigned) testcome_from, (unsigned) gametic, come_here );
+            testcome_from = 0;
+        }
+        else  cmd->ticflags |= TC_comehere;
+    }
     if( testwalk_to == 0 )  return;
     if( gametic < testwalk_from || gametic >= testwalk_to )  return;
     cmd->forwardmove = 50;  // running speed

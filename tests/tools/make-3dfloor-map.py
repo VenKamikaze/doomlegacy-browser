@@ -2,12 +2,13 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Write a small Doom II PWAD (MAP01) with every kind of Legacy 3D floor, for tests/web/gpu.js.
 
-    tests/tools/make-3dfloor-map.py OUT.wad
+    tests/tools/make-3dfloor-map.py OUT.wad [block]
 
 A row of rooms along x, one kind each, open to each other. The player starts in the first and looks along the row, and
 walks through all of them with -testwalk: under the solid floors, through the water and through the fog. Rooms are
 rectangles, so the nodes are made here (a vertical partition line between two rooms), and no node builder is needed.
-Only texture names that Doom II, Freedoom 2 and the like all have.
+With "block", the second room has a solid block from the floor to above a player's head, and there are imps in the
+sixth (tests/net/test-stray-state.sh). Only texture names that Doom II, Freedoom 2 and the like all have.
 """
 import struct
 import sys
@@ -186,4 +187,8 @@ def main(out, more_things=(), more_lumps=()):
 
 
 if __name__ == '__main__':
-    main(sys.argv[1])
+    if sys.argv[2:] == ['block']:
+        KINDS[1] = (281, 0, 72, 'FLOOR0_1', 'BROWN96', '-', 128)
+        main(sys.argv[1], [(5 * W + 128, y, 0, 3001, 7) for y in (160, 288)])
+    else:
+        main(sys.argv[1])

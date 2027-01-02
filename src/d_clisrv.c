@@ -194,7 +194,7 @@
 // The addition of wait messages should be transparent to previous network
 // versions.
 #ifndef NETWORK_VERSION_OVERRIDE   // a throwaway test build only (tests/web/build-test-variant.sh)
-const int  NETWORK_VERSION = 32; // separate version number for network protocol (obsolete; 27: PT_STATE has a sequence number, and XD_NETWAIT; 28: the join's savegame carries the brain state and the attackers, bugs.md L136; 29: and the order of the lists of things, L144; 30: the same packets, but builds before it run a game differently, L149 to L156; 31: XD_SEAT, and a loaded game comes from the server; 32: the join's savegame carries the hub variables and the numbers of the players' things, L170)
+const int  NETWORK_VERSION = 33; // separate version number for network protocol (obsolete; 27: PT_STATE has a sequence number, and XD_NETWAIT; 28: the join's savegame carries the brain state and the attackers, bugs.md L136; 29: and the order of the lists of things, L144; 30: the same packets, but builds before it run a game differently, L149 to L156; 31: XD_SEAT, and a loaded game comes from the server; 32: the join's savegame carries the hub variables and the numbers of the players' things, L170; 33: and a call to the bots, and a noise spreads the same everywhere, L175)
 #else
 const int  NETWORK_VERSION = NETWORK_VERSION_OVERRIDE;
 #endif

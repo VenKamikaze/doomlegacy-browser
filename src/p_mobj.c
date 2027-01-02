@@ -2529,6 +2529,7 @@ void  P_Forget_All_Mobjs( void )
     for( i = 0; i < MAXPLAYERS; i++ )   players[i].attacker = NULL;
     for( i = 0; i < BODYQUESIZE; i++ )  bodyque[i] = NULL;
 #ifdef ENABLE_COME_HERE
+    come_here = 0;
     come_here_player = NULL;
 #endif
     camera.mo = NULL;

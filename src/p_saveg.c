@@ -504,6 +504,7 @@ typedef enum {
   SYNC_order,      // the order of the lists of things, the players' bodies, the switches (L144)
   SYNC_coop,       // who plays, and who is away and what they carry (brief 17)
   SYNC_scriptdata, // what scripts can read, and the section of FraggleScript leaves out (bugs.md L170)
+  SYNC_comehere,   // the call to the bots, and who called (bugs.md L175)
   // sync
   SYNC_end = 252,
   SYNC_sync = 253
@@ -3718,6 +3719,27 @@ void  P_UnArchive_Brainstate( void )
     P_Set_BrainState( on, easy );
 }
 
+#ifdef ENABLE_COME_HERE
+// A call to the bots and dogs works for 3 seconds (bugs.md L175).
+static
+void  P_Archive_Come_Here( void )
+{
+    mobj_t * mo = come_here_player;
+    if( mo && ! SG_is_saved_mobj( mo ) )  mo = NULL;
+    WRITEBYTE( save_p, come_here );
+    WRITE_MobjPointerID( save_p, mo );
+    SG_Writebuf();
+}
+
+static
+void  P_UnArchive_Come_Here( void )
+{
+    SG_Readbuf();
+    come_here = READBYTE( save_p );
+    come_here_player = READ_MobjPointerID( save_p );
+}
+#endif
+
 // Each player's attacker (bugs.md L136): P_DeathThink turns a dead player towards it.
 static
 void  P_Archive_Attackers( void )
@@ -5709,6 +5731,13 @@ void P_Savegame_Save_game( void )
 #else
     WRITE16( save_p, 0 );
 #endif
+#ifdef ENABLE_COME_HERE
+    if( come_here )  // optional
+    {
+        SG_SaveSync( SYNC_comehere );
+        P_Archive_Come_Here();
+    }
+#endif
     // Optional bots section
     if( bots_detected )
     {
@@ -5820,6 +5849,12 @@ boolean P_Savegame_Load_game(void)
         READ16( save_p );
 #endif
     }
+#ifdef ENABLE_COME_HERE
+    if( SG_ReadSync( SYNC_comehere, 1 ) )  // without it nobody called: loading the things has cleared it
+    {
+        P_UnArchive_Come_Here();
+    }
+#endif
     // Optional bots section
     if( SG_ReadSync( SYNC_bots, 1 ) )
     {
